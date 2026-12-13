@@ -110,6 +110,8 @@ static int TotalHeight(lv_obj_t* o) {
     return lv_obj_get_scroll_y(o) + lv_obj_get_scroll_bottom(o) + lv_obj_get_content_height(o);
 }
 
+int Pager::Total() const { return TotalHeight(obj); }
+
 int Pager::Step() const { return lv_obj_get_content_height(obj) - 48; }  // etwas Überlappung zum Weiterlesen
 
 int Pager::Count() const {

@@ -2,7 +2,8 @@
 
 Geplante Bereiche (siehe docs/konzept.md): virtuelles Gerät (WebAssembly),
 Web-Flasher mit Firmware-Backup, OTA-Server, Geräteverwaltung, Relay-Modus.
-Bisher umgesetzt: Health-Check, Status, Update per Portainer-API, OTA-Manifest, Startseite.
+Bisher umgesetzt: Health-Check, Status, Update per Portainer-API, OTA-Manifest, Startseite,
+virtuelles Gerät unter /device/ mit Proxy zur OpenWebUI (API-Schlüssel bleibt auf dem Server).
 """
 import base64
 import hashlib
@@ -10,11 +11,12 @@ import hmac
 import json
 import asyncio
 import os
+import re
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 def _read_version() -> str:
@@ -27,6 +29,8 @@ def _read_version() -> str:
 VERSION = _read_version()
 FIRMWARE_DIR = Path(os.environ.get("OWUI_INK_FIRMWARE_DIR", "/data/firmware"))
 STATIC_DIR = Path(__file__).parent / "static"
+# Virtuelles Gerät (WebAssembly-Build aus web/device, im Image unter static/device)
+DEVICE_DIR = Path(os.environ.get("OWUI_INK_DEVICE_DIR", STATIC_DIR / "device"))
 
 OWUI_URL = os.environ.get("OWUI_URL", "").rstrip("/")
 OWUI_API_KEY = os.environ.get("OWUI_API_KEY", "")
@@ -67,6 +71,15 @@ async def require_login(request: Request, call_next):
         if not _authorized(request.headers.get("authorization", "")):
             return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="OWUI Ink Hub"'})
     return await call_next(request)
+
+
+@app.middleware("http")
+async def device_no_cache(request: Request, call_next):
+    # Nach einem Update sollen Seite und WebAssembly zusammenpassen: immer neu prüfen (ETag → 304)
+    response = await call_next(request)
+    if request.url.path.startswith("/device"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 @app.get("/health")
@@ -276,4 +289,82 @@ def ota_image(version: str):
     return FileResponse(image, media_type="application/octet-stream")
 
 
+# ------------------------------------------------------------------ Virtuelles Gerät
+
+# Nur was die Firmware braucht – der Proxy setzt den API-Schlüssel ein und soll keine Admin-Endpunkte öffnen.
+DEVICE_PATHS = re.compile(
+    r"^api/(models|version|chat/completions"
+    r"|v1/audio/(speech|transcriptions)"
+    r"|v1/chats/(new|[A-Za-z0-9-]{1,64})"
+    r"|v1/system_model/follow_up/completions"
+    r"|v1/files/[A-Za-z0-9-]{1,64}/content)$")
+_device_client: httpx.AsyncClient | None = None
+
+
+def _owui_client() -> httpx.AsyncClient:
+    # Eine Verbindung für alle Anfragen: Keep-Alive spart TLS-Handshakes (Reaktionszeit).
+    global _device_client
+    if _device_client is None:
+        _device_client = httpx.AsyncClient(timeout=httpx.Timeout(300, connect=10),
+                                           limits=httpx.Limits(max_keepalive_connections=8))
+    return _device_client
+
+
+def _device_error(kind: str, detail: str, status: int = 502) -> JSONResponse:
+    # X-OWUI-Ink-Error: die Seite meldet das dem Gerät als Verbindungsfehler (wie bei einer toten Instanz)
+    return JSONResponse({"detail": detail}, status_code=status, headers={"X-OWUI-Ink-Error": kind})
+
+
+@app.get("/api/device/config")
+def device_config():
+    return {"configured": bool(OWUI_URL and OWUI_API_KEY), "password_set": bool(HUB_PASSWORD),
+            "public_warning": None if HUB_PASSWORD else
+            "Der Hub hat kein Passwort. Ist er aus dem Internet erreichbar, kann jeder über dieses Gerät "
+            "deine OpenWebUI nutzen – bitte OWUI_INK_HUB_PASSWORD im Stack setzen."}
+
+
+@app.api_route("/api/device/owui/{path:path}", methods=["GET", "POST"])
+async def device_proxy(path: str, request: Request):
+    """Leitet Anfragen des virtuellen Geräts an die OpenWebUI weiter und streamt die Antwort durch."""
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    if not DEVICE_PATHS.match(path):
+        raise HTTPException(404, "Pfad ist für das Gerät nicht freigegeben")
+    if not (OWUI_URL and OWUI_API_KEY):
+        return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet (OWUI_URL, OWUI_API_KEY).", 503)
+    headers = {"Authorization": f"Bearer {OWUI_API_KEY}"}
+    if ct := request.headers.get("content-type"):
+        headers["Content-Type"] = ct
+    body = await request.body() if request.method == "POST" else None
+    client = _owui_client()
+    try:
+        upstream = await client.send(client.build_request(request.method, f"{OWUI_URL}/{path}", headers=headers,
+                                                          content=body), stream=True)
+    except httpx.HTTPError as e:
+        return _device_error("connect", f"OpenWebUI nicht erreichbar: {type(e).__name__}")
+
+    async def relay():
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        except httpx.HTTPError:
+            pass  # Abbruch mitten im Stream: das Gerät sieht ein unvollständiges Ende
+        finally:
+            await upstream.aclose()
+
+    out = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}  # nginx: Stream nicht puffern
+    if enc := upstream.headers.get("content-encoding"):
+        out["Content-Encoding"] = enc
+    return StreamingResponse(relay(), status_code=upstream.status_code,
+                             media_type=upstream.headers.get("content-type"), headers=out)
+
+
+@app.on_event("shutdown")
+async def _close_clients():
+    if _device_client is not None:
+        await _device_client.aclose()
+
+
+if DEVICE_DIR.is_dir():
+    app.mount("/device", StaticFiles(directory=DEVICE_DIR, html=True), name="device")
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

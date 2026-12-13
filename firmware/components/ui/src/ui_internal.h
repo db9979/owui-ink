@@ -58,6 +58,7 @@ struct Pager {
     int Step() const;
     int Page() const;
     int Count() const;
+    int Total() const;  // Höhe des ganzen Inhalts
     void Next();
     void Prev();
     void Last();

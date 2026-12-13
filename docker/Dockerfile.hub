@@ -1,10 +1,24 @@
 # owui-ink-hub: Begleit-Server im Heimnetz (multi-arch: amd64/arm64)
 ARG PYTHON_IMAGE=python:3.12-slim
+ARG EMSDK_IMAGE=emscripten/emsdk:7.0.5
+
+# Virtuelles Gerät: Firmware-Kern + Oberfläche als WebAssembly. Das Ergebnis ist plattformunabhängig,
+# daher immer auf der Build-Plattform bauen (kein langsames Emulieren beim arm64-Image).
+FROM --platform=$BUILDPLATFORM ${EMSDK_IMAGE} AS device
+WORKDIR /src
+COPY firmware/cmake firmware/cmake
+COPY firmware/components/core firmware/components/core
+COPY firmware/components/ui firmware/components/ui
+COPY web/device web/device
+RUN emcmake cmake -S web/device -B /build -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build /build -j"$(nproc)"
+
 FROM ${PYTHON_IMAGE}
 WORKDIR /srv
 COPY hub/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY hub/app ./app
+COPY --from=device /build/dist ./app/static/device
 COPY VERSION ./app/VERSION
 ENV OWUI_INK_FIRMWARE_DIR=/data/firmware
 EXPOSE 8000

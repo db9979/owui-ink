@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OWUI Ink – Virtuelles Gerät</title>
+<link rel="stylesheet" href="device.css">
+</head>
+<body>
+<header>
+  <a href="../" class="back">← Hub</a>
+  <span class="title">Virtuelles Gerät</span>
+  <span class="sub">Echte Firmware-Logik als WebAssembly · Antworten von deiner OpenWebUI über den Hub</span>
+</header>
+<div id="banner" class="banner" hidden></div>
+<main>
+  <section class="device-col">
+    <div class="device" id="device">
+      <div class="side-keys">
+        <button class="hw" data-key="4" title="Lauter (Vol+)">＋</button>
+        <button class="hw" data-key="5" title="Leiser (Vol−)">−</button>
+        <button class="hw" data-key="6" title="Ein/Aus (POWER)">⏻</button>
+      </div>
+      <div class="screen-wrap">
+        <canvas id="screen" width="684" height="1216" aria-label="Display des Geräts (684 × 1216)"></canvas>
+        <div id="flash" class="flash"></div>
+        <div id="haptic" class="haptic"></div>
+      </div>
+      <div class="bezel-keys">
+        <button class="hw" data-key="3" title="Zurück blättern (PREV)">‹</button>
+        <button class="hw" data-key="1" title="Startseite (HOME)">⌂</button>
+        <button class="hw" data-key="2" title="Weiter blättern (NEXT)">›</button>
+      </div>
+    </div>
+    <button id="talk" class="talk" title="Halten zum Sprechen (BOOT-Taste) – auch Leertaste halten">
+      <span class="dot"></span> BOOT halten zum Sprechen
+    </button>
+    <p class="hint">Bildschirm mit der Maus oder per Touch bedienen · <kbd>Leertaste</kbd> halten = sprechen · <kbd>Bild ↑/↓</kbd> blättern · <kbd>Esc</kbd> = Home</p>
+  </section>
+
+  <aside class="panel">
+    <div class="card">
+      <h2>Gerät</h2>
+      <div class="row"><label>Sprache</label>
+        <div class="seg" id="lang"><button data-v="0" class="on">Deutsch</button><button data-v="1">English</button></div></div>
+      <div class="row"><label>Mikrofon</label><button id="mic" class="small">Erlauben</button><span id="micstate" class="muted"></span></div>
+      <div class="row"><label for="speech">Vorlesen</label><input type="checkbox" id="speech" checked></div>
+      <div class="row"><label for="websearch">Websuche</label><input type="checkbox" id="websearch"></div>
+      <div class="row"><label>Bildschirm</label>
+        <button class="small" id="show-setup">Einrichtung</button>
+        <button class="small" id="restart">Neustart</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Energie</h2>
+      <div class="row"><label for="battery">Akku</label><input type="range" id="battery" min="0" max="100" value="82"><span id="battery-v">82 %</span></div>
+      <div class="row"><label for="dock">Docking (USB-Strom)</label><input type="checkbox" id="dock"></div>
+    </div>
+
+    <div class="card">
+      <h2>Netz</h2>
+      <div class="row"><label for="wifi">WLAN</label><input type="checkbox" id="wifi" checked></div>
+      <div class="row"><label for="wifi-bad">WLAN gestört</label><input type="checkbox" id="wifi-bad"></div>
+      <div class="row"><label for="cell">4G</label><input type="checkbox" id="cell" checked></div>
+      <div class="row"><label for="saver">Datensparmodus</label>
+        <select id="saver"><option value="1">Automatisch (nur 4G)</option><option value="2">An</option><option value="0">Aus</option></select></div>
+      <div class="row"><label for="delay">Zusätzliche Latenz</label>
+        <select id="delay"><option value="0">keine</option><option value="300">300 ms</option><option value="1500">1,5 s</option><option value="4000">4 s</option></select></div>
+    </div>
+
+    <div class="card">
+      <h2>Fehler durchspielen</h2>
+      <div class="row"><label for="fault">Szenario</label>
+        <select id="fault">
+          <option value="">kein Fehler</option>
+          <option value="unreachable">Instanz nicht erreichbar</option>
+          <option value="badkey">API-Schlüssel ungültig</option>
+          <option value="notowui">Adresse ist keine OpenWebUI</option>
+          <option value="nostt">Spracherkennung fehlt</option>
+          <option value="notts">Sprachausgabe fehlt</option>
+        </select></div>
+    </div>
+
+    <div class="card" aria-live="polite">
+      <h2>Messwerte</h2>
+      <dl class="metrics">
+        <dt>Zustand</dt><dd id="m-state">–</dd>
+        <dt>Assistent</dt><dd id="m-model">–</dd>
+        <dt>Verbindung</dt><dd id="m-link">–</dd>
+        <dt>Loslassen → Transkript</dt><dd id="m-tr">–</dd>
+        <dt>→ erstes Token</dt><dd id="m-ft">–</dd>
+        <dt>→ erste Sprachausgabe</dt><dd id="m-fa">–</dd>
+        <dt>4G-Daten (Monat)</dt><dd id="m-data">–</dd>
+        <dt>Refreshes schnell / Qualität / voll</dt><dd id="m-ref">0 / 0 / 0</dd>
+      </dl>
+    </div>
+  </aside>
+</main>
+<script src="device.js"></script>
+<script src="owui_device.js" onload="window.owuiBoot()"></script>
+</body>
+</html>

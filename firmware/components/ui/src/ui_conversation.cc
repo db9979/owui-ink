@@ -147,6 +147,7 @@ void Ui::Impl::BuildConversation() {
     OnEvent(content, LV_EVENT_GESTURE, [this](lv_event_t*) {
         lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
         int before = pager.Page();
+        follow_anchor = false;
         if (d == LV_DIR_TOP) pager.Next();
         else if (d == LV_DIR_BOTTOM) pager.Prev();
         if (pager.Page() != before) RequestFull();
@@ -193,7 +194,7 @@ void Ui::Impl::BuildConversation() {
     RenderFollowUps();
     RenderState();
     RenderError();
-    pager.Last();
+    if (!follow_anchor) pager.Last();  // sonst steht die letzte Frage oben
     UpdatePage();
 }
 
@@ -253,20 +254,42 @@ void Ui::Impl::RenderMessages() {
         msg_views.push_back({MsgKey(m), box});
     }
 
-    lv_obj_update_layout(content);
-    if (!new_user_id.empty() && new_user_id != last_user_id) {
+    if (anchor_idx >= static_cast<int>(msg_views.size())) anchor_idx = -1;
+    bool new_question = !new_user_id.empty() && new_user_id != last_user_id;
+    if (new_question) {
         // Neue Frage beginnt oben auf einer frischen Seite (wie ein Buch, kein Scrollen)
         last_user_id = new_user_id;
-        for (size_t i = 0; i < msgs.size(); ++i)
-            if (msgs[i].id == new_user_id && i < msg_views.size()) {
-                pager.ScrollTo(lv_obj_get_y(msg_views[i].obj) - 28);
-                RequestFull();
-                break;
-            }
+        for (size_t i = 0; i < msgs.size() && i < msg_views.size(); ++i)
+            if (msgs[i].id == new_user_id) anchor_idx = static_cast<int>(i);
+        RequestFull();
     }
+    UpdateTail(new_question);
     // Läuft die Antwort über die Seite hinaus, bleibt die Seite stehen (wie ein Buch); die Seitenzahl
     // zeigt, dass es weitergeht, und die Sprachausgabe liest ohnehin alles vor.
     (void)was_on_last;
+}
+
+void Ui::Impl::UpdateTail(bool new_anchor) {
+    // Solange die Antwort kürzer als eine Seite ist, füllt der Leerraum den Rest der Seite auf –
+    // sonst ließe sich die neue Frage nicht an den Seitenanfang blättern.
+    if (!content) return;
+    if (!tail) {
+        tail = Box(content);
+        lv_obj_set_size(tail, lv_pct(100), 0);
+    }
+    lv_obj_move_to_index(tail, -1);
+    lv_obj_set_height(tail, 0);
+    if (anchor_idx < 0) return;
+    lv_obj_update_layout(content);
+    // Scrollposition, bei der die Frage genau am oberen Rand des Inhaltsbereichs steht
+    lv_area_t q, area;
+    lv_obj_get_coords(msg_views[anchor_idx].obj, &q);
+    lv_obj_get_content_coords(content, &area);
+    int anchor_y = lv_obj_get_scroll_y(content) + (q.y1 - area.y1);
+    int missing = anchor_y + lv_obj_get_content_height(content) - pager.Total();
+    if (missing > 0) lv_obj_set_height(tail, missing);
+    if (new_anchor) follow_anchor = true;
+    if (follow_anchor) pager.ScrollTo(anchor_y);
 }
 
 void Ui::Impl::RenderFollowUps() {
@@ -279,7 +302,10 @@ void Ui::Impl::RenderFollowUps() {
     if (key == followups_key) return;
     followups_key = key;
     if (followups) { lv_obj_delete(followups); followups = nullptr; }
-    if (!show) return;
+    if (!show) {
+        UpdateTail(false);
+        return;
+    }
     followups = Box(content);
     lv_obj_set_size(followups, lv_pct(100), LV_SIZE_CONTENT);
     SetFlexCol(followups, 12);
@@ -300,6 +326,7 @@ void Ui::Impl::RenderFollowUps() {
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         OnClick(chip, [this, i] { app.ChooseFollowUp(i); });
     }
+    UpdateTail(false);  // Vorschläge stehen vor dem Leerraum
 }
 
 void Ui::Impl::RenderState() {

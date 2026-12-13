@@ -8,6 +8,7 @@
 - **cJSON** 1.7.18 (MIT, Dave Gamble): unverändert in `firmware/components/core/third_party/cjson/` mit Lizenzdatei. Mitgeliefert statt über den Komponenten-Manager, damit Host-Tests, Firmware und WebAssembly-Build dieselbe Version nutzen.
 - **LVGL** 9.5.0 (MIT): wird beim Bauen von GitHub geholt (`firmware/cmake/lvgl.cmake`), nicht im Repo abgelegt.
 - **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern.
+- **Emscripten** (MIT/UIUC): erzeugt WebAssembly und Laufzeit-JavaScript des virtuellen Geräts; die Laufzeit steht unter derselben Lizenz.
 - Weitere Komponenten (ab Phase 2): minimp3 (CC0), Opus (BSD).
 
 Jede übernommene Datei bekommt einen Kopfkommentar mit Quelle, Commit und Lizenz.

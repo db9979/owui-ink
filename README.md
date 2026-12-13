@@ -19,8 +19,10 @@ Installation mit Portainer: [`docs/portainer.md`](docs/portainer.md) · Ausführ
 | Pfad | Inhalt |
 |---|---|
 | `firmware/` | ESP-IDF-6.1-Projekt (Ziel `esp32s31`) |
-| `firmware/components/core/` | portabler Kern: SSE-Parser, Satz-Zerleger für TTS, Gesprächs-Automat, Bild-URLs, DE/EN-Texte |
-| `host/` | Host-Tests des Kerns |
+| `firmware/components/core/` | portabler Kern: AppController (Gesprächsablauf), OpenWebUI-Protokoll, Netzregeln, Markdown, E-Ink-Refresh, DE/EN |
+| `firmware/components/ui/` | Oberfläche (LVGL 9.5): alle Bildschirme, Bildschirmtastatur |
+| `host/` | Host-Tests des Kerns und PC-Simulator (Screenshots aller Bildschirme) |
+| `web/device/` | virtuelles Gerät: Kern + Oberfläche als WebAssembly, läuft im Hub unter `/device/` |
 | `hub/` | Begleit-Server (FastAPI) |
 | `tools/mock_owui/` | OpenAI-kompatibler Mock für Tests |
 | `docker/`, `docker-compose.yml` | Build-, Hub-, Mock- und Testbed-Container |
@@ -37,6 +39,13 @@ docker compose run --rm build
 Hub starten (http://localhost:8800):
 ```bash
 docker compose --profile hub up -d --build
+```
+Virtuelles Gerät bauen und gegen den Mock testen (Emscripten, Node mit Playwright):
+```bash
+emcmake cmake -S web/device -B build/device -DCMAKE_BUILD_TYPE=Release && cmake --build build/device -j
+python3 tools/mock_owui/mock_owui.py --port 9200 &
+(cd hub && OWUI_URL=http://127.0.0.1:9200 OWUI_API_KEY=test OWUI_INK_DEVICE_DIR=../build/device/dist uvicorn app.main:app --port 8810 &)
+node web/device/tests/e2e.cjs http://127.0.0.1:8810/device/ build/e2e
 ```
 Testbed mit OpenWebUI 0.14.0 und Mock (http://localhost:3000):
 ```bash

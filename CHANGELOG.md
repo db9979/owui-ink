@@ -2,6 +2,25 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.3.0] – 2026-12-13
+
+### Hinzugefügt
+- **Virtuelles Gerät im Hub** (`/device/`): die echte Firmware-Logik (Kern + Oberfläche) als WebAssembly im Browser.
+  Sprechen über das Browser-Mikrofon (Taste halten oder Leertaste), Antworten vorlesen, Bildschirmtastatur per
+  Maus/Touch, Tasten HOME/PREV/NEXT, E-Ink-Darstellung mit 16 Graustufen und Blinken beim Vollrefresh.
+- Szenario-Regler: Sprache, Akku, Docking, WLAN/WLAN gestört/4G, Datensparmodus, zusätzliche Latenz,
+  Fehlerfälle (Instanz nicht erreichbar, Schlüssel ungültig, keine OpenWebUI, STT/TTS fehlt), Einrichtung zeigen.
+- Messwerte: Zustand, Latenz bis Transkript / erstes Token / erste Sprachausgabe, 4G-Datenverbrauch, Refreshes.
+- Hub-Proxy `/api/device/owui/…`: setzt den API-Schlüssel serverseitig ein, streamt Antworten ohne Puffer durch und
+  lässt nur die Endpunkte durch, die das Gerät braucht. Warnung im Gerät, wenn der Hub kein Passwort hat.
+- Mock-OpenWebUI spielt jetzt auch die OpenWebUI-Endpunkte des Geräts nach (Modelle, Quellen, Verlauf, Vorschläge, TTS als Ton).
+- CI: End-to-End-Test des virtuellen Geräts mit Playwright und Fake-Mikrofon, Screenshots als Artefakt „virtuelles-geraet“.
+- Anleitung: Reverse-Proxy-Einstellungen (Nginx Proxy Manager) und virtuelles Gerät in `docs/portainer.md`.
+
+### Behoben
+- Eine neue Frage stand nicht oben auf einer frischen Seite, wenn die vorige Antwort kurz war – die Ansicht blieb auf
+  der alten Seite und die neue Antwort war nicht zu sehen. Die Seite bleibt jetzt an der Frage, bis man selbst blättert.
+
 ## [0.2.0] – 2026-12-13
 
 ### Hinzugefügt

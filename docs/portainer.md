@@ -72,6 +72,34 @@ Ist beides gesetzt, nutzt der Hub die API.
 Ohne Einrichtung zeigt der Hub neue Versionen nur an; dann in Portainer Stack öffnen → **Pull and redeploy**
 mit *Re-pull image*.
 
+## Virtuelles Gerät
+
+Im Hub unter **Virtuelles Gerät** (`/device/`) läuft die echte Firmware-Logik als WebAssembly im Browser:
+sprechen über das Mikrofon des Browsers, tippen auf der Bildschirmtastatur, Tasten, Docking, WLAN/4G-Wechsel und
+Fehlerfälle durchspielen. Die Anfragen gehen über den Hub an `OWUI_URL`; der Browser bekommt den API-Schlüssel nie zu sehen.
+Der Hub lässt dabei nur die Endpunkte durch, die das Gerät braucht (Modelle, Chat, Audio, Verlauf, Antwortvorschläge, Dateien).
+
+- Mikrofon im Browser geht nur über **https** oder `http://localhost`. Über `http://<server-ip>:8800` blockiert der
+  Browser das Mikrofon – dann über den Reverse-Proxy mit Zertifikat öffnen (oder Text über die Tastatur eingeben).
+- Ist der Hub aus dem Internet erreichbar, **unbedingt** `OWUI_INK_HUB_PASSWORD` setzen: sonst kann jeder über das
+  virtuelle Gerät deine OpenWebUI mit deinem Schlüssel nutzen.
+
+## Reverse-Proxy (z. B. Nginx Proxy Manager)
+
+Für beide Proxy-Hosts (OpenWebUI und Hub): Let's-Encrypt-Zertifikat, *Force SSL*, *HTTP/2*, *Websockets Support* an,
+*Cache Assets* aus. Im Tab **Advanced**:
+
+```nginx
+proxy_buffering off;        # Antworten Wort für Wort statt am Stück (wichtig für die Reaktionszeit)
+proxy_cache off;
+proxy_read_timeout 300s;    # lange Antworten mit Websuche/Tools nicht abbrechen
+proxy_send_timeout 300s;
+client_max_body_size 25m;   # längere Sprachaufnahmen
+```
+
+Keine *Access List* mit Passwort auf den Hub legen: Das Gerät muss `/health` und `/api/ota/` ohne Login erreichen;
+den Rest schützt der Hub selbst mit `OWUI_INK_HUB_PASSWORD`.
+
 ## Voraussetzungen in OpenWebUI
 
 - API-Schlüssel erlauben: OpenWebUI-Container mit `ENABLE_API_KEYS=true` (Admin → Einstellungen → Allgemein → *API-Schlüssel aktivieren*).
@@ -100,4 +128,7 @@ mit *Re-pull image*.
 | `pull access denied` / `unauthorized` beim Deploy | Das Image-Paket auf GitHub ist noch privat: GitHub → Profil → Packages → `owui-ink-hub` → Package settings → *Change visibility* → Public. Oder in Portainer unter **Registries** `ghcr.io` mit Token hinterlegen |
 | Hub erreicht OpenWebUI nicht | `OWUI_URL` aus Sicht des Containers prüfen: `localhost` zeigt auf den Hub selbst, nicht auf den Server |
 | `401` in `/api/status` | API-Schlüssel falsch oder in OpenWebUI nicht erlaubt (siehe oben) |
+| Virtuelles Gerät: „Instanz nicht erreichbar“ | Oben erscheint der Grund vom Hub: `OWUI_URL`/`OWUI_API_KEY` fehlen oder OpenWebUI ist aus Sicht des Containers nicht erreichbar |
+| Virtuelles Gerät: Mikrofon geht nicht | Seite über `https://…` öffnen und Mikrofon erlauben (Schalter „Mikrofon“ rechts) |
+| Virtuelles Gerät: Antwort kommt erst am Ende auf einmal | Reverse-Proxy puffert: `proxy_buffering off;` setzen (siehe oben) |
 | Seite fragt nach Login | Benutzer `admin`, Passwort = `OWUI_INK_HUB_PASSWORD` |

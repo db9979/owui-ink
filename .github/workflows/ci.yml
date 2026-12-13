@@ -42,6 +42,35 @@ jobs:
             firmware/build/bootloader/bootloader.bin
             firmware/build/partition_table/partition-table.bin
 
+  device-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Virtuelles Gerät bauen (WebAssembly)
+        run: |
+          docker run --rm -u $(id -u):$(id -g) -v $PWD:/src -w /src emscripten/emsdk:7.0.5 \
+            bash -c "emcmake cmake -S web/device -B build/device -DCMAKE_BUILD_TYPE=Release && cmake --build build/device -j"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Hub und Mock-OpenWebUI starten
+        run: |
+          pip install -r hub/requirements.txt
+          python3 tools/mock_owui/mock_owui.py --port 9200 &
+          cd hub && OWUI_URL=http://127.0.0.1:9200 OWUI_API_KEY=ci OWUI_INK_DEVICE_DIR=$GITHUB_WORKSPACE/build/device/dist \
+            uvicorn app.main:app --port 8810 &
+          for i in $(seq 1 20); do curl -fs localhost:8810/health && break; sleep 1; done
+      - name: End-to-End-Test im Browser (Playwright, Fake-Mikrofon)
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          node web/device/tests/e2e.cjs http://127.0.0.1:8810/device/ build/e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: virtuelles-geraet
+          path: build/e2e
+
   hub:
     runs-on: ubuntu-latest
     steps:
@@ -61,3 +90,5 @@ jobs:
           docker run -d -p 8800:8000 --name hub hub:ci
           for i in $(seq 1 20); do curl -fs localhost:8800/health && break; sleep 1; done
           curl -fs localhost:8800/health
+          curl -fs localhost:8800/device/ | grep -q "Virtuelles Gerät"
+          curl -fsI localhost:8800/device/owui_device.wasm

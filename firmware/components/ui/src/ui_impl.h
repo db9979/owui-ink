@@ -32,6 +32,9 @@ struct Ui::Impl {
     Pager pager;
     std::vector<MsgView> msg_views;
     lv_obj_t* followups = nullptr;
+    lv_obj_t* tail = nullptr;   // Leerraum am Ende, damit eine neue Frage oben auf der Seite stehen kann
+    int anchor_idx = -1;        // Ansicht der aktuellen Frage
+    bool follow_anchor = false; // Seite bleibt an der Frage, bis selbst geblättert wird
     lv_obj_t* strip = nullptr;
     lv_obj_t* strip_label = nullptr;
     lv_obj_t* strip_stop = nullptr;
@@ -73,6 +76,7 @@ struct Ui::Impl {
     void BuildConversation();
     void RenderMessages();
     void RenderFollowUps();
+    void UpdateTail(bool new_anchor);
     void RenderState();
     void RenderError();
     void UpdatePage();

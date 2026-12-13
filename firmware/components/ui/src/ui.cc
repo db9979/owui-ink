@@ -128,6 +128,7 @@ void Ui::OnKey(Key k, bool pressed) {
             {
                 Pager* p = m.content ? &m.pager : (m.list.obj ? &m.list : nullptr);
                 if (!p) return;
+                m.follow_anchor = false;  // selbst geblättert: Seite nicht mehr an der Frage festhalten
                 int before = p->Page();
                 k == Key::Next ? p->Next() : p->Prev();
                 if (p->Page() != before) m.RequestFull();  // Seitenwechsel: sauberes Bild
@@ -150,6 +151,9 @@ void Ui::Impl::Build() {
     list.obj = nullptr;
     pager.obj = nullptr;
     msg_views.clear();
+    tail = nullptr;
+    anchor_idx = -1;
+    follow_anchor = false;
     last_user_id.clear();
     followups_key.clear();
     hint = RefreshMode::Quality;

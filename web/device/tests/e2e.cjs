@@ -1,0 +1,99 @@
+// End-to-End-Test des virtuellen Geräts: Hub + Mock-OpenWebUI + Chromium mit Fake-Mikrofon.
+//   node web/device/tests/e2e.cjs http://127.0.0.1:8810/device/ [screenshot-ordner]
+// Prüft: Start lädt Assistenten · Touch öffnet die Tastatur · Text senden → Antwort mit Quellen,
+// Vorschlägen und gespeichertem Chat · Sprechtaste → Transkript → Antwort · Fehler-Szenario.
+const {chromium} = require('playwright');
+const fs = require('fs');
+
+const url = process.argv[2] || 'http://127.0.0.1:8810/device/';
+const out = process.argv[3];
+let failed = 0;
+function check(cond, what) {
+  console.log(`${cond ? 'OK  ' : 'FEHLER'} ${what}`);
+  if (!cond) failed++;
+}
+
+(async () => {
+  const browser = await chromium.launch({args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+                                                '--autoplay-policy=no-user-gesture-required']});
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 1300}, permissions: ['microphone'], locale: 'de-DE'});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (name) => {
+    if (!out) return;
+    await page.waitForTimeout(450);  // Blink-Animation eines Vollrefreshs abwarten
+    await page.locator('#screen').screenshot({path: `${out}/${name}.png`});
+  };
+  const state = () => page.evaluate(() => window.owuiDevice.state());
+  const waitFor = async (fn, what, ms = 15000) => {
+    const t0 = Date.now();
+    for (;;) {
+      const s = await state();
+      if (fn(s)) return s;
+      if (Date.now() - t0 > ms) { check(false, `${what} (Zeitüberschreitung, Zustand ${JSON.stringify(s).slice(0, 400)})`); return s; }
+      await page.waitForTimeout(100);
+    }
+  };
+  // Tippt auf eine Stelle des 684×1216-Displays
+  const tap = async (x, y) => {
+    const box = await page.locator('#screen').boundingBox();
+    await page.mouse.click(box.x + x * box.width / 684, box.y + y * box.height / 1216);
+  };
+
+  if (out) fs.mkdirSync(out, {recursive: true});
+  await page.goto(url);
+  await page.waitForSelector('body[data-ready="1"]', {timeout: 20000});
+
+  let s = await waitFor((s) => s.models > 0, 'Assistenten geladen');
+  check(s.model === 'Ink Assistant', `Assistent „${s.model}“ ausgewählt`);
+  await shot('e2e_01_start');
+
+  // Touch: Tastatur öffnen und wieder schließen
+  await tap(99, 1152);
+  s = await waitFor((s) => s.screen === 'keyboard', 'Tastatur per Touch geöffnet');
+  await shot('e2e_02_tastatur');
+  await tap(127, 104);
+  await waitFor((s) => s.screen === 'conversation', 'Tastatur per Abbrechen geschlossen');
+
+  // Text senden (Websuche an → Quellen)
+  await page.check('#websearch');
+  await page.evaluate(() => window.owuiDevice.submit('Wie wird das Wetter morgen?'));
+  s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 2 && s.follow_ups.length > 0 && s.chat_id,
+                    'Antwort fertig, Vorschläge da, Chat gespeichert', 20000);
+  const answer = s.messages[1] || {};
+  check(answer.role === 'assistant' && answer.text.includes('Regenjacke'), 'Antworttext vollständig angekommen');
+  check(answer.sources === 1, 'Quellen der Websuche angezeigt');
+  check(s.latency.first_token >= 0, `Erstes Token nach ${s.latency.first_token} ms`);
+  check(s.latency.first_audio >= 0, `Erste Sprachausgabe nach ${s.latency.first_audio} ms`);
+  await shot('e2e_03_antwort');
+
+  // Sprechtaste: Fake-Mikrofon von Chromium (Piepton) → Mock-Transkript → Antwort
+  await page.click('#mic');
+  await page.waitForTimeout(300);
+  const talk = page.locator('#talk');
+  await talk.hover();
+  await page.mouse.down();
+  await waitFor((s) => s.state === 'Listening', 'Sprechtaste: hört zu', 3000);
+  await shot('e2e_04_hoert_zu');
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 4, 'Sprachfrage beantwortet', 20000);
+  check((s.messages[2] || {}).text === 'Wie wird das Wetter morgen in Freiburg?', 'Transkript als Frage übernommen');
+  check(s.latency.transcript >= 0, `Transkript nach ${s.latency.transcript} ms`);
+  check(s.pages > 1 && s.page === s.pages, `Neue Frage auf frischer Seite (${s.page} / ${s.pages})`);
+  await shot('e2e_05_sprachfrage');
+
+  // Fehler-Szenario: Schlüssel ungültig
+  await page.selectOption('#fault', 'badkey');
+  await page.evaluate(() => window.owuiDevice.submit('Hallo?'));
+  s = await waitFor((s) => s.error, 'Fehler wird angezeigt');
+  check(s.error && /Schlüssel/.test(s.error.text), `Fehlertext „${s.error && s.error.text}“`);
+  await shot('e2e_06_fehler');
+
+  check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await browser.close();
+  console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });
