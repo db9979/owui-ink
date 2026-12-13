@@ -2,6 +2,16 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.1.1] – 2026-12-13
+
+### Hinzugefügt
+- Installation über Portainer: Stack-Datei `deploy/portainer/docker-compose.yml` und Anleitung `docs/portainer.md`.
+- Hub: Konfiguration über Umgebungsvariablen (`OWUI_URL`, `OWUI_API_KEY`), Login-Schutz (`OWUI_INK_HUB_PASSWORD`),
+  Statusseite `/api/status` (OpenWebUI erreichbar, Schlüssel gültig).
+- Hub: Update-Button – prüft das neueste GitHub-Release und startet das Update über einen Portainer-Stack-Webhook
+  (`PORTAINER_WEBHOOK_URL`).
+- CI: Hub-Image wird bei `main` und Versions-Tags nach `ghcr.io/db9979/owui-ink-hub` veröffentlicht (amd64/arm64).
+
 ## [0.1.0] – 2026-12-13
 
 ### Hinzugefügt

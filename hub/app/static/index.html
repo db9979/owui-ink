@@ -10,16 +10,55 @@ header{background:#fff;border-bottom:1.5px solid #111;padding:14px 24px;font-wei
 main{max-width:880px;margin:0 auto;padding:24px;display:grid;gap:16px}
 .card{background:#fff;border:1.5px solid #111;border-radius:14px;padding:18px 20px}
 .card h2{margin:0 0 6px;font-size:16px}.card p{margin:0;color:#444;font-size:14px;line-height:1.5}
+#update{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+#update button{height:40px;padding:0 18px;border:0;border-radius:10px;background:#111;color:#fff;font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
+#update button:disabled{background:#999;cursor:default}
+#update .msg{flex-basis:100%;font-size:13px;color:#444}
 .tag{font-size:12px;font-weight:600;border:1.5px solid #111;border-radius:6px;padding:1px 8px;margin-left:8px}
 </style>
 </head>
 <body>
 <header>OWUI Ink Hub</header>
 <main>
+<div class="card" id="update" aria-live="polite">
+<div style="flex:1;min-width:220px"><h2 style="margin:0 0 4px">Hub-Version <span id="cur">…</span></h2><p id="state">Suche nach Updates …</p></div>
+<button id="btn" disabled>Jetzt aktualisieren</button>
+<button id="recheck" style="background:#fff;color:#111;border:1.5px solid #111">Erneut prüfen</button>
+<div class="msg" id="msg"></div>
+</div>
 <div class="card"><h2>Virtuelles Gerät <span class="tag">Phase 1</span></h2><p>Die echte Firmware-Logik als WebAssembly im Browser – mit Mikrofon, Tasten und Szenario-Reglern.</p></div>
 <div class="card"><h2>Web-Flasher &amp; Backup <span class="tag">Phase 1</span></h2><p>Originalfirmware sichern, OWUI Ink per USB installieren, jederzeit zurück.</p></div>
 <div class="card"><h2>Updates (OTA) <span class="tag">bereit</span></h2><p>Manifest unter <code>/api/ota/manifest</code>.</p></div>
 <div class="card"><h2>Geräteverwaltung &amp; Relay <span class="tag">Phase 1–4</span></h2><p>Gerät koppeln, Instanz und Stimme setzen, schnellere Antworten über den Relay-Modus.</p></div>
 </main>
+<script>
+const $ = (id) => document.getElementById(id);
+async function check() {
+  $('state').textContent = 'Suche nach Updates …'; $('btn').disabled = true; $('msg').textContent = '';
+  try {
+    const r = await fetch('/api/update/check'); const d = await r.json();
+    $('cur').textContent = d.current;
+    if (d.error) { $('state').textContent = d.error; return; }
+    if (!d.update_available) { $('state').textContent = 'Aktuell – neueste Version ist ' + d.latest + '.'; return; }
+    $('state').textContent = 'Version ' + d.latest + ' ist verfügbar.';
+    if (d.can_apply) { $('btn').disabled = false; }
+    else { $('msg').textContent = 'Automatisches Update: in Portainer einen Stack-Webhook anlegen und als PORTAINER_WEBHOOK_URL eintragen (docs/portainer.md). Sonst in Portainer „Pull and redeploy“.'; }
+  } catch (e) { $('state').textContent = 'Update-Prüfung fehlgeschlagen.'; }
+}
+$('recheck').onclick = check;
+$('btn').onclick = async () => {
+  $('btn').disabled = true; $('msg').textContent = 'Update wird gestartet …';
+  const r = await fetch('/api/update/apply', {method: 'POST', headers: {'X-OWUI-Ink': '1'}});
+  const d = await r.json().catch(() => ({}));
+  if (r.status !== 202) { $('msg').textContent = d.detail || 'Update fehlgeschlagen.'; $('btn').disabled = false; return; }
+  $('msg').textContent = d.message + ' Die Seite lädt danach automatisch neu.';
+  const t0 = Date.now();
+  const wait = setInterval(async () => {
+    try { const h = await (await fetch('/health', {cache: 'no-store'})).json();
+      if (Date.now() - t0 > 15000 && h.status === 'ok') { clearInterval(wait); location.reload(); } } catch (e) {}
+  }, 3000);
+};
+check();
+</script>
 </body>
 </html>

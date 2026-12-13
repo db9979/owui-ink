@@ -1,0 +1,30 @@
+# OWUI Ink Hub – Stack für Portainer (Stacks → Add stack)
+# Nutzt fertige Images aus der GitHub Container Registry, es wird nichts gebaut.
+# Werte unter "Environment variables" in Portainer setzen (siehe docs/portainer.md).
+services:
+  owui-ink-hub:
+    image: ghcr.io/db9979/owui-ink-hub:${HUB_TAG:-latest}
+    container_name: owui-ink-hub
+    restart: unless-stopped
+    ports:
+      - "${HUB_PORT:-8800}:8000"
+    environment:
+      OWUI_URL: ${OWUI_URL}                     # z. B. http://open-webui:8080 oder https://owui.example.de
+      OWUI_API_KEY: ${OWUI_API_KEY}             # OpenWebUI → Einstellungen → Konto → API-Schlüssel
+      OWUI_INK_HUB_PASSWORD: ${OWUI_INK_HUB_PASSWORD}  # schützt die Hub-Oberfläche (dringend empfohlen)
+      PORTAINER_WEBHOOK_URL: ${PORTAINER_WEBHOOK_URL}  # optional: Update-Button im Hub (Stack-Webhook)
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - owui-ink-data:/data
+    # Läuft OpenWebUI im selben Docker-Host? Dann das Netzwerk von OpenWebUI eintragen
+    # (Name in Portainer unter Networks) und die beiden "networks"-Blöcke einkommentieren.
+    # OWUI_URL ist dann http://<containername-von-openwebui>:8080
+    # networks:
+    #   - openwebui_default
+
+volumes:
+  owui-ink-data:
+
+# networks:
+#   openwebui_default:
+#     external: true

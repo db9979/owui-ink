@@ -4,25 +4,130 @@ Geplante Bereiche (siehe docs/konzept.md): virtuelles Gerät (WebAssembly),
 Web-Flasher mit Firmware-Backup, OTA-Server, Geräteverwaltung, Relay-Modus.
 Bisher umgesetzt: Health-Check, OTA-Manifest aus dem Firmware-Verzeichnis, Startseite.
 """
+import base64
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 FIRMWARE_DIR = Path(os.environ.get("OWUI_INK_FIRMWARE_DIR", "/data/firmware"))
 STATIC_DIR = Path(__file__).parent / "static"
 
+OWUI_URL = os.environ.get("OWUI_URL", "").rstrip("/")
+OWUI_API_KEY = os.environ.get("OWUI_API_KEY", "")
+HUB_PASSWORD = os.environ.get("OWUI_INK_HUB_PASSWORD", "")
+# Portainer: Stack → GitOps updates → Mechanismus "Webhook" → URL hier eintragen.
+PORTAINER_WEBHOOK_URL = os.environ.get("PORTAINER_WEBHOOK_URL", "")
+RELEASES_URL = os.environ.get(
+    "OWUI_INK_RELEASES_URL", "https://api.github.com/repos/db9979/owui-ink/releases/latest")
+# Ohne Login erreichbar: Health-Check und Firmware-Updates für das Gerät.
+PUBLIC_PREFIXES = ("/health", "/api/ota/")
+
 app = FastAPI(title="OWUI Ink Hub", version=VERSION)
+
+
+def _authorized(header: str) -> bool:
+    if not header.startswith("Basic "):
+        return False
+    try:
+        user, _, password = base64.b64decode(header[6:]).decode().partition(":")
+    except Exception:
+        return False
+    return hmac.compare_digest(user, "admin") and hmac.compare_digest(password, HUB_PASSWORD)
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    if HUB_PASSWORD and not request.url.path.startswith(PUBLIC_PREFIXES):
+        if not _authorized(request.headers.get("authorization", "")):
+            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="OWUI Ink Hub"'})
+    return await call_next(request)
 
 
 @app.get("/health")
 def health():
     return {"status": "ok", "version": VERSION}
+
+
+@app.get("/api/status")
+async def status():
+    """Prüft, ob die konfigurierte OpenWebUI erreichbar ist und der API-Schlüssel gilt."""
+    result = {"hub": VERSION, "owui_url": OWUI_URL or None, "password_set": bool(HUB_PASSWORD),
+              "reachable": False, "api_key_valid": False, "owui_version": None, "models": None}
+    if not OWUI_URL:
+        result["error"] = "OWUI_URL ist nicht gesetzt"
+        return result
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            v = await client.get(f"{OWUI_URL}/api/version")
+            result["reachable"] = v.status_code == 200
+            if v.headers.get("content-type", "").startswith("application/json"):
+                result["owui_version"] = v.json().get("version")
+            if OWUI_API_KEY:
+                m = await client.get(f"{OWUI_URL}/api/models",
+                                     headers={"Authorization": f"Bearer {OWUI_API_KEY}"})
+                result["api_key_valid"] = m.status_code == 200
+                if m.status_code == 200:
+                    result["models"] = len(m.json().get("data", []))
+            else:
+                result["error"] = "OWUI_API_KEY ist nicht gesetzt"
+    except httpx.HTTPError as e:
+        result["error"] = f"OpenWebUI nicht erreichbar: {type(e).__name__}"
+    return result
+
+
+def _version_tuple(v: str):
+    return tuple(int(p) if p.isdigit() else 0 for p in v.lstrip("v").split("."))
+
+
+@app.get("/api/update/check")
+async def update_check():
+    """Vergleicht die laufende Hub-Version mit dem neuesten GitHub-Release."""
+    result = {"current": VERSION, "latest": None, "update_available": False,
+              "can_apply": bool(PORTAINER_WEBHOOK_URL), "notes": "", "url": None}
+    try:
+        async with httpx.AsyncClient(timeout=8, headers={"Accept": "application/vnd.github+json"}) as c:
+            r = await c.get(RELEASES_URL)
+        if r.status_code == 200:
+            data = r.json()
+            latest = str(data.get("tag_name", "")).lstrip("v")
+            result.update(latest=latest or None, notes=(data.get("body") or "")[:2000],
+                          url=data.get("html_url"))
+            result["update_available"] = bool(latest) and _version_tuple(latest) > _version_tuple(VERSION)
+        elif r.status_code == 404:
+            result["error"] = "Noch kein Release veröffentlicht"
+        else:
+            result["error"] = f"GitHub antwortet mit {r.status_code}"
+    except httpx.HTTPError as e:
+        result["error"] = f"Update-Prüfung fehlgeschlagen: {type(e).__name__}"
+    return result
+
+
+@app.post("/api/update/apply")
+async def update_apply(request: Request):
+    """Löst das Update aus: Portainer zieht das neue Image und startet den Hub neu."""
+    # Schutz gegen Cross-Site-Requests: Browser-Formulare können diesen Header nicht setzen.
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    if not PORTAINER_WEBHOOK_URL:
+        raise HTTPException(409, "PORTAINER_WEBHOOK_URL ist nicht gesetzt – siehe docs/portainer.md")
+    try:
+        async with httpx.AsyncClient(timeout=15, verify=os.environ.get("PORTAINER_VERIFY_TLS", "true") != "false") as c:
+            r = await c.post(PORTAINER_WEBHOOK_URL)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Portainer nicht erreichbar: {type(e).__name__}")
+    if r.status_code >= 300:
+        raise HTTPException(502, f"Portainer antwortet mit {r.status_code}")
+    return JSONResponse({"status": "gestartet",
+                         "message": "Portainer lädt das neue Image; der Hub startet in etwa einer Minute neu."},
+                        status_code=202)
 
 
 def _sha256(path: Path) -> str:
