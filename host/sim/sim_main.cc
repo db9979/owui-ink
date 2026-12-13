@@ -353,6 +353,38 @@ int main(int argc, char** argv) {
         std::printf("Datenspar-Test: %s\n", none && nokey ? "OK" : "FEHLER");
         if (!none || !nokey) return 1;
     }
+    {
+        // Meeting: aufnehmen, laufend transkribieren, zusammenfassen
+        Session s(disp, UiLang::De);
+        Shot("28_start_meeting_kachel", "Schnellstart mit Meeting-Kachel");
+        s.app->MeetingStart();
+        s.f.sys.now += 30000;
+        s.app->Tick(s.f.sys.now);
+        if (auto* t = s.f.http.Find("/api/v1/audio/transcriptions"))
+            s.f.http.Respond(t->id, 200, "application/json", {R"({"text":"Gut, dann fangen wir an. Erstes Thema ist der Umzug des Servers ins neue Rack."})"});
+        s.f.sys.now += 30000;
+        s.app->Tick(s.f.sys.now);
+        if (auto* t = s.f.http.Find("/api/v1/audio/transcriptions"))
+            s.f.http.Respond(t->id, 200, "application/json", {R"({"text":"Anna kümmert sich um die Stromversorgung, Ben bestellt bis Freitag die Schienen."})"});
+        s.app->SetLinkState({false, false, true});
+        s.f.sys.now += 30000;
+        s.app->Tick(s.f.sys.now);
+        s.f.sys.now += 12000;
+        s.app->Tick(s.f.sys.now);
+        Shot("29_meeting_laeuft", "Meeting läuft (ohne Netz: wird nachgereicht)");
+        s.app->SetLinkState({true, false, true});
+        s.app->MeetingStop();
+        for (auto* t = s.f.http.Find("/api/v1/audio/transcriptions"); t; t = s.f.http.Find("/api/v1/audio/transcriptions"))
+            s.f.http.Respond(t->id, 200, "application/json", {R"({"text":"Termin für die Umstellung ist der 20. Dezember."})"});
+        Shot("30_meeting_beendet", "Meeting beendet – zusammenfassen");
+        s.app->MeetingSummarize();
+        if (auto* c = s.f.http.Find("/api/chat/completions"))
+            s.f.http.Respond(c->id, 200, "text/event-stream",
+                             {Sse("**Thema:** Umzug des Servers ins neue Rack.\n\n- Anna: Stromversorgung\n- Ben: Schienen bis Freitag\n- Umstellung am 20. Dezember"), kSseEnd});
+        Shot("31_meeting_zusammenfassung", "Zusammenfassung im neuen Chat");
+        bool ok = s.ui->screen() == ui::Screen::Conversation;
+        std::printf("Meeting-Test: %s\n", ok ? "OK" : "FEHLER");
+    }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());
     return 0;

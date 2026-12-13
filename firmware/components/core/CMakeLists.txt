@@ -8,6 +8,7 @@ set(OWUI_CORE_SRCS
     src/owui_protocol.cc
     src/net_policy.cc
     src/app_controller.cc
+    src/app_meeting.cc
     src/markdown_blocks.cc
     src/eink_refresh.cc
     src/stream_filter.cc

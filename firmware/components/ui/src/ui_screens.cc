@@ -344,4 +344,99 @@ void Ui::Impl::BuildSetup() {
     }
 }
 
+// ---------------------------------------------------------------- Meeting
+
+void Ui::Impl::BuildMeeting() {
+    const MeetingState& mt = app.meeting();
+    mt_phase = mt.finished ? 2 : mt.paused ? 1 : 0;
+    BuildStatusBar(root);
+    Header(root, Tr(StrId::Meeting), false);
+    int y = kStatusH + 96 + 8;
+    mt_time = Label(root, "", F().big, Ink());
+    lv_obj_set_pos(mt_time, kPadX, y);
+    mt_status = Label(root, "", F().body_b, Ink());
+    lv_obj_set_pos(mt_status, kPadX, y + 64);
+    mt_progress = Label(root, "", F().small, Muted());
+    lv_obj_set_width(mt_progress, kW - 2 * kPadX);
+    lv_label_set_long_mode(mt_progress, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_pos(mt_progress, kPadX, y + 104);
+
+    lv_obj_t* box = Box(root);
+    int top = y + 170;
+    lv_obj_set_pos(box, kPadX, top);
+    lv_obj_set_size(box, kW - 2 * kPadX, kH - kBottomH - 24 - top);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(box, Wash(), 0);
+    lv_obj_set_style_radius(box, 12, 0);
+    lv_obj_set_style_pad_all(box, 20, 0);
+    lv_obj_set_style_clip_corner(box, true, 0);
+    mt_text = Label(box, "", F().body, Text());
+    lv_obj_set_width(mt_text, lv_pct(100));
+    lv_label_set_long_mode(mt_text, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_align(mt_text, LV_ALIGN_BOTTOM_LEFT, 0, 0);  // neuester Text unten, Älteres läuft oben heraus
+
+    lv_obj_t* bottom = Box(root);
+    lv_obj_set_size(bottom, kW, kBottomH);
+    lv_obj_set_pos(bottom, 0, kH - kBottomH);
+    lv_obj_set_style_pad_hor(bottom, 24, 0);
+    lv_obj_set_style_border_side(bottom, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(bottom, 2, 0);
+    lv_obj_set_style_border_color(bottom, Line(), 0);
+    int bw = (kW - 48 - 20) / 2;
+    if (!mt.finished) {
+        lv_obj_t* pause = Button(bottom, Tr(mt.paused ? StrId::MeetingResumeBtn : StrId::MeetingPauseBtn), false, bw, 88);
+        lv_obj_align(pause, LV_ALIGN_LEFT_MID, 0, 0);
+        OnClick(pause, [this] { app.MeetingPause(!app.meeting().paused); });
+        lv_obj_t* end = Button(bottom, Tr(StrId::MeetingEndBtn), true, bw, 88);
+        lv_obj_align(end, LV_ALIGN_RIGHT_MID, 0, 0);
+        OnClick(end, [this] { app.MeetingStop(); });
+    } else {
+        lv_obj_t* discard = Button(bottom, Tr(StrId::MeetingDiscardBtn), false, bw, 88);
+        lv_obj_align(discard, LV_ALIGN_LEFT_MID, 0, 0);
+        OnClick(discard, [this] { app.MeetingDiscard(); });
+        lv_obj_t* sum = Button(bottom, Tr(StrId::MeetingSummarizeBtn), true, bw, 88);
+        lv_obj_align(sum, LV_ALIGN_RIGHT_MID, 0, 0);
+        if (mt.waiting() > 0) lv_obj_add_state(sum, LV_STATE_DISABLED);
+        OnClick(sum, [this] { app.MeetingSummarize(); });
+    }
+    RefreshMeeting();
+}
+
+void Ui::Impl::RefreshMeeting() {
+    if (!mt_time) return;
+    const MeetingState& mt = app.meeting();
+    int phase = mt.finished ? 2 : mt.paused ? 1 : 0;
+    bool summarize_ready = mt.finished && mt.waiting() == 0;
+    static bool last_ready = false;
+    if (phase != mt_phase || (mt.finished && summarize_ready != last_ready)) {
+        last_ready = summarize_ready;
+        Build();  // andere Knöpfe
+        return;
+    }
+    last_ready = summarize_ready;
+    long s = static_cast<long>(mt.elapsed_ms / 1000);
+    char t[24];
+    std::snprintf(t, sizeof t, "%ld:%02ld", (s / 60) % 1000, s % 60);
+    lv_label_set_text(mt_time, t);
+    StrId st = mt.storage_full ? StrId::MeetingStorageFull
+             : mt.finished ? (mt.waiting() ? StrId::MeetingWaiting : StrId::MeetingFinished)
+             : mt.paused ? StrId::MeetingPaused : StrId::MeetingRecording;
+    lv_label_set_text(mt_status, Tr(st));
+    char p[160];
+    std::snprintf(p, sizeof p, Tr(StrId::MeetingProgress), mt.done(), mt.waiting());
+    std::string prog = p;
+    if (mt.waiting() > 0 && app.link() == NetLink::None) prog += std::string("  ·  ") + Tr(StrId::MeetingOffline);
+    if (app.error()) prog = Tr(app.error()->id);  // z. B. Spracherkennung fehlt auf der Instanz
+    lv_label_set_text(mt_progress, prog.c_str());
+    std::string tr = app.MeetingTranscript();
+    if (tr.size() > 1400) {  // nur das Ende zeigen (UTF-8-sicher am Zeilen- bzw. Wortanfang schneiden)
+        size_t cut = tr.find('\n', tr.size() - 1400);
+        if (cut == std::string::npos) cut = tr.find(' ', tr.size() - 1400);
+        tr = "… " + tr.substr(cut == std::string::npos ? tr.size() - 1400 : cut + 1);
+    }
+    lv_label_set_text(mt_text, tr.empty() ? Tr(StrId::MeetingNoText) : tr.c_str());
+    if (tr.empty()) lv_obj_set_style_text_color(mt_text, Muted(), 0);
+    else lv_obj_set_style_text_color(mt_text, Text(), 0);
+}
+
 }  // namespace owui::ui

@@ -2,7 +2,20 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [0.7.0] – 2026-12-13
+## [0.8.0] – 2026-12-13
+
+### Hinzugefügt
+- **Meeting-Aufnahme:** neue Kachel „Meeting“ im Schnellstart. Das Gerät nimmt in 30-Sekunden-Abschnitten auf;
+  jeder Abschnitt wird sofort über die Spracherkennung deiner OpenWebUI transkribiert, das Protokoll wächst live
+  mit Zeitmarken mit. Pause/Weiter und Beenden; Laufzeit und Fortschritt („3 Abschnitte übertragen · 1 wartet“).
+- **Ohne Netz:** Die Aufnahme läuft weiter, die Abschnitte warten und werden nachgereicht, sobald wieder Netz da ist
+  (bei kurzen Fehlern der Instanz alle 5 s neu). Wird der Zwischenspeicher voll (≈ 12 Minuten Audio), hält die
+  Aufnahme an, statt etwas zu verlieren.
+- **Zusammenfassen:** Nach dem Beenden schickt „Zusammenfassen“ das Transkript an den gewählten Assistenten
+  (neuer Chat): Thema, wichtigste Punkte, Entscheidungen, Aufgaben mit Verantwortlichen. Im Gespräch steht nur
+  „Meeting <Datum> · <Dauer> – Zusammenfassung“; das volle Transkript liegt im Chat in OpenWebUI.
+
+ – 2026-12-13
 
 ### Hinzugefügt
 - **Bilder in Antworten:** Markdown-Bilder, eingebettete `data:`-Bilder und von OpenWebUI erzeugte Bilder

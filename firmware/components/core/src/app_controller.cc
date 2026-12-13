@@ -264,7 +264,7 @@ void AppController::StartTurn(std::string text) {
     opt.language = cfg_.lang == UiLang::De ? "de" : "en";
     if (const ModelInfo* m = current_model()) opt.tool_ids = m->tool_ids;
     for (const auto& m : messages_)
-        if (!m.text.empty()) opt.messages.push_back({m.role, m.text});
+        if (!m.text.empty()) opt.messages.push_back({m.role, m.sent.empty() ? m.text : m.sent});
     opt.messages.push_back({"user", text});
 
     std::string user_id = NewId(), assistant_id = NewId();
@@ -291,8 +291,13 @@ void AppController::StartTurn(std::string text) {
     native_turn_ = cfg_.native;
     live_msg_id_ = assistant_id;
     poll_failures_ = 0;
-    messages_.push_back({user_id, "user", std::move(text), {}, false, false});
-    messages_.push_back({assistant_id, "assistant", "", {}, true, false});
+    if (turn_display_.empty()) {
+        messages_.push_back({user_id, "user", std::move(text), {}, false, false, {}});
+    } else {
+        messages_.push_back({user_id, "user", std::move(turn_display_), {}, false, false, std::move(text)});
+        turn_display_.clear();
+    }
+    messages_.push_back({assistant_id, "assistant", "", {}, true, false, {}});
     Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
 
     sse_.Reset();
@@ -398,7 +403,7 @@ void AppController::OnStreamEnd(bool ok) {
 
     if (!a.text.empty()) {
         const UiMessage& u = messages_[messages_.size() - 2];
-        turns_.push_back({u.id, u.text, a.id, a.text, p_.system.UnixSeconds()});
+        turns_.push_back({u.id, u.sent.empty() ? u.text : u.sent, a.id, a.text, p_.system.UnixSeconds()});
         SaveChat();
         if (policy_.follow_ups) FetchFollowUps();
     }
@@ -429,7 +434,7 @@ void AppController::AbortTurn() {
             messages_.pop_back();  // leere Antwort nicht anzeigen
         } else {
             const UiMessage& u = messages_[messages_.size() - 2];
-            turns_.push_back({u.id, u.text, a.id, a.text, p_.system.UnixSeconds()});
+            turns_.push_back({u.id, u.sent.empty() ? u.text : u.sent, a.id, a.text, p_.system.UnixSeconds()});
             SaveChat();
         }
         Notify(kDirtyMessages);
@@ -625,6 +630,16 @@ void AppController::SaveChat() {
 
 void AppController::Tick(int64_t now_ms) {
     now_ = now_ms;
+    if (meeting_.active && !meeting_.paused) {
+        int64_t t = p_.system.NowMs();
+        if (t - meeting_chunk_start_ >= kMeetingSegmentMs) MeetingCut(false);
+        else if ((meeting_.elapsed_ms + t - meeting_tick_) / 1000 != meeting_.elapsed_ms / 1000) {
+            meeting_.elapsed_ms += t - meeting_tick_;
+            meeting_tick_ = t;
+            Notify(kDirtyMeeting);  // Uhr weiterzählen
+        }
+    }
+    if (meeting_.any() && meeting_.waiting() > 0 && !meeting_req_) MeetingPump();
     if (native_turn_ && !poll_req_ && poll_due_ >= 0 && now_ms >= poll_due_ && !chat_id_.empty()) PollLive();
 }
 
@@ -905,7 +920,7 @@ void AppController::OpenChat(const std::string& id) {
              chat_id_ = chat->id;
              for (auto& m : chat->path) {
                  std::string text = m.role == "assistant" ? StripHiddenBlocks(m.content) : m.content;
-                 messages_.push_back({m.id, m.role, std::move(text), {}, false, false});
+                 messages_.push_back({m.id, m.role, std::move(text), {}, false, false, {}});
              }
              if (!chat->path.empty()) base_parent_ = chat->path.back().id;
              native_parent_ = base_parent_;

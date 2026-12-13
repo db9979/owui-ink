@@ -63,7 +63,7 @@ void Ui::SetDeviceStatus(const DeviceStatus& s) {
 void Ui::OnAppChange(uint32_t dirty) {
     impl_->pending |= dirty;
     // Zustandswechsel und Fehler sofort zeigen (Reaktionszeit); Streaming-Text gebündelt in Tick()
-    if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet | kDirtyChats)) {
+    if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet | kDirtyChats | kDirtyMeeting)) {
         impl_->Apply(impl_->pending);
         impl_->pending = 0;
     }
@@ -129,6 +129,7 @@ void Ui::OnKey(Key k, bool pressed) {
     ConvState st = m.app.state();
     switch (k) {
         case Key::Talk:
+            if (m.screen == Screen::Meeting) return;  // Aufnahme läuft: Sprechtaste ruht
             if (pressed) {
                 if (m.screen != Screen::Conversation && m.screen != Screen::Dock) Show(Screen::Conversation);
                 m.app.PttDown();
@@ -138,6 +139,7 @@ void Ui::OnKey(Key k, bool pressed) {
             return;
         case Key::Home:
             if (!pressed) return;
+            if (m.screen == Screen::Meeting) return;  // nur über Beenden/Verwerfen verlassen
             if (m.app.error()) { m.app.DismissError(); return; }
             if (st != ConvState::Idle && st != ConvState::Error) { m.app.Cancel(); return; }
             if (m.screen != Screen::Conversation) Show(m.dev.docked ? Screen::Dock : Screen::Conversation);
@@ -173,6 +175,7 @@ void Ui::Impl::Build() {
     pager.obj = nullptr;
     msg_views.clear();
     img_views.clear();
+    mt_time = mt_status = mt_progress = mt_text = nullptr;
     tail = nullptr;
     anchor_idx = -1;
     follow_anchor = false;
@@ -189,6 +192,7 @@ void Ui::Impl::Build() {
         case Screen::Setup: BuildSetup(); break;
         case Screen::Chats: BuildChats(); break;
         case Screen::Image: BuildImageViewer(); break;
+        case Screen::Meeting: BuildMeeting(); break;
     }
 }
 
@@ -205,6 +209,16 @@ void Ui::Impl::Apply(uint32_t dirty) {
             Build();
         }
         if (screen == Screen::Dock) return;
+    }
+    if (app.meeting().any() && (screen == Screen::Conversation || screen == Screen::Dock)) {
+        screen = Screen::Meeting;  // Assistenten-/Netz-Ansicht darf kurz offen sein, zurück geht es zum Meeting
+        Build();
+        return;
+    }
+    if (screen == Screen::Meeting) {
+        if (!app.meeting().any()) { screen = Screen::Conversation; Build(); return; }
+        if (dirty & (kDirtyMeeting | kDirtyNet)) RefreshMeeting();
+        return;
     }
     if (screen == Screen::Assistants && (dirty & kDirtyModels)) { Build(); return; }
     if (screen == Screen::Chats && (dirty & kDirtyChats)) {
@@ -236,13 +250,14 @@ std::string Ui::Impl::ModelName() const {
     return app.config().model.empty() ? Tr(StrId::Assistant) : app.config().model;
 }
 
-lv_obj_t* Ui::Impl::Header(lv_obj_t* parent, const std::string& title) {
+lv_obj_t* Ui::Impl::Header(lv_obj_t* parent, const std::string& title, bool closable) {
     lv_obj_t* h = Box(parent);
     lv_obj_set_size(h, kW, 96);
     lv_obj_set_pos(h, 0, kStatusH);
     lv_obj_set_style_pad_hor(h, kPadX, 0);
     lv_obj_t* t = Label(h, title, F().h2, Text());
     lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, 0);
+    if (!closable) return h;
     lv_obj_t* close = Button(h, Tr(StrId::Close), false, 170, 60);
     lv_obj_align(close, LV_ALIGN_RIGHT_MID, 0, 0);
     OnClick(close, [this] {

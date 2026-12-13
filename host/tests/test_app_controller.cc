@@ -540,6 +540,81 @@ static void TestSpeechToggleMidAnswer() {
     CHECK_EQ(f.storage.kv["speech"], std::string("1"));
 }
 
+static void TestMeeting() {
+    FakePlatform f;
+    AppController app(f.platform, NativeCfg());
+    LoadModels(f, app);
+    app.MeetingStart();
+    CHECK(app.meeting().active);
+    CHECK(f.in.recording);
+    f.sys.now += 10000;
+    app.Tick(f.sys.now);
+    CHECK_EQ(app.meeting().segments.size(), size_t{0});
+    CHECK_EQ(app.meeting().elapsed_ms, int64_t{10000});
+    f.sys.now += 20000;
+    app.Tick(f.sys.now);  // 30 s → erster Abschnitt
+    CHECK_EQ(app.meeting().segments.size(), size_t{1});
+    CHECK(f.in.recording);  // nahtlos weiter
+    auto* stt = f.http.Find("/api/v1/audio/transcriptions");
+    CHECK(stt != nullptr);
+    if (!stt) return;
+    CHECK(Contains(stt->req.body, "meeting.wav"));
+    f.http.Respond(stt->id, 200, "application/json", {R"({"text":" Hallo zusammen, wir starten. "})"});
+    CHECK_EQ(app.meeting().done(), size_t{1});
+
+    // ohne Netz: Abschnitt wartet, später nachgereicht
+    app.SetLinkState({false, false, true});
+    f.sys.now += 30000;
+    app.Tick(f.sys.now);
+    CHECK_EQ(app.meeting().segments.size(), size_t{2});
+    CHECK(f.http.Find("/api/v1/audio/transcriptions") == nullptr);
+    CHECK_EQ(app.meeting().waiting(), size_t{1});
+    app.SetLinkState({true, false, true});
+    app.Tick(f.sys.now);
+    stt = f.http.Find("/api/v1/audio/transcriptions");
+    CHECK(stt != nullptr);
+    if (!stt) return;
+    f.http.Respond(stt->id, 500, "application/json", {R"({"detail":"busy"})"});  // kurzer Fehler: erneut
+    CHECK_EQ(app.meeting().waiting(), size_t{1});
+    app.Tick(f.sys.now + 1000);
+    CHECK(f.http.Find("/api/v1/audio/transcriptions") == nullptr);
+    f.sys.now += 6000;
+    app.Tick(f.sys.now);
+    stt = f.http.Find("/api/v1/audio/transcriptions");
+    CHECK(stt != nullptr);
+    if (stt) f.http.Respond(stt->id, 200, "application/json", {R"({"text":"Budget ist freigegeben."})"});
+
+    app.MeetingPause(true);
+    CHECK(!f.in.recording);
+    app.MeetingPause(false);
+    CHECK(f.in.recording);
+    f.sys.now += 5000;
+    app.MeetingStop();
+    CHECK(app.meeting().finished && !app.meeting().active && !f.in.recording);
+    stt = f.http.Find("/api/v1/audio/transcriptions");
+    CHECK(stt != nullptr);
+    app.MeetingSummarize();  // wartet noch auf den letzten Abschnitt
+    CHECK(f.http.Find("/api/chat/completions") == nullptr);
+    // restliche Abschnitte (Pause und Ende) nacheinander beantworten
+    for (int i = 0; stt && i < 5; ++i, stt = f.http.Find("/api/v1/audio/transcriptions"))
+        f.http.Respond(stt->id, 200, "application/json", {R"({"text":"Danke, bis morgen."})"});
+    CHECK_EQ(app.meeting().waiting(), size_t{0});
+    std::string tr = app.MeetingTranscript();
+    CHECK(Contains(tr, "[00:00] Hallo zusammen, wir starten."));
+    CHECK(Contains(tr, "Budget ist freigegeben."));
+    CHECK(Contains(tr, "Danke, bis morgen."));
+    app.MeetingSummarize();
+    CHECK(!app.meeting().any());
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat != nullptr);
+    if (!chat) return;
+    CHECK(Contains(chat->req.body, "Transkript eines Meetings"));
+    CHECK(Contains(chat->req.body, "Budget ist freigegeben."));
+    CHECK(Contains(chat->req.body, "\"parent_id\":null"));  // neuer Chat
+    CHECK(Contains(app.messages()[0].text, "Zusammenfassung"));
+    CHECK(!Contains(app.messages()[0].text, "Budget"));        // Anzeige kurz, Transkript nur gesendet
+}
+
 int main() {
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();
@@ -557,6 +632,7 @@ int main() {
     TestQuickActions();
     TestNativeTurn();
     TestSpeechToggleMidAnswer();
+    TestMeeting();
     TestNativeCancel();
     TestNativeErrorAndFallback();
     TEST_MAIN_END();

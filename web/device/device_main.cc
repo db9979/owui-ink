@@ -245,6 +245,7 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::Setup: return "setup";
         case ui::Screen::Chats: return "chats";
         case ui::Screen::Image: return "image";
+        case ui::Screen::Meeting: return "meeting";
     }
     return "?";
 }
@@ -366,6 +367,12 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     Esc(out, g_app->chat_id());
     out += std::string(",\"speech\":") + (g_app->config().speech ? "true" : "false");
     out += ",\"images\":" + std::to_string(g_app->images_ready());
+    {
+        const MeetingState& mt = g_app->meeting();
+        out += ",\"meeting\":{\"active\":" + std::string(mt.active ? "true" : "false") +
+               ",\"finished\":" + (mt.finished ? "true" : "false") +
+               ",\"segments\":" + std::to_string(mt.segments.size()) + ",\"done\":" + std::to_string(mt.done()) + "}";
+    }
     out += ",\"tool\":";
     Esc(out, g_app->tool_name());
     out += ",\"error\":";

@@ -48,6 +48,27 @@ struct UiMessage {
     std::vector<Source> sources;
     bool streaming = false;
     bool interrupted = false;
+    std::string sent;  // tatsächlich gesendeter Text, falls er von text abweicht (z. B. Meeting-Transkript)
+};
+
+// Meeting-Aufnahme: Abschnitte werden laufend transkribiert, ohne Netz später nachgereicht
+struct MeetingSegment {
+    int64_t offset_ms = 0;  // Beginn ab Start der Aufnahme
+    std::string wav;        // bis zur Transkription
+    std::string text;
+    enum class State { Queued, Sending, Done } state = State::Queued;
+};
+struct MeetingState {
+    bool active = false;    // Aufnahme läuft oder pausiert
+    bool paused = false;
+    bool finished = false;  // beendet, wartet auf Zusammenfassung/Verwerfen
+    bool storage_full = false;
+    int64_t started_unix = 0;
+    int64_t elapsed_ms = 0;
+    std::vector<MeetingSegment> segments;
+    size_t done() const { size_t n = 0; for (auto& s : segments) n += s.state == MeetingSegment::State::Done; return n; }
+    size_t waiting() const { return segments.size() - done(); }
+    bool any() const { return active || finished; }
 };
 
 struct AppError {
@@ -68,10 +89,11 @@ struct ImageSlot {
     bool user_requested = false;  // angetippt: auch im Datensparmodus volle Größe
 };
 constexpr int kImageMaxW = 684, kImageMaxH = 1216;
+constexpr int64_t kMeetingSegmentMs = 30000;  // Abschnittslänge: kurze Wartezeit auf Text, wenig Verlust bei Abbruch
 
 enum Dirty : uint32_t {
     kDirtyState = 1, kDirtyMessages = 2, kDirtyFollowUps = 4, kDirtyModels = 8,
-    kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64, kDirtyQuick = 128, kDirtyImages = 256,
+    kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64, kDirtyQuick = 128, kDirtyImages = 256, kDirtyMeeting = 512,
 };
 
 class AppController {
@@ -103,6 +125,14 @@ public:
     void Tick(int64_t now_ms);            // regelmäßig aus der UI-Schleife (liest laufende Antworten mit)
     void Ask(std::string text, bool force_web);  // Schnellstart: Frage senden, Websuche wahlweise erzwingen
     void SetQuickActions(std::string_view json); // Kacheln aus dem Hub ({"actions":[…]}); leer = Vorgaben
+    // Meeting-Aufnahme
+    void MeetingStart();
+    void MeetingPause(bool pause);
+    void MeetingStop();
+    void MeetingSummarize();               // neuer Chat: Transkript + Bitte um Zusammenfassung
+    void MeetingDiscard();
+    const MeetingState& meeting() const { return meeting_; }
+    std::string MeetingTranscript() const; // mit Zeitmarken [mm:ss]
     // Bilder: RequestImage startet das Laden (im Datensparmodus erst auf Tippen: LoadImageNow)
     const ImageSlot* RequestImage(const std::string& url);
     size_t images_ready() const {
@@ -170,6 +200,14 @@ private:
     void PollLive();
     void OnLive(const LiveMessage& lm);
     void FinishNativeTurn();
+    void MeetingCut(bool final_cut);
+    void MeetingPump();
+    MeetingState meeting_;
+    int64_t meeting_chunk_start_ = 0;  // Systemzeit, ab der der laufende Abschnitt zählt
+    int64_t meeting_tick_ = 0;
+    int64_t meeting_retry_ = 0;
+    uint32_t meeting_req_ = 0;
+    std::string turn_display_;          // Anzeigetext für die nächste Frage (leer = gesendeter Text)
     void PumpImages();
     void StartImage(const std::string& url);
     void EvictImages();

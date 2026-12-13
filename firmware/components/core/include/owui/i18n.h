@@ -96,6 +96,23 @@ enum class StrId : unsigned {
     ImageTooLarge,
     ImageFailed,
     TapToClose,
+    Meeting,
+    MeetingTileSub,
+    MeetingRecording,
+    MeetingPaused,
+    MeetingFinished,
+    MeetingProgress,
+    MeetingOffline,
+    MeetingStorageFull,
+    MeetingWaiting,
+    MeetingNoText,
+    MeetingPauseBtn,
+    MeetingResumeBtn,
+    MeetingEndBtn,
+    MeetingSummarizeBtn,
+    MeetingDiscardBtn,
+    MeetingDisplay,
+    MeetingSummaryPrompt,
     Count  // muss letzter Eintrag bleiben
 };
 

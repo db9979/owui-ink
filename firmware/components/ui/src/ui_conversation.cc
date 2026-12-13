@@ -376,6 +376,7 @@ void Ui::Impl::RenderFollowUps() {
                 }
             });
         }
+        tile(Tr(StrId::Meeting), Tr(StrId::MeetingTileSub), true, [this] { app.MeetingStart(); });
         tile(Tr(StrId::Chats), "", true, [this] { OpenChats(); });
     } else {
         for (size_t i = 0; i < fu.size(); ++i) chip_for(fu[i], [this, i] { app.ChooseFollowUp(i); });

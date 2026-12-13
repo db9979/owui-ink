@@ -37,3 +37,14 @@
 - **`host/sim/owui_sim`**: rendert alle Bildschirme in DE/EN als PNG (684×1216, 16 Graustufen) und prüft eine Touch-Eingabe. Läuft in CI, die Bilder liegen als Artefakt „bildschirme“ bereit.
 
 Details und Entscheidungen: `docs/konzept.md`, API-Details: `docs/api-compat.md`.
+
+## Meeting-Aufnahme (ab 0.8.0)
+
+- `AppController::Meeting*` (`core/src/app_meeting.cc`): Aufnahme in Abschnitten von `kMeetingSegmentMs` (30 s).
+  Am Abschnittsende wird `AudioIn::StopAndTakeWav()` gefolgt von `Start()` aufgerufen (nahtlos) und der Abschnitt
+  an `POST /api/v1/audio/transcriptions` geschickt, immer nur einer gleichzeitig, in Reihenfolge.
+- Ohne Netz bzw. bei Fehlern bleibt das Audio im Speicher und wird später erneut gesendet. Obergrenze 24 MB
+  (≈ 12 min bei 16 kHz/16 Bit); danach pausiert die Aufnahme. Auf dem Gerät sollen wartende Abschnitte später
+  im Flash liegen statt im PSRAM (dann deutlich längere Offline-Meetings, Phase 2).
+- „Zusammenfassen“ startet einen neuen Chat mit Transkript (Zeitmarken `[mm:ss]`) und Zusammenfassungs-Bitte.
+  `UiMessage::sent` hält den gesendeten Text, `text` die kurze Anzeige.

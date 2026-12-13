@@ -67,6 +67,15 @@ struct Ui::Impl {
     void OpenImage(const std::string& url);
     void BuildImageViewer();
 
+    // Meeting
+    lv_obj_t* mt_time = nullptr;
+    lv_obj_t* mt_status = nullptr;
+    lv_obj_t* mt_progress = nullptr;
+    lv_obj_t* mt_text = nullptr;
+    int mt_phase = -1;
+    void BuildMeeting();
+    void RefreshMeeting();
+
     // Tastatur
     lv_obj_t* ta = nullptr;
     lv_obj_t* kb = nullptr;
@@ -114,7 +123,7 @@ struct Ui::Impl {
     void BuildNetwork();
     void BuildDock();
     void BuildSetup();
-    lv_obj_t* Header(lv_obj_t* parent, const std::string& title);
+    lv_obj_t* Header(lv_obj_t* parent, const std::string& title, bool closable = true);
 };
 
 // Gedithertes Bild für LVGL (L8); lebt, solange ein lv_image darauf zeigt

@@ -153,6 +153,27 @@ function check(cond, what) {
   await tap(375, 26);
   await waitFor((s) => s.speech === before, 'Vorlesen wieder zurückgeschaltet');
 
+  // Meeting: neuer Chat → Kachel „Meeting“ → aufnehmen → beenden → zusammenfassen
+  await tap(585, 1152);
+  await waitFor((s) => s.screen === 'chats', 'Chat-Liste für neuen Chat');
+  await tap(342, 200);
+  s = await waitFor((s) => s.screen === 'conversation' && s.messages.length === 0, 'Neuer leerer Chat');
+  await page.waitForTimeout(300);
+  const n = s.quick.length;  // Meeting-Kachel folgt auf die Schnellstart-Kacheln (zwei Spalten)
+  await tap(n % 2 ? 500 : 180, 178 + Math.floor(n / 2) * 132);
+  s = await waitFor((s) => s.screen === 'meeting' && s.meeting.active, 'Meeting-Aufnahme gestartet');
+  await page.waitForTimeout(2500);
+  await shot('e2e_11_meeting');
+  await tap(506, 1152);
+  s = await waitFor((s) => s.meeting.finished && s.meeting.segments >= 1 && s.meeting.done === s.meeting.segments,
+                    'Meeting beendet und transkribiert', 10000);
+  await page.waitForTimeout(400);
+  await shot('e2e_12_meeting_ende');
+  await tap(506, 1152);
+  s = await waitFor((s) => s.screen === 'conversation' && s.state === 'Idle' && s.messages.length === 2 &&
+                    !s.messages[1].streaming, 'Zusammenfassung angekommen', 20000);
+  check(/Meeting/.test(s.messages[0].text) && !/Freiburg/.test(s.messages[0].text), `Anzeige: „${s.messages[0].text}“`);
+
   check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');
