@@ -57,7 +57,7 @@ jobs:
         run: |
           pip install -r hub/requirements.txt
           python3 tools/mock_owui/mock_owui.py --port 9200 &
-          cd hub && OWUI_URL=http://127.0.0.1:9200 OWUI_API_KEY=ci OWUI_INK_DEVICE_DIR=$GITHUB_WORKSPACE/build/device/dist \
+          cd hub && OWUI_INK_DATA_DIR=$RUNNER_TEMP/hubdata OWUI_URL=http://127.0.0.1:9200 OWUI_API_KEY=ci OWUI_INK_DEVICE_DIR=$GITHUB_WORKSPACE/build/device/dist \
             uvicorn app.main:app --port 8810 &
           for i in $(seq 1 20); do curl -fs localhost:8810/health && break; sleep 1; done
       - name: End-to-End-Test im Browser (Playwright, Fake-Mikrofon)
