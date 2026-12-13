@@ -16,7 +16,14 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-VERSION = "0.1.1"
+def _read_version() -> str:
+    for candidate in (Path(__file__).parent / "VERSION", Path(__file__).parents[2] / "VERSION"):
+        if candidate.is_file():
+            return candidate.read_text().strip()
+    return "0.0.0"
+
+
+VERSION = _read_version()
 FIRMWARE_DIR = Path(os.environ.get("OWUI_INK_FIRMWARE_DIR", "/data/firmware"))
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -27,6 +34,9 @@ HUB_PASSWORD = os.environ.get("OWUI_INK_HUB_PASSWORD", "")
 PORTAINER_WEBHOOK_URL = os.environ.get("PORTAINER_WEBHOOK_URL", "")
 RELEASES_URL = os.environ.get(
     "OWUI_INK_RELEASES_URL", "https://api.github.com/repos/db9979/owui-ink/releases/latest")
+# Rückfall ohne GitHub-Release: VERSION-Datei auf dem main-Branch.
+VERSION_FILE_URL = os.environ.get(
+    "OWUI_INK_VERSION_URL", "https://raw.githubusercontent.com/db9979/owui-ink/main/VERSION")
 # Ohne Login erreichbar: Health-Check und Firmware-Updates für das Gerät.
 PUBLIC_PREFIXES = ("/health", "/api/ota/")
 
@@ -102,7 +112,14 @@ async def update_check():
                           url=data.get("html_url"))
             result["update_available"] = bool(latest) and _version_tuple(latest) > _version_tuple(VERSION)
         elif r.status_code == 404:
-            result["error"] = "Noch kein Release veröffentlicht"
+            async with httpx.AsyncClient(timeout=8) as c:
+                v = await c.get(VERSION_FILE_URL)
+            if v.status_code == 200 and v.text.strip():
+                latest = v.text.strip().lstrip("v")
+                result.update(latest=latest, url="https://github.com/db9979/owui-ink/blob/main/CHANGELOG.md")
+                result["update_available"] = _version_tuple(latest) > _version_tuple(VERSION)
+            else:
+                result["error"] = "Keine Versionsinformation gefunden"
         else:
             result["error"] = f"GitHub antwortet mit {r.status_code}"
     except httpx.HTTPError as e:

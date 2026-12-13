@@ -12,7 +12,7 @@ den Web-Flasher mit Backup, Updates und den schnelleren Relay-Modus.
    | Feld | Wert |
    |---|---|
    | Repository URL | `https://github.com/db9979/owui-ink` |
-   | Repository reference | `refs/heads/main` (bis zum ersten Merge: `refs/heads/claude/grundgeruest`) |
+   | Repository reference | `refs/heads/main` |
    | Compose path | `deploy/portainer/docker-compose.yml` |
    | Authentication | aus (öffentliches Repo); bei privatem Repo: GitHub-Benutzer + Personal Access Token mit `read:packages`/`repo` |
    | GitOps updates | optional an, *Polling* alle 5 min → Stack aktualisiert sich bei neuen Versionen |
