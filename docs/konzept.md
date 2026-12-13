@@ -236,7 +236,7 @@ docs/                     # Architektur, API-Matrix, Handbuch DE/EN, Lizenzen
 | **4 – Feinschliff** | Docking-Modus, Energie/Standby, Latenz-Tuning bis Budget erreicht, OTA, Security-Härtung, Fehlerscreens, Haptik, Handbuch | Release-Candidate |
 | **5 – Beta** | Tests mit verschiedenen OpenWebUI-Setups (Whisper lokal, OpenAI-TTS, Reverse-Proxy) | v1.0 |
 
-Später erweiterbar (Architektur vorbereitet): Wake-Word, BLE-Tastatur, Reader, Bild-/Kamerafragen, Notizen.
+Später erweiterbar (Architektur vorbereitet): Wake-Word, BLE-Tastatur, Reader, Bild-/Kamerafragen, Notizen – ausgearbeitet in [ideen.md](ideen.md).
 
 ## Risiken
 - ESP32-S31 + ESP-IDF 6.1 sind jung → frühe CI-Builds, IDF-Version pinnen.

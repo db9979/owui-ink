@@ -2,6 +2,31 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.11.0] – 2026-12-13
+
+### Hinzugefügt
+- **Nächstes Wort vorhersagen:** Nach einem Leerzeichen schlägt die Tastatur das nächste Wort vor (gelernte Wortfolgen,
+  eingebaute Folgen wie „wird das“ → „Wetter“, dann häufige eigene Wörter). Wortfolgen werden unter `vocab2` gespeichert.
+- **Tippfehler korrigieren:** Ähnliche Wörter (vertauschte, fehlende, falsche Buchstaben) erscheinen, wenn kein
+  Wortanfang passt.
+- **Hub: Gerät einstellen** – Licht, Lichtfarbe, Lautstärke, Schrift, Licht-aus- und Standby-Zeit, Licht im Dock aus
+  der Ferne setzen; das Gerät meldet seinen Stand und seine Firmware-Version.
+- **Hub: Eigene Wörter** ansehen, durchsuchen und löschen (einzeln oder alle).
+- **Chats durchsuchen, anpinnen und löschen:** Suche in Titel und Inhalt, angepinnte Chats oben, Aktionen „…“ je Chat
+  mit Bestätigung beim Löschen.
+- **Diktieren auf der Tastatur:** Taste „Diktieren“ bzw. BOOT halten schreibt ins Textfeld statt zu senden.
+- **Live-Status:** Statusmeldungen aus OpenWebUI (Websuche, Wissen, Werkzeuge) erscheinen während der Antwort;
+  bekannte englische Meldungen werden übersetzt.
+- **Signierte Firmware-Updates mit Rückfall:** Ed25519-Signatur über Version, Größe und SHA-256; das Gerät prüft vor
+  und nach dem Download und fällt automatisch auf die alte Firmware zurück, wenn die neue nicht gesund startet
+  (siehe `docs/updates.md`).
+- `docs/ideen.md`: Aktivierungswort, Bluetooth-Tastatur, Lesemodus, Notizen und Fragen zu Fotos ausgearbeitet.
+
+### Geändert
+- Englische Oberfläche durchgesehen: natürlichere Texte, einheitlich amerikanisches Englisch, „Wi-Fi“ in der
+  Statusleiste.
+- Hub-Proxy: erlaubt zusätzlich die Chat-Suche, Anpinnen und – nur für einzelne Chats – Löschen.
+
 ## [0.10.1] – 2026-12-13
 
 ### Geändert
