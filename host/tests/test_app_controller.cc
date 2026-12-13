@@ -522,6 +522,24 @@ static void TestNativeErrorAndFallback() {
     }
 }
 
+static void TestSpeechToggleMidAnswer() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    CHECK(app.config().speech);
+    app.SubmitText("Erzähl");
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat != nullptr);
+    if (!chat) return;
+    app.SetSpeech(false);  // noch während des Streams
+    CHECK_EQ(f.storage.kv["speech"], std::string("0"));
+    f.http.Respond(chat->id, 200, "text/event-stream", {Sse("Satz eins. "), Sse("Satz zwei."), kSseEnd});
+    CHECK_EQ(f.http.CountPath("/api/v1/audio/speech"), size_t{0});
+    CHECK(app.state() == ConvState::Idle);
+    app.SetSpeech(true);
+    CHECK_EQ(f.storage.kv["speech"], std::string("1"));
+}
+
 int main() {
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();
@@ -538,6 +556,7 @@ int main() {
     TestLateSaveAfterNewChat();
     TestQuickActions();
     TestNativeTurn();
+    TestSpeechToggleMidAnswer();
     TestNativeCancel();
     TestNativeErrorAndFallback();
     TEST_MAIN_END();

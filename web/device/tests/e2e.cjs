@@ -142,6 +142,16 @@ function check(cond, what) {
   check(s.error && /Schlüssel/.test(s.error.text), `Fehlertext „${s.error && s.error.text}“`);
   await shot('e2e_10_fehler');
 
+  // Vorlesen am Gerät umschalten (Lautsprecher in der Statusleiste) → Häkchen im Hub zieht mit
+  await page.selectOption('#fault', '');
+  const before = (await state()).speech;
+  await tap(375, 26);
+  s = await waitFor((s) => s.speech === !before, 'Vorlesen am Gerät umgeschaltet');
+  await page.waitForTimeout(300);
+  check(await page.isChecked('#speech') === s.speech, 'Häkchen „Vorlesen“ im Hub folgt dem Gerät');
+  await tap(375, 26);
+  await waitFor((s) => s.speech === before, 'Vorlesen wieder zurückgeschaltet');
+
   check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');

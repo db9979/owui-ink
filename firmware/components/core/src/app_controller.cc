@@ -839,12 +839,14 @@ void AppController::SetDataSaver(DataSaver d) {
 void AppController::SetSpeech(bool on) {
     cfg_.speech = on;
     p_.storage.Set("speech", on ? "1" : "0");
-    if (!on && fsm_.speaking()) {  // laufende Sprachausgabe sofort beenden, Text läuft weiter
+    if (!on && speech_this_turn_) {  // laufende Sprachausgabe sofort beenden, Text läuft weiter
         for (auto& t : tts_)
             if (t.req && !t.done) p_.http.Cancel(t.req);
         tts_.clear();
         next_play_ = 0;
         speech_this_turn_ = false;
+        splitter_.Reset();
+        fsm_.set_speech_enabled(false);
         p_.audio_out.Stop();
         MaybeSpeechDone();
     }

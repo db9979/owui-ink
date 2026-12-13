@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.6.1] – 2026-12-13
+
+### Hinzugefügt
+- **Vorlesen am Gerät an/aus:** Lautsprecher-Symbol in der Statusleiste (neben der Uhrzeit). Antippen schaltet um,
+  durchgestrichen = aus. Beim Ausschalten endet eine laufende Sprachausgabe sofort, auch wenn die Antwort noch
+  geschrieben wird; der Text läuft weiter. Die Einstellung bleibt gespeichert, das Häkchen im virtuellen Gerät folgt.
+
 ## [0.6.0] – 2026-12-13
 
 ### Geändert

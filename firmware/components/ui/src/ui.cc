@@ -167,7 +167,7 @@ void Ui::Impl::Build() {
     lv_obj_clean(root);
     content = nullptr;
     followups = strip = strip_label = strip_stop = page_label = listen = error_box = talk_label = nullptr;
-    st_time = st_net = st_batt = st_model = nullptr;
+    st_time = st_net = st_batt = st_model = st_speech = nullptr;
     ta = kb = nullptr;
     list.obj = nullptr;
     pager.obj = nullptr;
@@ -223,7 +223,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     if (dirty & kDirtyNet) RefreshStatusBar();
     if (dirty & kDirtyMessages) RenderMessages();
     if (dirty & (kDirtyFollowUps | kDirtyState | kDirtyMessages | kDirtyQuick)) RenderFollowUps();
-    if (dirty & kDirtyState) RenderState();
+    if (dirty & kDirtyState) { RenderState(); RefreshSpeechIcon(); }
     if (dirty & kDirtyError) RenderError();
     UpdatePage();
 }
@@ -258,7 +258,7 @@ void Ui::Impl::BuildStatusBar(lv_obj_t* parent) {
     lv_obj_set_style_border_color(bar, Line(), 0);
 
     st_model = Label(bar, "", F().status, Text());
-    lv_obj_set_width(st_model, 330);
+    lv_obj_set_width(st_model, 270);
     lv_label_set_long_mode(st_model, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_align(st_model, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_add_flag(st_model, LV_OBJ_FLAG_CLICKABLE);
@@ -269,6 +269,15 @@ void Ui::Impl::BuildStatusBar(lv_obj_t* parent) {
     lv_obj_set_size(right, LV_SIZE_CONTENT, kStatusH);
     lv_obj_align(right, LV_ALIGN_RIGHT_MID, 0, 0);
     SetFlexRow(right, 18);
+    // Vorlesen an/aus: Lautsprecher-Symbol (gezeichnet, die Schrift hat keine Symbole)
+    st_speech = Box(right);
+    lv_obj_set_size(st_speech, 34, 26);
+    lv_obj_add_flag(st_speech, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(st_speech, 18);
+    OnClick(st_speech, [this] {
+        app.SetSpeech(!app.config().speech);
+        RefreshSpeechIcon();
+    });
     st_time = Label(right, "", F().status, Text());
     st_net = Box(right);
     lv_obj_set_size(st_net, LV_SIZE_CONTENT, kStatusH);
@@ -279,8 +288,30 @@ void Ui::Impl::BuildStatusBar(lv_obj_t* parent) {
     RefreshStatusBar();
 }
 
+void Ui::Impl::RefreshSpeechIcon() {
+    if (!st_speech) return;
+    static const lv_point_precise_t kBody[] = {{2, 9}, {8, 9}, {15, 3}, {15, 23}, {8, 17}, {2, 17}, {2, 9}};
+    static const lv_point_precise_t kWave1[] = {{20, 9}, {22, 13}, {20, 17}};
+    static const lv_point_precise_t kWave2[] = {{24, 5}, {28, 13}, {24, 21}};
+    static const lv_point_precise_t kX1[] = {{21, 8}, {31, 18}};
+    static const lv_point_precise_t kX2[] = {{31, 8}, {21, 18}};
+    auto line = [this](const lv_point_precise_t* pts, uint32_t n) {
+        lv_obj_t* l = lv_line_create(st_speech);
+        lv_line_set_points(l, pts, n);
+        lv_obj_set_style_line_width(l, 3, 0);
+        lv_obj_set_style_line_color(l, Text(), 0);
+        lv_obj_set_style_line_rounded(l, true, 0);
+        lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
+    };
+    lv_obj_clean(st_speech);
+    line(kBody, 7);
+    if (app.config().speech) { line(kWave1, 3); line(kWave2, 3); }
+    else { line(kX1, 2); line(kX2, 2); }
+}
+
 void Ui::Impl::RefreshStatusBar() {
     if (!st_time) return;
+    RefreshSpeechIcon();
     lv_label_set_text(st_model, ("◆  " + ModelName()).c_str());
     lv_label_set_text(st_time, dev.time.c_str());
     lv_obj_clean(st_net);

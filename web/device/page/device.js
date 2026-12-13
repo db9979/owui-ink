@@ -214,6 +214,7 @@
     const s = state();
     $('m-state').textContent = (STATE[s.state] || s.state) + (s.error ? ' – ' + s.error.text : '');
     $('m-model').textContent = s.model || '–';
+    if (typeof s.speech === 'boolean') $('speech').checked = s.speech;  // am Gerät umgeschaltet
     $('m-link').textContent = LINK[s.link] || '–';
     $('m-tr').textContent = ms(s.latency.transcript);
     $('m-ft').textContent = ms(s.latency.first_token);

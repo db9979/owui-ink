@@ -21,6 +21,8 @@ struct Ui::Impl {
     lv_obj_t* st_time = nullptr;
     lv_obj_t* st_net = nullptr;
     lv_obj_t* st_batt = nullptr;
+    lv_obj_t* st_speech = nullptr;
+    void RefreshSpeechIcon();
     lv_obj_t* st_model = nullptr;
 
     // Gespräch
