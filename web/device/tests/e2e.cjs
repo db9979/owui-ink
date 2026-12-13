@@ -102,7 +102,8 @@ function check(cond, what) {
   s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 4, 'Sprachfrage beantwortet', 20000);
   check((s.messages[2] || {}).text === 'Wie wird das Wetter morgen in Freiburg?', 'Transkript als Frage übernommen');
   check(s.latency.transcript >= 0, `Transkript nach ${s.latency.transcript} ms`);
-  check(s.pages > 1 && s.page === s.pages, `Neue Frage auf frischer Seite (${s.page} / ${s.pages})`);
+  // Frage oben auf einer neuen Seite; Antwortvorschläge dürfen schon auf die nächste Seite reichen
+  check(s.pages > 1 && s.page >= 2, `Neue Frage auf frischer Seite (${s.page} / ${s.pages})`);
   await shot('e2e_05_sprachfrage');
 
   // Echte PC-Tastatur tippt in die Bildschirmtastatur, Enter sendet
