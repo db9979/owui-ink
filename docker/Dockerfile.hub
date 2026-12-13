@@ -9,6 +9,7 @@ WORKDIR /src
 COPY firmware/cmake firmware/cmake
 COPY firmware/components/core firmware/components/core
 COPY firmware/components/ui firmware/components/ui
+COPY VERSION VERSION
 COPY web/device web/device
 RUN emcmake cmake -S web/device -B /build -DCMAKE_BUILD_TYPE=Release \
  && cmake --build /build -j"$(nproc)"
