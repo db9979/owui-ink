@@ -12,7 +12,12 @@ services:
       OWUI_URL: ${OWUI_URL}                     # z. B. http://open-webui:8080 oder https://owui.example.de
       OWUI_API_KEY: ${OWUI_API_KEY}             # OpenWebUI → Einstellungen → Konto → API-Schlüssel
       OWUI_INK_HUB_PASSWORD: ${OWUI_INK_HUB_PASSWORD}  # schützt die Hub-Oberfläche (dringend empfohlen)
-      PORTAINER_WEBHOOK_URL: ${PORTAINER_WEBHOOK_URL}  # optional: Update-Button im Hub (Stack-Webhook)
+      # Update-Button im Hub (optional): Portainer-Adresse + Zugriffstoken, funktioniert auch mit Portainer CE
+      PORTAINER_URL: ${PORTAINER_URL:-}                # z. B. https://192.168.1.10:9443
+      PORTAINER_API_TOKEN: ${PORTAINER_API_TOKEN:-}    # Portainer → Mein Konto → Access tokens
+      PORTAINER_STACK_NAME: ${PORTAINER_STACK_NAME:-owui-ink}  # Name dieses Stacks in Portainer
+      PORTAINER_VERIFY_TLS: ${PORTAINER_VERIFY_TLS:-true}      # false bei selbstsigniertem Zertifikat
+      PORTAINER_WEBHOOK_URL: ${PORTAINER_WEBHOOK_URL:-}  # nur Business Edition: Stack-Webhook statt Token
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - owui-ink-data:/data

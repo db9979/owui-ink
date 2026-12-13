@@ -42,7 +42,7 @@ async function check() {
     if (!d.update_available) { $('state').textContent = 'Aktuell – neueste Version ist ' + d.latest + '.'; return; }
     $('state').textContent = 'Version ' + d.latest + ' ist verfügbar.';
     if (d.can_apply) { $('btn').disabled = false; }
-    else { $('msg').textContent = 'Automatisches Update: in Portainer einen Stack-Webhook anlegen und als PORTAINER_WEBHOOK_URL eintragen (docs/portainer.md). Sonst in Portainer „Pull and redeploy“.'; }
+    else { $('msg').textContent = 'Für Updates per Klick im Stack PORTAINER_URL und PORTAINER_API_TOKEN setzen (Portainer → My account → Access tokens, siehe docs/portainer.md). Sonst in Portainer „Pull and redeploy“.'; }
   } catch (e) { $('state').textContent = 'Update-Prüfung fehlgeschlagen.'; }
 }
 $('recheck').onclick = check;

@@ -2,7 +2,12 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [Unveröffentlicht]
+## [0.1.2] – 2026-12-13
+
+### Geändert
+- Hub-Update-Button nutzt jetzt die Portainer-API mit Zugriffstoken (`PORTAINER_URL`, `PORTAINER_API_TOKEN`).
+  Funktioniert mit Portainer CE und mit Web-Editor- wie Git-Stacks; der Stack-Webhook (Business Edition)
+  bleibt als Alternative.
 
 ### Hinzugefügt
 - Kern: OpenWebUI-Protokoll (`owui_protocol`) für den Schnell-Pfad – Chat-Anfrage (Websuche mit Quellen,

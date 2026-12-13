@@ -2,12 +2,13 @@
 
 Geplante Bereiche (siehe docs/konzept.md): virtuelles Gerät (WebAssembly),
 Web-Flasher mit Firmware-Backup, OTA-Server, Geräteverwaltung, Relay-Modus.
-Bisher umgesetzt: Health-Check, OTA-Manifest aus dem Firmware-Verzeichnis, Startseite.
+Bisher umgesetzt: Health-Check, Status, Update per Portainer-API, OTA-Manifest, Startseite.
 """
 import base64
 import hashlib
 import hmac
 import json
+import asyncio
 import os
 from pathlib import Path
 
@@ -30,8 +31,15 @@ STATIC_DIR = Path(__file__).parent / "static"
 OWUI_URL = os.environ.get("OWUI_URL", "").rstrip("/")
 OWUI_API_KEY = os.environ.get("OWUI_API_KEY", "")
 HUB_PASSWORD = os.environ.get("OWUI_INK_HUB_PASSWORD", "")
-# Portainer: Stack → GitOps updates → Mechanismus "Webhook" → URL hier eintragen.
+# Update über Portainer, zwei Wege (siehe docs/portainer.md):
+# 1. Portainer-API mit Zugriffstoken – geht auch in der Community Edition (empfohlen).
+PORTAINER_URL = os.environ.get("PORTAINER_URL", "").rstrip("/")
+PORTAINER_API_TOKEN = os.environ.get("PORTAINER_API_TOKEN", "")
+PORTAINER_STACK_NAME = os.environ.get("PORTAINER_STACK_NAME", "owui-ink")
+PORTAINER_STACK_ID = os.environ.get("PORTAINER_STACK_ID", "")
+# 2. Stack-Webhook (Business Edition bzw. GitOps-Webhook).
 PORTAINER_WEBHOOK_URL = os.environ.get("PORTAINER_WEBHOOK_URL", "")
+PORTAINER_VERIFY_TLS = os.environ.get("PORTAINER_VERIFY_TLS", "true") != "false"
 RELEASES_URL = os.environ.get(
     "OWUI_INK_RELEASES_URL", "https://api.github.com/repos/db9979/owui-ink/releases/latest")
 # Rückfall ohne GitHub-Release: VERSION-Datei auf dem main-Branch.
@@ -101,7 +109,7 @@ def _version_tuple(v: str):
 async def update_check():
     """Vergleicht die laufende Hub-Version mit dem neuesten GitHub-Release."""
     result = {"current": VERSION, "latest": None, "update_available": False,
-              "can_apply": bool(PORTAINER_WEBHOOK_URL), "notes": "", "url": None}
+              "can_apply": _update_method() is not None, "notes": "", "url": None}
     try:
         async with httpx.AsyncClient(timeout=8, headers={"Accept": "application/vnd.github+json"}) as c:
             r = await c.get(RELEASES_URL)
@@ -127,21 +135,96 @@ async def update_check():
     return result
 
 
+def _update_method():
+    if PORTAINER_URL and PORTAINER_API_TOKEN:
+        return "api"
+    if PORTAINER_WEBHOOK_URL:
+        return "webhook"
+    return None
+
+
+_background_tasks: set = set()
+
+
+def _portainer_client(timeout: float) -> httpx.AsyncClient:
+    return httpx.AsyncClient(base_url=PORTAINER_URL, timeout=timeout, verify=PORTAINER_VERIFY_TLS,
+                             headers={"X-API-Key": PORTAINER_API_TOKEN})
+
+
+async def _portainer_prepare() -> tuple[str, dict]:
+    """Findet den Stack und baut die Redeploy-Anfrage. Fehler kommen sofort zurück (Token, Name …)."""
+    async with _portainer_client(15) as c:
+        if PORTAINER_STACK_ID:
+            stack_id = PORTAINER_STACK_ID
+        else:
+            r = await c.get("/api/stacks")
+            if r.status_code in (401, 403):
+                raise HTTPException(502, "Portainer lehnt das Zugriffstoken ab (PORTAINER_API_TOKEN)")
+            r.raise_for_status()
+            matches = [st for st in r.json() if st.get("Name") == PORTAINER_STACK_NAME]
+            if len(matches) != 1:
+                raise HTTPException(409, f"Stack „{PORTAINER_STACK_NAME}“ in Portainer {'nicht gefunden' if not matches else 'mehrfach vorhanden'} – "
+                                         "PORTAINER_STACK_NAME oder PORTAINER_STACK_ID setzen")
+            stack_id = str(matches[0]["Id"])
+        r = await c.get(f"/api/stacks/{stack_id}")
+        if r.status_code in (401, 403):
+            raise HTTPException(502, "Portainer lehnt das Zugriffstoken ab (PORTAINER_API_TOKEN)")
+        if r.status_code == 404:
+            raise HTTPException(409, f"Stack {stack_id} nicht gefunden (PORTAINER_STACK_ID)")
+        r.raise_for_status()
+        stack = r.json()
+        endpoint = stack.get("EndpointId")
+        env = stack.get("Env") or []
+        # Neuer und alter Feldname, damit ältere Portainer-Versionen ebenfalls neu ziehen.
+        repull = {"RepullImageAndRedeploy": True, "PullImage": True}
+        git = stack.get("GitConfig")
+        if git:
+            auth = git.get("Authentication") or {}
+            body = {"RepositoryReferenceName": git.get("ReferenceName", ""),
+                    "RepositoryAuthentication": bool(auth),
+                    "RepositoryUsername": auth.get("Username", ""),
+                    "RepositoryPassword": "",  # leer = gespeicherte Zugangsdaten behalten
+                    "Env": env, "Prune": False, **repull}
+            return f"/api/stacks/{stack_id}/git/redeploy?endpointId={endpoint}", body
+        r = await c.get(f"/api/stacks/{stack_id}/file")
+        r.raise_for_status()
+        body = {"StackFileContent": r.json()["StackFileContent"], "Env": env, "Prune": False, **repull}
+        return f"/api/stacks/{stack_id}?endpointId={endpoint}", body
+
+
+async def _portainer_redeploy(path: str, body: dict) -> None:
+    # Läuft im Hintergrund: Portainer ersetzt dabei auch diesen Container, die Antwort kommt evtl. nie an.
+    try:
+        async with _portainer_client(600) as c:
+            await c.put(path, json=body)
+    except httpx.HTTPError:
+        pass
+
+
 @app.post("/api/update/apply")
 async def update_apply(request: Request):
     """Löst das Update aus: Portainer zieht das neue Image und startet den Hub neu."""
     # Schutz gegen Cross-Site-Requests: Browser-Formulare können diesen Header nicht setzen.
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
-    if not PORTAINER_WEBHOOK_URL:
-        raise HTTPException(409, "PORTAINER_WEBHOOK_URL ist nicht gesetzt – siehe docs/portainer.md")
+    method = _update_method()
+    if method is None:
+        raise HTTPException(409, "Update nicht eingerichtet: PORTAINER_URL und PORTAINER_API_TOKEN setzen – siehe docs/portainer.md")
     try:
-        async with httpx.AsyncClient(timeout=15, verify=os.environ.get("PORTAINER_VERIFY_TLS", "true") != "false") as c:
-            r = await c.post(PORTAINER_WEBHOOK_URL)
+        if method == "api":
+            path, body = await _portainer_prepare()
+            task = asyncio.create_task(_portainer_redeploy(path, body))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
+        else:
+            async with httpx.AsyncClient(timeout=15, verify=PORTAINER_VERIFY_TLS) as c:
+                r = await c.post(PORTAINER_WEBHOOK_URL)
+            if r.status_code >= 300:
+                raise HTTPException(502, f"Portainer antwortet mit {r.status_code}")
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(502, f"Portainer antwortet mit {e.response.status_code}")
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Portainer nicht erreichbar: {type(e).__name__}")
-    if r.status_code >= 300:
-        raise HTTPException(502, f"Portainer antwortet mit {r.status_code}")
     return JSONResponse({"status": "gestartet",
                          "message": "Portainer lädt das neue Image; der Hub startet in etwa einer Minute neu."},
                         status_code=202)

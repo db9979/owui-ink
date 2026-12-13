@@ -35,8 +35,10 @@ Updates: Stack öffnen → **Pull and redeploy** (Häkchen *Re-pull image* setze
 | `OWUI_URL` | ja | `http://open-webui:8080` | Adresse deiner OpenWebUI aus Sicht des Hubs. Im selben Docker-Netz: Containername + interner Port `8080`. Sonst die normale Adresse, z. B. `https://owui.example.de` |
 | `OWUI_API_KEY` | ja | `sk-…` | API-Schlüssel aus OpenWebUI → Einstellungen → Konto → API-Schlüssel. Wird nur im Hub gespeichert und nie an den Browser gegeben |
 | `OWUI_INK_HUB_PASSWORD` | dringend empfohlen | langes Passwort | Schützt die Hub-Oberfläche (Benutzername `admin`). Ohne Passwort kann jeder im Netz über den Hub mit deinem Schlüssel Anfragen stellen |
-| `PORTAINER_WEBHOOK_URL` | für den Update-Button | `https://portainer.lan:9443/api/stacks/webhooks/…` | Webhook des Stacks, siehe „Update-Button“. Ohne ihn zeigt der Hub neue Versionen nur an |
-| `PORTAINER_VERIFY_TLS` | nein | `false` | Nur bei Portainer mit selbstsigniertem Zertifikat auf `false` setzen |
+| `PORTAINER_URL` | für den Update-Button | `https://192.168.1.10:9443` | Adresse von Portainer aus Sicht des Hubs (Server-IP, nicht `localhost`). Siehe „Update-Button“ |
+| `PORTAINER_API_TOKEN` | für den Update-Button | `ptr_…` | Zugriffstoken aus Portainer → Mein Konto → *Access tokens*. Bleibt im Hub, geht nie an den Browser |
+| `PORTAINER_STACK_NAME` | nein | `owui-ink` | Name des Stacks in Portainer, falls anders benannt (alternativ `PORTAINER_STACK_ID`) |
+| `PORTAINER_VERIFY_TLS` | nein | `false` | Nur bei Portainer mit selbstsigniertem Zertifikat (Standard bei Port 9443) auf `false` setzen |
 | `HUB_PORT` | nein | `8800` | Port auf dem Server |
 | `HUB_TAG` | nein | `latest` | Image-Version, z. B. `0.2.0` für eine feste Version |
 | `TZ` | nein | `Europe/Berlin` | Zeitzone für Logs und Anzeige |
@@ -46,14 +48,29 @@ Updates: Stack öffnen → **Pull and redeploy** (Häkchen *Re-pull image* setze
 Oben auf der Hub-Startseite steht die laufende Version. Gibt es ein neueres Release, erscheint **Jetzt aktualisieren**.
 Der Button bittet Portainer über einen Webhook, das neue Image zu laden und den Stack neu zu starten (etwa eine Minute; die Seite lädt danach von selbst neu).
 
-Einrichten (nur bei Variante A – Stacks aus Git; Portainer CE bietet für Web-Editor-Stacks keinen Stack-Webhook):
-1. Stack `owui-ink` öffnen → **Edit** bzw. **GitOps updates** aktivieren
-2. **Mechanism:** *Webhook* → angezeigte URL kopieren
-3. **Re-pull image** aktivieren (sonst bleibt das alte Image)
-4. Die URL als Umgebungsvariable `PORTAINER_WEBHOOK_URL` eintragen → **Update the stack**
-5. Der Hub muss Portainer erreichen: als Adresse die IP des Servers verwenden (nicht `localhost`)
+Der Hub nutzt dafür die **Portainer-API mit einem Zugriffstoken**. Das geht in der kostenlosen Community Edition,
+für Web-Editor- und Git-Stacks gleichermaßen (den Stack-Webhook gibt es dagegen nur in der Business Edition).
 
-Ohne Webhook: Stack öffnen → **Pull and redeploy** mit *Re-pull image*.
+Einrichten:
+1. Portainer → oben rechts auf deinen Benutzer → **My account** → **Access tokens** → **Add access token**,
+   Beschreibung z. B. `owui-ink-hub` → Token kopieren (wird nur einmal angezeigt).
+   Das Token hat die Rechte deines Benutzers; er muss den Stack bearbeiten dürfen (z. B. Administrator).
+2. Stack `owui-ink` öffnen → **Editor** → unter *Environment variables* ergänzen:
+   - `PORTAINER_URL` = Adresse von Portainer, z. B. `https://192.168.1.10:9443`
+   - `PORTAINER_API_TOKEN` = das Token aus Schritt 1
+   - `PORTAINER_VERIFY_TLS` = `false`, wenn Portainer sein eigenes selbstsigniertes Zertifikat nutzt
+   - nur falls der Stack anders heißt: `PORTAINER_STACK_NAME`
+3. **Update the stack**. Danach zeigt die Hub-Startseite bei neuen Versionen **Jetzt aktualisieren**.
+
+Was beim Klick passiert: Der Hub sucht seinen Stack, übergibt Portainer dieselbe Stack-Datei und dieselben Variablen
+mit „Image neu laden“ (*Re-pull image*). Portainer lädt das neue Image und ersetzt den Hub-Container.
+Deine Einstellungen bleiben erhalten.
+
+Alternativ (Business Edition oder GitOps-Webhook): `PORTAINER_WEBHOOK_URL` mit der Webhook-URL des Stacks setzen.
+Ist beides gesetzt, nutzt der Hub die API.
+
+Ohne Einrichtung zeigt der Hub neue Versionen nur an; dann in Portainer Stack öffnen → **Pull and redeploy**
+mit *Re-pull image*.
 
 ## Voraussetzungen in OpenWebUI
 
@@ -77,6 +94,9 @@ Ohne Webhook: Stack öffnen → **Pull and redeploy** mit *Re-pull image*.
 
 | Problem | Lösung |
 |---|---|
+| Update-Button: „Portainer lehnt das Zugriffstoken ab“ | Token neu anlegen und in `PORTAINER_API_TOKEN` eintragen (ohne Leerzeichen) |
+| Update-Button: „Portainer nicht erreichbar: ConnectError“ | `PORTAINER_URL` mit Server-IP statt `localhost`; bei `https://…:9443` zusätzlich `PORTAINER_VERIFY_TLS=false` |
+| Update-Button: „Stack … nicht gefunden“ | `PORTAINER_STACK_NAME` auf den Namen setzen, der in Portainer unter **Stacks** steht |
 | `pull access denied` / `unauthorized` beim Deploy | Das Image-Paket auf GitHub ist noch privat: GitHub → Profil → Packages → `owui-ink-hub` → Package settings → *Change visibility* → Public. Oder in Portainer unter **Registries** `ghcr.io` mit Token hinterlegen |
 | Hub erreicht OpenWebUI nicht | `OWUI_URL` aus Sicht des Containers prüfen: `localhost` zeigt auf den Hub selbst, nicht auf den Server |
 | `401` in `/api/status` | API-Schlüssel falsch oder in OpenWebUI nicht erlaubt (siehe oben) |
