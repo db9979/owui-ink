@@ -16,6 +16,9 @@ set(OWUI_CORE_SRCS
     src/image_pipeline.cc
     src/device_settings.cc
     src/word_suggest.cc
+    src/firmware_update.cc
+    third_party/monocypher/monocypher.c
+    third_party/monocypher/monocypher-ed25519.c
     third_party/cjson/cJSON.c
     third_party/stb/stb_image_impl.c)
 # libwebp: nur Decoder, ohne SIMD/Threads (siehe third_party/libwebp/README.owui.md)
@@ -23,14 +26,14 @@ file(GLOB OWUI_WEBP_SRCS ${CMAKE_CURRENT_LIST_DIR}/third_party/libwebp/src/*/*.c
 list(APPEND OWUI_CORE_SRCS ${OWUI_WEBP_SRCS})
 
 if(ESP_PLATFORM)
-    idf_component_register(SRCS ${OWUI_CORE_SRCS} INCLUDE_DIRS include PRIV_INCLUDE_DIRS third_party/cjson third_party/libwebp)
-    set_source_files_properties(third_party/stb/stb_image_impl.c ${OWUI_WEBP_SRCS} PROPERTIES COMPILE_OPTIONS "-w")
+    idf_component_register(SRCS ${OWUI_CORE_SRCS} INCLUDE_DIRS include PRIV_INCLUDE_DIRS third_party/cjson third_party/libwebp third_party/monocypher)
+    set_source_files_properties(third_party/stb/stb_image_impl.c ${OWUI_WEBP_SRCS} third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c PROPERTIES COMPILE_OPTIONS "-w")
     set_source_files_properties(${OWUI_WEBP_SRCS} PROPERTIES COMPILE_DEFINITIONS HAVE_CONFIG_H)
 else()
     add_library(owui_core STATIC ${OWUI_CORE_SRCS})
-    target_include_directories(owui_core PUBLIC include PRIVATE third_party/cjson third_party/libwebp)
+    target_include_directories(owui_core PUBLIC include PRIVATE third_party/cjson third_party/libwebp third_party/monocypher)
     set_source_files_properties(${OWUI_WEBP_SRCS} PROPERTIES COMPILE_DEFINITIONS HAVE_CONFIG_H COMPILE_OPTIONS "-w")
     # cJSON ist C-Fremdcode: nicht mit -Werror der eigenen Quellen bauen
-    set_source_files_properties(third_party/cjson/cJSON.c third_party/stb/stb_image_impl.c PROPERTIES COMPILE_OPTIONS "-w")
+    set_source_files_properties(third_party/cjson/cJSON.c third_party/stb/stb_image_impl.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c PROPERTIES COMPILE_OPTIONS "-w")
     target_compile_features(owui_core PUBLIC cxx_std_17)
 endif()

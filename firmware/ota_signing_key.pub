@@ -1,0 +1,4 @@
+# Öffentlicher Ed25519-Schlüssel für Firmware-Updates (64 Hex-Zeichen in eine eigene Zeile).
+# Erzeugen: python3 tools/ota/ota_sign.py keygen --out ~/.owui-ink/ota_signing_key
+# Ohne Schlüssel installiert das Gerät keine Updates aus dem Netz (sicherer Standard).
+# Siehe docs/updates.md.

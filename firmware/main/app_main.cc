@@ -15,6 +15,7 @@
 #include "owui/app_controller.h"
 #include "owui/i18n.h"
 #include "owui_ui/ui.h"
+#include "ota_esp.h"
 
 static const char* TAG = "owui-ink";
 
@@ -64,6 +65,9 @@ void Flush(lv_display_t* d, const lv_area_t*, uint8_t*) {
 }  // namespace
 
 extern "C" void app_main(void) {
+    // Probelauf nach einem Update: erst gültig, wenn Oberfläche und Server laufen (sonst Rückfall)
+    static owui::BootHealth health;
+    owui::esp::OtaBootInit(health);
     owui::SetUiLang(owui::UiLang::De);
     ESP_LOGI(TAG, "OWUI Ink startet – %s", owui::Tr(owui::StrId::HoldToTalk));
 
@@ -93,9 +97,12 @@ extern "C" void app_main(void) {
     static owui::ui::Ui ui(app, disp, &planner);
     app.on_change = [](uint32_t dirty) { ui.OnAppChange(dirty); };
     ui.Show(owui::ui::Screen::Setup);
+    health.UiReady(sys.NowMs());
 
     for (;;) {
         ui.Tick(sys.NowMs());
+        if (!app.models().empty()) health.ServerReached(sys.NowMs());  // OpenWebUI hat geantwortet
+        owui::esp::OtaHealthTick(health, sys.NowMs());
         uint32_t wait = lv_timer_handler();
         vTaskDelay(pdMS_TO_TICKS(wait < 10 ? 10 : (wait > 100 ? 100 : wait)));
     }

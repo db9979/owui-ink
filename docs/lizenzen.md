@@ -7,6 +7,7 @@
   - `uart_eth_modem` (4G-Datenpfad), `iot_eth`, `uart-uhci`: Apache-2.0.
 - **stb_image** 2.30 (Public Domain bzw. MIT, Sean Barrett): unverändert in `firmware/components/core/third_party/stb/` (Commit f58f558). Dekodiert JPEG, PNG, GIF und BMP auf Gerät, Simulator und WebAssembly.
 - **libwebp** 1.5.0 (BSD-3-Clause, The WebM project authors): nur der Decoder, unverändert in `firmware/components/core/third_party/libwebp/` (Lizenz und Patentgewährung in `COPYING`/`PATENTS`, Details in `README.owui.md`). Dekodiert WebP auf Gerät, Simulator und WebAssembly.
+- **Monocypher** 4.0.2 (BSD-2-Clause oder CC0, Loup Vaillant u. a.): unverändert in `firmware/components/core/third_party/monocypher/` (Lizenz in `LICENCE.md`). Prüft die Ed25519-Signatur von Firmware-Updates.
 - **Pillow** (MIT-CMU, im Hub-Container): wandelt Bilder fremder Seiten in Graustufen-PNG um.
 - **cJSON** 1.7.18 (MIT, Dave Gamble): unverändert in `firmware/components/core/third_party/cjson/` mit Lizenzdatei. Mitgeliefert statt über den Komponenten-Manager, damit Host-Tests, Firmware und WebAssembly-Build dieselbe Version nutzen.
 - **LVGL** 9.5.0 (MIT): wird beim Bauen von GitHub geholt (`firmware/cmake/lvgl.cmake`), nicht im Repo abgelegt.

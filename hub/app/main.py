@@ -279,11 +279,16 @@ def ota_manifest():
         return tuple(int(p) if p.isdigit() else 0 for p in b[0].split("."))
 
     name, image, meta = max(builds, key=key)
+    # Signatur von tools/ota/ota_sign.py; das Gerät installiert nur signierte Images
+    sig_file = image.with_name("owui-ink.bin.sig")
+    signature = sig_file.read_text().strip() if sig_file.is_file() else ""
     return {
         "version": name,
         "url": f"/api/ota/firmware/{name}/owui-ink.bin",
         "size": image.stat().st_size,
         "sha256": _sha256(image),
+        "signature": signature,
+        "signed": bool(signature),
         "notes": meta.get("notes", ""),
     }
 
