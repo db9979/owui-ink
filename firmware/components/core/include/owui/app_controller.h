@@ -159,6 +159,8 @@ public:
     const std::vector<UiMessage>& messages() const { return messages_; }
     const std::vector<std::string>& follow_ups() const { return follow_ups_; }
     const WordSuggest& words() const { return words_; }  // Wortvorschläge der Tastatur
+    // Eigene Wörter vergessen (Hub: Antwort auf den Gerätebericht, siehe hub_sync.h); speichert sofort
+    void ForgetWords(std::string_view hub_json);
     const std::vector<ModelInfo>& models() const { return models_; }
     const ModelInfo* current_model() const;
     const std::optional<AppError>& error() const { return error_; }

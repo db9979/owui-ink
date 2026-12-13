@@ -15,6 +15,7 @@ import json
 import asyncio
 import os
 import re
+import time
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -40,6 +41,11 @@ DEVICE_DIR = Path(os.environ.get("OWUI_INK_DEVICE_DIR", STATIC_DIR / "device"))
 DATA_DIR = Path(os.environ.get("OWUI_INK_DATA_DIR", "/data"))
 QUICK_FILE = DATA_DIR / "settings" / "quick.json"
 QUICK_MAX, QUICK_LABEL_MAX, QUICK_PROMPT_MAX = 8, 40, 1000
+DEVICE_SETTINGS_FILE = DATA_DIR / "settings" / "device.json"   # im Hub gewünschte Einstellungen
+DEVICE_REPORT_FILE = DATA_DIR / "settings" / "report.json"     # letzter Bericht des Geräts
+# Wertebereiche wie DeviceSettings::Clamp (device_settings.cc)
+DEVICE_SETTING_RANGES = {"volume": (0, 100), "light": (0, 100), "warmth": (0, 100),
+                         "light_off_s": (0, 3600), "font": (0, 2), "sleep_min": (0, 240)}
 
 OWUI_URL = os.environ.get("OWUI_URL", "").rstrip("/")
 OWUI_API_KEY = os.environ.get("OWUI_API_KEY", "")
@@ -387,6 +393,134 @@ async def put_quick(request: Request):
     except OSError as e:
         raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
     return {"actions": actions}
+
+
+# ------------------------------------------------------------------ Gerät aus der Ferne
+
+def _read_json(path: Path, fallback):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return fallback
+
+
+def _write_json(path: Path, data) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        tmp.replace(path)
+    except OSError as e:
+        raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
+
+
+def _clean_settings(raw) -> dict:
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, (lo, hi) in DEVICE_SETTING_RANGES.items():
+        v = raw.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[key] = max(lo, min(hi, int(v)))
+    if isinstance(raw.get("dock_light"), bool):
+        out["dock_light"] = raw["dock_light"]
+    return out
+
+
+async def _json_body(request: Request):
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    try:
+        return await request.json()
+    except ValueError:
+        raise HTTPException(400, "Kein gültiges JSON")
+
+
+@app.get("/api/device/settings")
+def get_device_settings():
+    """Einstellungen, die das Gerät übernehmen soll. Das Gerät übernimmt nur einen neueren rev
+    (hub_sync.cc); was danach am Gerät eingestellt wird, gilt bis zur nächsten Änderung im Hub."""
+    d = _read_json(DEVICE_SETTINGS_FILE, {})
+    rev = d.get("rev") if isinstance(d.get("rev"), int) else 0
+    settings = _clean_settings(d.get("settings"))
+    return {"rev": rev, "settings": settings or None}
+
+
+@app.put("/api/device/settings")
+async def put_device_settings(request: Request):
+    settings = _clean_settings(await _json_body(request))
+    if not settings:
+        raise HTTPException(400, "Keine gültige Einstellung")
+    old = _read_json(DEVICE_SETTINGS_FILE, {})
+    rev = (old.get("rev") if isinstance(old.get("rev"), int) else 0) + 1
+    # Was das Gerät zuletzt gemeldet hat, ist die Grundlage; die Änderung kommt obendrauf.
+    report = _read_json(DEVICE_REPORT_FILE, {})
+    base = _clean_settings(report.get("settings")) or _clean_settings(old.get("settings"))
+    merged = {**base, **settings}
+    _write_json(DEVICE_SETTINGS_FILE, {"rev": rev, "settings": merged})
+    return {"rev": rev, "settings": merged}
+
+
+def _clean_words(raw) -> list[list]:
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        if (isinstance(item, list) and len(item) == 2 and isinstance(item[0], str) and item[0]
+                and isinstance(item[1], int) and len(out) < 500):
+            out.append([item[0][:64], max(0, item[1])])
+    return out
+
+
+@app.post("/api/device/report")
+async def device_report(request: Request):
+    """Das Gerät meldet Version, Einstellungen und eigene Wörter. Die Antwort enthält Wörter,
+    die im Hub gelöscht wurden – das Gerät vergisst sie (AppController::ForgetWords)."""
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Erwartet ein Objekt")
+    old = _read_json(DEVICE_REPORT_FILE, {})
+    forget = [w for w in old.get("forget", []) if isinstance(w, str)]
+    forget_all = old.get("forget_all") is True
+    report = {"version": str(body.get("version") or "")[:32],
+              "settings": _clean_settings(body.get("settings")),
+              "words": _clean_words(body.get("words")),
+              "pairs": body.get("pairs") if isinstance(body.get("pairs"), int) else 0,
+              "at": int(time.time()), "forget": [], "forget_all": False}
+    # Bis das Gerät die Löschung umgesetzt hat, die Wörter im Hub nicht wieder anzeigen.
+    if forget_all:
+        report["words"], report["pairs"] = [], 0
+    folded = {w.casefold() for w in forget}
+    report["words"] = [w for w in report["words"] if w[0].casefold() not in folded]
+    _write_json(DEVICE_REPORT_FILE, report)
+    return {"forget": forget, "forget_all": forget_all}
+
+
+@app.get("/api/device/report")
+def get_device_report():
+    r = _read_json(DEVICE_REPORT_FILE, None)
+    if not isinstance(r, dict):
+        return {"seen": False}
+    return {"seen": True, "version": r.get("version", ""), "settings": r.get("settings") or {},
+            "words": r.get("words") or [], "pairs": r.get("pairs", 0), "at": r.get("at", 0),
+            "pending": len(r.get("forget") or []) + (1 if r.get("forget_all") else 0)}
+
+
+@app.post("/api/device/words/forget")
+async def forget_words(request: Request):
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Erwartet ein Objekt")
+    r = _read_json(DEVICE_REPORT_FILE, {})
+    if not isinstance(r, dict):
+        r = {}
+    if body.get("all") is True:
+        r.update(words=[], pairs=0, forget=[], forget_all=True)
+    else:
+        words = [w[:64] for w in body.get("words", []) if isinstance(w, str) and w][:500]
+        folded = {w.casefold() for w in words}
+        r["words"] = [w for w in r.get("words") or [] if w[0].casefold() not in folded]
+        r["forget"] = list(dict.fromkeys((r.get("forget") or []) + words))[:500]
+    _write_json(DEVICE_REPORT_FILE, r)
+    return {"ok": True, "pending": len(r.get("forget") or []) + (1 if r.get("forget_all") else 0)}
 
 
 # ------------------------------------------------------------------ Bilder fremder Seiten

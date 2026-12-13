@@ -238,6 +238,33 @@ function check(cond, what) {
                     !s.messages[1].streaming, 'Zusammenfassung angekommen', 20000);
   check(/Meeting/.test(s.messages[0].text) && !/Freiburg/.test(s.messages[0].text), `Anzeige: „${s.messages[0].text}“`);
 
+  // Abgleich mit dem Hub: Einstellungen aus der Ferne, eigene Wörter ansehen und vergessen
+  const hub = url.replace(/device\/?$/, '');
+  const H = {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'};
+  let r = await page.request.put(hub + 'api/device/settings', {headers: H, data: {light: 70, font: 2}});
+  check(r.ok(), 'Hub: Einstellungen gespeichert');
+  await page.evaluate(() => window.owuiDevice.syncHub());
+  s = await waitFor((s) => s.font === 2 && s.light_setting === 70, 'Gerät übernimmt Licht und Schrift aus dem Hub');
+  await shot('e2e_13_hub_einstellungen');
+  let rep = await (await page.request.get(hub + 'api/device/report')).json();
+  check(rep.seen && rep.settings.font === 2 && rep.words.some((w) => w[0] === 'Freiburg'),
+        `Hub sieht Gerätestand und eigene Wörter (${(rep.words || []).length} Wörter, ${rep.pairs} Wortfolgen)`);
+  r = await page.request.post(hub + 'api/device/words/forget', {headers: H, data: {words: ['Freiburg']}});
+  rep = await (await page.request.get(hub + 'api/device/report')).json();
+  check(rep.pending === 1 && !rep.words.some((w) => w[0] === 'Freiburg'), 'Hub: Wort zum Vergessen vorgemerkt');
+  await page.evaluate(() => window.owuiDevice.syncHub());
+  await page.evaluate(() => window.owuiDevice.syncHub());
+  rep = await (await page.request.get(hub + 'api/device/report')).json();
+  check(rep.pending === 0 && !rep.words.some((w) => w[0] === 'Freiburg') && rep.words.length > 0,
+        'Gerät hat „Freiburg“ vergessen, andere Wörter bleiben');
+  // am Gerät geändert: bleibt, bis der Hub wieder etwas setzt
+  await page.evaluate(() => window.owuiDevice.syncHub());
+  s = await state();
+  check(s.font === 2, 'gleicher Stand im Hub ändert nichts');
+  await page.request.put(hub + 'api/device/settings', {headers: H, data: {font: 1}});
+  await page.evaluate(() => window.owuiDevice.syncHub());
+  s = await waitFor((s) => s.font === 1 && s.light_setting === 70, 'Teiländerung aus dem Hub, Licht bleibt');
+
   check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');

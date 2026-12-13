@@ -19,6 +19,8 @@ add_subdirectory(${FW}/components/ui ui)
 
 set(DIST ${CMAKE_CURRENT_BINARY_DIR}/dist)
 add_executable(owui_device device_main.cc)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION OWUI_DEVICE_VERSION LIMIT_COUNT 1)
+target_compile_definitions(owui_device PRIVATE OWUI_VERSION="${OWUI_DEVICE_VERSION}")
 target_link_libraries(owui_device owui_ui)
 set_target_properties(owui_device PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${DIST})
 target_link_options(owui_device PRIVATE

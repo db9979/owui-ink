@@ -16,6 +16,7 @@
 #include "lvgl.h"
 #include "owui/app_controller.h"
 #include "owui/eink_refresh.h"
+#include "owui/hub_sync.h"
 #include "owui/i18n.h"
 #include "owui_ui/ui.h"
 
@@ -358,6 +359,24 @@ EMSCRIPTEN_KEEPALIVE void owui_submit_text(const char* text) {
 // Schnellstart-Kacheln aus dem Hub ("" = Vorgaben des Geräts)
 EMSCRIPTEN_KEEPALIVE void owui_set_quick(const char* json) {
     if (g_app) g_app->SetQuickActions(json);
+}
+// Abgleich mit dem Hub (hub_sync.h): Einstellungen aus der Ferne, Bericht, Wörter vergessen
+EMSCRIPTEN_KEEPALIVE int owui_hub_settings(const char* json) {
+    if (!g_ui) return 0;
+    int64_t rev = std::atoll(g_storage.Get("hub_rev", "0").c_str());
+    DeviceSettings s = g_ui->settings();
+    if (!ApplyHubSettings(json, s, rev)) return 0;
+    g_storage.Set("hub_rev", std::to_string(rev));
+    g_ui->SetSettings(s);
+    return 1;
+}
+EMSCRIPTEN_KEEPALIVE const char* owui_device_report() {
+    static std::string out;
+    out = g_app && g_ui ? DeviceReportJson(OWUI_VERSION, g_ui->settings(), g_app->words()) : "{}";
+    return out.c_str();
+}
+EMSCRIPTEN_KEEPALIVE void owui_forget_words(const char* json) {
+    if (g_app) g_app->ForgetWords(json);
 }
 // PC-Tastatur → Bildschirmtastatur; 1 = verarbeitet (sonst gelten die Gerätetasten)
 EMSCRIPTEN_KEEPALIVE int owui_kb_input(const char* utf8) { return g_ui && g_ui->KeyboardInput(utf8) ? 1 : 0; }

@@ -440,7 +440,24 @@
       if (M) M.ccall('owui_set_quick', null, ['string'], [d.actions ? JSON.stringify({actions: d.actions}) : '']);
     } catch (e) { /* älterer Hub: Gerät behält seine Kacheln */ }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncQuick(); });
+  // Abgleich mit dem Hub: Einstellungen aus der Ferne übernehmen, Stand melden, gelöschte Wörter vergessen
+  let syncing = false;
+  async function syncHub() {
+    if (!M || syncing) return;
+    syncing = true;
+    try {
+      const st = await (await fetch('../api/device/settings', {cache: 'no-store'})).json();
+      if (st.settings) M.ccall('owui_hub_settings', 'number', ['string'], [JSON.stringify(st)]);
+      const report = M.ccall('owui_device_report', 'string', [], []);
+      const r = await fetch('../api/device/report', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: report});
+      if (r.ok) {
+        const f = await r.json();
+        if ((f.forget && f.forget.length) || f.forget_all) M.ccall('owui_forget_words', null, ['string'], [JSON.stringify(f)]);
+      }
+    } catch (e) { /* älterer Hub: kein Abgleich */ }
+    syncing = false;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncQuick(); syncHub(); } });
 
   window.owuiBoot = async () => {
     setLangButtons();
@@ -455,11 +472,13 @@
     sendClock(true); sendPower(); sendNet();
     call('owui_set_data_saver', Number($('saver').value));
     await syncQuick();
+    await syncHub();
     setInterval(() => sendClock(false), 1000);
+    setInterval(syncHub, 15000);
     window.owuiDevice = {state, refreshes, submit: (t) => M.ccall('owui_submit_text', null, ['string'], [t]),
                          show: (n) => call('owui_show', n),
                          chooseWord: (i) => call('owui_kb_choose', i),
-                         openSources: () => call('owui_open_sources')};  // für Tests
+                         openSources: () => call('owui_open_sources'), syncHub};  // für Tests
     document.body.dataset.ready = '1';
   };
 })();

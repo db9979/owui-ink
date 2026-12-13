@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "owui/app_controller.h"
+#include "owui/hub_sync.h"
 #include "owui/markdown_media.h"
 
 #include <algorithm>
@@ -258,6 +259,13 @@ void AppController::ChooseFollowUp(size_t index) {
     if (index >= follow_ups_.size()) return;
     std::string q = follow_ups_[index];
     SubmitText(std::move(q));
+}
+
+void AppController::ForgetWords(std::string_view hub_json) {
+    ForgetRequest r = ParseForgetRequest(hub_json);
+    if (r.all) words_.ForgetAll();
+    for (const auto& w : r.words) words_.Forget(w);
+    SaveWords(true);
 }
 
 void AppController::SaveWords(bool force) {

@@ -16,6 +16,7 @@ set(OWUI_CORE_SRCS
     src/image_pipeline.cc
     src/device_settings.cc
     src/word_suggest.cc
+    src/hub_sync.cc
     src/firmware_update.cc
     third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.c

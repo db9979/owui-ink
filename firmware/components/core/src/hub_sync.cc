@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MIT
+#include "owui/hub_sync.h"
+
+#include <memory>
+
+#include "cJSON.h"
+#include "owui/word_suggest.h"
+
+namespace owui {
+namespace {
+
+struct JsonDeleter {
+    void operator()(cJSON* j) const { cJSON_Delete(j); }
+};
+using Json = std::unique_ptr<cJSON, JsonDeleter>;
+
+bool GetInt(const cJSON* obj, const char* key, int& out) {
+    const cJSON* v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (cJSON_IsNumber(v)) {
+        out = static_cast<int>(v->valuedouble);
+        return true;
+    }
+    return false;
+}
+
+void Esc(std::string& out, std::string_view s) {
+    out += '"';
+    for (char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) out += ' ';
+                else out += c;
+        }
+    }
+    out += '"';
+}
+
+}  // namespace
+
+bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_rev) {
+    Json j(cJSON_ParseWithLength(json.data(), json.size()));
+    const cJSON* rev = cJSON_GetObjectItemCaseSensitive(j.get(), "rev");
+    const cJSON* set = cJSON_GetObjectItemCaseSensitive(j.get(), "settings");
+    if (!cJSON_IsNumber(rev) || !cJSON_IsObject(set)) return false;
+    int64_t r = static_cast<int64_t>(rev->valuedouble);
+    if (r <= last_rev) return false;
+    DeviceSettings n = s;
+    GetInt(set, "volume", n.volume);
+    GetInt(set, "light", n.light);
+    GetInt(set, "warmth", n.warmth);
+    GetInt(set, "light_off_s", n.light_off_s);
+    GetInt(set, "font", n.font);
+    GetInt(set, "sleep_min", n.sleep_min);
+    const cJSON* dock = cJSON_GetObjectItemCaseSensitive(set, "dock_light");
+    if (cJSON_IsBool(dock)) n.dock_light = cJSON_IsTrue(dock);
+    n.Clamp();
+    s = n;
+    last_rev = r;
+    return true;
+}
+
+std::string DeviceSettingsJson(const DeviceSettings& s) {
+    return "{\"volume\":" + std::to_string(s.volume) + ",\"light\":" + std::to_string(s.light) +
+           ",\"warmth\":" + std::to_string(s.warmth) + ",\"light_off_s\":" + std::to_string(s.light_off_s) +
+           ",\"font\":" + std::to_string(s.font) + ",\"sleep_min\":" + std::to_string(s.sleep_min) +
+           ",\"dock_light\":" + (s.dock_light ? "true" : "false") + "}";
+}
+
+std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words) {
+    std::string out = "{\"version\":";
+    Esc(out, version);
+    out += ",\"settings\":" + DeviceSettingsJson(s) + ",\"words\":[";
+    bool first = true;
+    for (const auto& [w, n] : words.Learned()) {
+        if (!first) out += ',';
+        first = false;
+        out += '[';
+        Esc(out, w);
+        out += ',' + std::to_string(n) + ']';
+    }
+    out += "],\"pairs\":" + std::to_string(words.pairs()) + "}";
+    return out;
+}
+
+ForgetRequest ParseForgetRequest(std::string_view json) {
+    ForgetRequest r;
+    Json j(cJSON_ParseWithLength(json.data(), json.size()));
+    r.all = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "forget_all"));
+    const cJSON* arr = cJSON_GetObjectItemCaseSensitive(j.get(), "forget");
+    const cJSON* it = nullptr;
+    cJSON_ArrayForEach(it, arr) {
+        if (cJSON_IsString(it) && it->valuestring && *it->valuestring && r.words.size() < 500)
+            r.words.emplace_back(it->valuestring);
+    }
+    return r;
+}
+
+}  // namespace owui

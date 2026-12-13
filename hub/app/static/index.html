@@ -25,6 +25,18 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 #quick .bar button.primary{background:#111;color:#fff;padding:0 16px}
 #quick .bar button{padding:0 12px}#quick .qmsg{font-size:13px;color:#444}
 .tag{font-size:12px;font-weight:600;border:1.5px solid #111;border-radius:6px;padding:1px 8px;margin-left:8px}
+#dev .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px 22px;margin-top:12px}
+#dev label{display:flex;flex-direction:column;font-size:13px;color:#333;gap:4px}
+#dev input[type=range]{accent-color:#111}#dev select{font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:6px}
+#dev .val{font-weight:600;color:#111}
+#dev .bar,#words .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+#dev .bar button,#words .bar button{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px}
+#dev .bar button.primary{background:#111;color:#fff}
+#dev .msg,#words .msg{font-size:13px;color:#444}
+#wlist{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-height:320px;overflow:auto}
+#wlist span{display:inline-flex;align-items:center;gap:6px;border:1.5px solid #999;border-radius:16px;padding:3px 4px 3px 12px;font-size:14px}
+#wlist small{color:#777}#wlist button{border:0;background:#eee;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:13px}
+#wfilter{font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:6px 9px;min-width:200px}
 </style>
 </head>
 <body>
@@ -43,6 +55,24 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 <div id="qrows"></div>
 <div class="bar"><button id="qadd">+ Kachel</button><button id="qsave" class="primary">Speichern</button>
 <button id="qreset">Vorgaben</button><span class="qmsg" id="qmsg" aria-live="polite"></span></div>
+</div>
+<div class="card" id="dev"><h2>Gerät einstellen</h2>
+<p id="devinfo">Noch keine Meldung vom Gerät.</p>
+<div class="grid">
+<label>Licht <span class="val" id="v_light"></span><input type="range" id="s_light" min="0" max="100" step="10"></label>
+<label>Lichtfarbe (kalt → warm) <span class="val" id="v_warmth"></span><input type="range" id="s_warmth" min="0" max="100" step="10"></label>
+<label>Lautstärke <span class="val" id="v_volume"></span><input type="range" id="s_volume" min="0" max="100" step="10"></label>
+<label>Schrift<select id="s_font"><option value="0">klein</option><option value="1">normal</option><option value="2">groß</option></select></label>
+<label>Licht aus (Akku)<select id="s_light_off_s"><option value="0">nie</option><option value="15">nach 15 s</option><option value="30">nach 30 s</option><option value="60">nach 1 min</option><option value="300">nach 5 min</option></select></label>
+<label>Standby (Akku)<select id="s_sleep_min"><option value="0">nie</option><option value="2">nach 2 min</option><option value="5">nach 5 min</option><option value="15">nach 15 min</option><option value="30">nach 30 min</option></select></label>
+<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="s_dock_light"> Licht an, solange es im Dock steht</label>
+</div>
+<div class="bar"><button id="dsave" class="primary">An das Gerät senden</button><span class="msg" id="dmsg" aria-live="polite"></span></div>
+</div>
+<div class="card" id="words"><h2>Eigene Wörter</h2>
+<p>Wörter, die das Gerät aus deinen Fragen gelernt hat und bei den Wortvorschlägen zuerst anbietet. Mit ✕ vergisst es ein Wort samt seinen Wortfolgen.</p>
+<div class="bar"><input id="wfilter" type="search" placeholder="Wort suchen"><button id="wall">Alle vergessen</button><span class="msg" id="wmsg" aria-live="polite"></span></div>
+<div id="wlist"></div>
 </div>
 <div class="card"><h2>Web-Flasher &amp; Backup <span class="tag">Phase 1</span></h2><p>Originalfirmware sichern, OWUI Ink per USB installieren, jederzeit zurück.</p></div>
 <div class="card"><h2>Updates (OTA) <span class="tag">bereit</span></h2><p>Manifest unter <code>/api/ota/manifest</code>.</p></div>
@@ -125,6 +155,71 @@ $('qadd').onclick = () => { if (quick.length < 8) { quick.push({label: '', promp
 $('qsave').onclick = () => qput({actions: quick}, 'Gespeichert. Das Gerät übernimmt die Kacheln beim nächsten Verbinden.');
 $('qreset').onclick = () => qput({actions: null}, 'Vorgaben wiederhergestellt.');
 qload();
+
+// Gerät einstellen und eigene Wörter (Gerätebericht, siehe docs/bedienung.md)
+const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light'];
+let report = null, words = [];
+function dshow(st) {
+  for (const k of DKEYS) {
+    const el = $('s_' + k); if (!el || st[k] === undefined) continue;
+    if (el.type === 'checkbox') el.checked = st[k]; else el.value = st[k];
+  }
+  for (const k of ['light', 'warmth', 'volume']) $('v_' + k).textContent = $('s_' + k).value + ' %';
+}
+for (const k of ['light', 'warmth', 'volume']) $('s_' + k).oninput = () => { $('v_' + k).textContent = $('s_' + k).value + ' %'; };
+function ago(t) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  return s < 90 ? 'gerade eben' : s < 5400 ? 'vor ' + Math.round(s / 60) + ' min' : new Date(t * 1000).toLocaleString('de-DE');
+}
+async function rload() {
+  try {
+    const [r, d] = await Promise.all([(await fetch('/api/device/report', {cache: 'no-store'})).json(),
+                                      (await fetch('/api/device/settings', {cache: 'no-store'})).json()]);
+    report = r;
+    if (r.seen) {
+      $('devinfo').textContent = 'Zuletzt gemeldet ' + ago(r.at) + (r.version ? ' · Firmware ' + r.version : '') +
+        '. Neue Werte übernimmt das Gerät beim nächsten Abgleich; was danach am Gerät eingestellt wird, gilt weiter.';
+      dshow(r.settings);
+    } else if (d.settings) dshow(d.settings);
+    else dshow({light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true});
+    words = r.words || [];
+    wrender();
+    if (r.pending) $('wmsg').textContent = 'Löschung wartet auf das Gerät.';
+  } catch (e) { $('devinfo').textContent = 'Konnte den Gerätestand nicht laden.'; }
+}
+$('dsave').onclick = async () => {
+  const body = {};
+  for (const k of DKEYS) { const el = $('s_' + k); body[k] = el.type === 'checkbox' ? el.checked : Number(el.value); }
+  $('dmsg').textContent = 'Sende …';
+  const r = await fetch('/api/device/settings', {method: 'PUT', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  $('dmsg').textContent = r.ok ? 'Gesendet. Das Gerät übernimmt die Werte beim nächsten Abgleich.' : (d.detail || 'Senden fehlgeschlagen.');
+};
+function wrender() {
+  const f = $('wfilter').value.trim().toLocaleLowerCase('de-DE');
+  const box = $('wlist'); box.textContent = '';
+  const shown = words.filter(([w]) => !f || w.toLocaleLowerCase('de-DE').includes(f));
+  for (const [w, n] of shown) {
+    const chip = document.createElement('span');
+    const x = Object.assign(document.createElement('button'), {textContent: '✕', title: w + ' vergessen'});
+    x.onclick = () => wforget({words: [w]}, '„' + w + '“ wird vergessen.');
+    chip.append(w, ' ', Object.assign(document.createElement('small'), {textContent: '×' + n}), x);
+    box.append(chip);
+  }
+  if (!words.length) box.textContent = report && report.seen ? 'Noch keine eigenen Wörter.' : '';
+  $('wall').disabled = !words.length;
+  if (report && report.seen) $('wmsg').textContent = words.length + ' Wörter, ' + (report.pairs || 0) + ' Wortfolgen';
+}
+$('wfilter').oninput = wrender;
+async function wforget(body, msg) {
+  const r = await fetch('/api/device/words/forget', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify(body)});
+  if (!r.ok) { $('wmsg').textContent = 'Löschen fehlgeschlagen.'; return; }
+  await rload();
+  $('wmsg').textContent = msg + ' Das Gerät setzt es beim nächsten Abgleich um.';
+}
+$('wall').onclick = () => { if (confirm('Alle eigenen Wörter und Wortfolgen auf dem Gerät vergessen?')) wforget({all: true}, 'Alle Wörter werden vergessen.'); };
+rload();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) rload(); });
 </script>
 </body>
 </html>

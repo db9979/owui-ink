@@ -1,0 +1,70 @@
+// Abgleich mit dem Hub: Einstellungen aus der Ferne, Gerätebericht, Wörter vergessen.
+#include <string>
+
+#include "owui/hub_sync.h"
+#include "owui/word_suggest.h"
+#include "check.h"
+
+using namespace owui;
+
+static void TestSettings() {
+    DeviceSettings s;
+    int64_t rev = 0;
+    // Teilweise: nur Licht und Schrift
+    CHECK(ApplyHubSettings(R"({"rev":3,"settings":{"light":70,"font":2}})", s, rev));
+    CHECK_EQ(s.light, 70);
+    CHECK_EQ(s.font, 2);
+    CHECK_EQ(s.volume, 60);
+    CHECK_EQ(rev, 3);
+    // gleicher rev: am Gerät geänderte Werte bleiben
+    s.light = 10;
+    CHECK(!ApplyHubSettings(R"({"rev":3,"settings":{"light":70}})", s, rev));
+    CHECK_EQ(s.light, 10);
+    // neuer rev, Werte begrenzt, falsche Typen ignoriert
+    CHECK(ApplyHubSettings(R"({"rev":4,"settings":{"light":500,"warmth":"x","light_off_s":60,"sleep_min":15,"dock_light":false}})", s, rev));
+    CHECK_EQ(s.light, 100);
+    CHECK_EQ(s.warmth, 40);
+    CHECK_EQ(s.light_off_s, 60);
+    CHECK_EQ(s.sleep_min, 15);
+    CHECK(!s.dock_light);
+    // nichts gesetzt im Hub / kaputt
+    CHECK(!ApplyHubSettings(R"({"rev":0,"settings":null})", s, rev));
+    CHECK(!ApplyHubSettings("kaputt", s, rev));
+    CHECK(!ApplyHubSettings("", s, rev));
+    CHECK_EQ(rev, 4);
+    // Rundreise über das eigene JSON
+    DeviceSettings t;
+    int64_t r2 = 0;
+    CHECK(ApplyHubSettings("{\"rev\":1,\"settings\":" + DeviceSettingsJson(s) + "}", t, r2));
+    CHECK_EQ(t.light, s.light);
+    CHECK_EQ(t.sleep_min, s.sleep_min);
+    CHECK(t.dock_light == s.dock_light);
+}
+
+static void TestReportAndForget() {
+    WordSuggest w;
+    w.Learn("Kiwix \"Zitat\" Kiwix Heidelberg");
+    DeviceSettings s;
+    std::string j = DeviceReportJson("0.11.0", s, w);
+    CHECK(j.find("\"version\":\"0.11.0\"") != std::string::npos);
+    CHECK(j.find("[\"Kiwix\",2]") != std::string::npos);
+    CHECK(j.find("[\"Heidelberg\",1]") != std::string::npos);
+    CHECK(j.find("\"pairs\":") != std::string::npos);
+    CHECK(j.find("\"light\":30") != std::string::npos);
+
+    ForgetRequest f = ParseForgetRequest(R"({"forget":["Kiwix","",3],"forget_all":false})");
+    CHECK_EQ(f.words.size(), size_t(1));
+    CHECK(!f.all);
+    CHECK(w.Forget(f.words[0]));
+    CHECK(DeviceReportJson("x", s, w).find("Kiwix") == std::string::npos);
+    f = ParseForgetRequest(R"({"forget_all":true})");
+    CHECK(f.all && f.words.empty());
+    f = ParseForgetRequest("{}");
+    CHECK(!f.all && f.words.empty());
+}
+
+int main() {
+    TestSettings();
+    TestReportAndForget();
+    TEST_MAIN_END();
+}
