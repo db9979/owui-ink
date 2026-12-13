@@ -488,9 +488,12 @@ void Ui::Impl::RenderState() {
         lv_obj_set_style_bg_color(dot, Ink(), 0);
         lv_obj_t* t = Label(listen, Tr(StrId::Listening), F().big, Ink());
         lv_obj_align(t, LV_ALIGN_CENTER, 0, 70);
-        lv_obj_t* h = Label(listen, Tr(StrId::ReleaseToSend), F().body, Muted());
-        lv_obj_align(h, LV_ALIGN_CENTER, 0, 130);
-        if (talk_label) lv_label_set_text(talk_label, Tr(StrId::ReleaseToSend));
+        lv_obj_t* h = Label(listen, Tr(app.hands_free() ? StrId::HandsFreeHint : StrId::ReleaseToSend), F().body, Muted());
+        lv_obj_set_width(h, kW - 4 * kPadX);
+        lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(h, LV_ALIGN_CENTER, 0, 150);
+        if (talk_label) lv_label_set_text(talk_label, Tr(app.hands_free() ? StrId::Listening : StrId::ReleaseToSend));
         hint = RefreshMode::Fast;  // sofortige Reaktion wichtiger als perfekte Graustufen
     } else if (s != ConvState::Listening && listen) {
         lv_obj_delete(listen);

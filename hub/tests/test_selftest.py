@@ -1,0 +1,64 @@
+"""Praxistest gegen den Mock-Server (mit Schlüsselprüfung)."""
+import asyncio
+import socket
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.selftest import run_checks  # noqa: E402
+
+MOCK = Path(__file__).resolve().parents[2] / "tools" / "mock_owui" / "mock_owui.py"
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class SelftestTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.port = _free_port()
+        cls.proc = subprocess.Popen([sys.executable, str(MOCK), "--host", "127.0.0.1", "--port", str(cls.port),
+                                     "--key", "sk-richtig", "--token-delay", "0"], stdout=subprocess.DEVNULL)
+        for _ in range(50):
+            try:
+                socket.create_connection(("127.0.0.1", cls.port), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        cls.url = f"http://127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(5)
+
+    def test_all_good(self):
+        res = asyncio.run(run_checks(self.url, "sk-richtig", ask=True))
+        by = {c["id"]: c for c in res["checks"]}
+        self.assertTrue(res["ok"], res)
+        for k in ("reachable", "key", "models", "stt", "tts", "chats", "notes", "ask"):
+            self.assertTrue(by[k]["ok"], (k, by[k]))
+        self.assertIn("OK", by["ask"]["detail"] + "OK")
+        self.assertTrue(res["models"])
+
+    def test_wrong_key(self):
+        res = asyncio.run(run_checks(self.url, "sk-falsch"))
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["checks"][-1]["id"], "key")
+        self.assertFalse(res["checks"][-1]["ok"])
+        self.assertNotIn("sk-falsch", str(res))
+
+    def test_unreachable(self):
+        res = asyncio.run(run_checks(f"http://127.0.0.1:{_free_port()}", "x"))
+        self.assertFalse(res["ok"])
+        self.assertEqual([c["id"] for c in res["checks"]], ["reachable"])
+
+
+if __name__ == "__main__":
+    unittest.main()

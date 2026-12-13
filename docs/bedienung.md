@@ -162,3 +162,62 @@ Technisch: `GET /api/device/settings` (gewünschte Werte mit Revisionsnummer), `
 Version, Einstellungen und Wörter; die Antwort enthält zu vergessende Wörter), `POST /api/device/words/forget`. Die
 Logik auf dem Gerät steht in `core/hub_sync`. Die echte Hardware nutzt denselben Abgleich, sobald ihre Netzanbindung in
 Phase 2 steht.
+
+## Ersteinrichtung
+
+Ein neues Gerät (oder eins nach „Verbindung zurücksetzen“) startet ein eigenes WLAN **OWUI-Ink-XXXX**. Name und
+Passwort stehen als QR-Code auf dem Display.
+
+1. Mit dem Handy den QR-Code scannen bzw. dem WLAN beitreten. Die Einrichtungsseite öffnet sich von selbst, sonst
+   `http://192.168.4.1` aufrufen.
+2. Heim-WLAN aus der Liste wählen (oder den Namen eintragen) und das Passwort eingeben.
+3. Verbindung zu OpenWebUI, auf einem von zwei Wegen:
+   - **Mit Hub koppeln (empfohlen):** Im Hub unter *Gerät koppeln* auf „Code erzeugen“ tippen. Dort die Adressen
+     prüfen, dann die Hub-Adresse und den sechsstelligen Code auf der Einrichtungsseite eintragen. Das Gerät bekommt
+     OpenWebUI-Adresse, Zweitadresse und API-Schlüssel vom Hub, dazu einen eigenen Hub-Zugang. Der Code gilt
+     10 Minuten und nur einmal; nach 5 falschen Versuchen verfällt er.
+   - **Selbst eintragen:** OpenWebUI-Adresse, optional eine Adresse für unterwegs, und den API-Schlüssel
+     (OpenWebUI → Einstellungen → Konto → API-Schlüssel).
+4. „Verbinden“: Das Gerät tritt dem WLAN bei, holt die Modellliste und prüft dabei den Schlüssel. Bei einem Fehler
+   zeigt die Seite das betroffene Feld, z. B. „API-Schlüssel ungültig“ oder „Code falsch“. Ist OpenWebUI gerade nicht
+   erreichbar, lässt sich mit „Trotzdem speichern“ fortfahren.
+5. Danach startet das Gerät neu und verbindet sich. Bis zu 5 WLANs werden gespeichert; das neueste wird zuerst
+   versucht.
+
+Adressen ohne `http://`/`https://` werden ergänzt: Für Adressen im Heimnetz (z. B. `192.168.…`, `.local`, `.lan`,
+`.fritz.box`, Namen ohne Punkt) gilt `http://`, sonst `https://`.
+
+**Ansehen und zurücksetzen:** *Einstellungen → Einrichtung* zeigt OpenWebUI-, Unterwegs- und Hub-Adresse.
+„Verbindung zurücksetzen“ (zweimal tippen) löscht Adressen, Schlüssel und WLANs und startet die Einrichtung neu.
+
+> Hinweis: Beim Koppeln kommt der API-Schlüssel vom Hub. Mit einer `http://`-Hub-Adresse im Heimnetz geht er
+> unverschlüsselt durchs WLAN. Unterwegs oder in fremden Netzen nur über `https://` koppeln.
+
+## Verbindung prüfen (Hub)
+
+Die Hub-Karte **Verbindung prüfen** testet die im Hub hinterlegte OpenWebUI mit dem Geräteschlüssel. Geprüft werden:
+erreichbar und Version, Schlüssel, Modelle und Assistenten, Bildverständnis, Spracherkennung, Vorlesen, Chats und
+Notizen. Optional stellt sie eine echte Testfrage. Jede Zeile zeigt ✓ oder ✗ mit Dauer und Hinweis.
+
+Dasselbe von der Kommandozeile:
+```bash
+cd hub && OWUI_API_KEY=sk-… python -m app.selftest https://openwebui.example --ask
+```
+Der Hub nimmt dafür `OWUI_INK_DEVICE_API_KEY`, falls gesetzt, sonst `OWUI_API_KEY`. So kann das Gerät einen eigenen
+Schlüssel mit weniger Rechten bekommen.
+
+## Bluetooth-Tastatur
+
+*(Bedienlogik fertig und getestet, der Bluetooth-Treiber kommt mit der Hardware, siehe `hardware.md`.)*
+
+- Lostippen öffnet in der Unterhaltung das Textfeld. **Enter** sendet, **Esc** wirkt wie HOME, **Pfeile** und
+  **Bild↑/↓** blättern. Auf dem Standby-Bildschirm weckt jede Taste nur.
+- Deutsche Belegung (QWERTZ, Umlaute, ß, AltGr für @ € { [ ] } \ ~ |) oder US-Belegung, je nach Sprache des Geräts.
+- Medientasten: Lautstärke ±, **Play/Pause** startet eine Frage ohne Taste (Freihand, siehe unten) bzw. sendet sie.
+
+## Freihand fragen
+
+Freihand nimmt auf, bis man eine Pause macht: Nach 0,9 s Stille wird gesendet, ohne Sprache bricht es nach 6 s ab,
+spätestens nach 20 s wird gesendet. Auf dem Display steht dabei „Ich höre zu – einfach sprechen, eine Pause sendet“.
+Auslöser ist heute Play/Pause einer Bluetooth-Tastatur. Später kommt das Aktivierungswort im Dock hinzu
+(`ideen.md`, Abschnitt 5).

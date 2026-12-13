@@ -15,6 +15,7 @@ import json
 import asyncio
 import os
 import re
+import secrets
 import time
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -23,6 +24,8 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+
+from .selftest import run_checks
 
 def _read_version() -> str:
     for candidate in (Path(__file__).parent / "VERSION", Path(__file__).parents[2] / "VERSION"):
@@ -64,8 +67,11 @@ RELEASES_URL = os.environ.get(
 # Rückfall ohne GitHub-Release: VERSION-Datei auf dem main-Branch.
 VERSION_FILE_URL = os.environ.get(
     "OWUI_INK_VERSION_URL", "https://raw.githubusercontent.com/db9979/owui-ink/main/VERSION")
-# Ohne Login erreichbar: Health-Check und Firmware-Updates für das Gerät.
-PUBLIC_PREFIXES = ("/health", "/api/ota/")
+# Ohne Login erreichbar: Health-Check, Firmware-Updates und die Kopplung (mit Einmalcode).
+PUBLIC_PREFIXES = ("/health", "/api/ota/", "/api/device/pair")
+# Mit Gerätetoken (aus der Kopplung) erreichbar, auch wenn der Hub ein Passwort hat
+DEVICE_TOKEN_PREFIXES = ("/api/device/", "/api/books")
+DEVICE_API_KEY = os.environ.get("OWUI_INK_DEVICE_API_KEY", "")  # leer = OWUI_API_KEY
 
 app = FastAPI(title="OWUI Ink Hub", version=VERSION)
 
@@ -80,10 +86,18 @@ def _authorized(header: str) -> bool:
     return hmac.compare_digest(user, "admin") and hmac.compare_digest(password, HUB_PASSWORD)
 
 
+def _device_token_ok(header: str, path: str) -> bool:
+    if not header.startswith("Bearer ") or not path.startswith(DEVICE_TOKEN_PREFIXES):
+        return False
+    digest = hashlib.sha256(header[7:].strip().encode()).hexdigest()
+    return any(hmac.compare_digest(digest, d.get("token_sha256", "")) for d in _devices())
+
+
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     if HUB_PASSWORD and not request.url.path.startswith(PUBLIC_PREFIXES):
-        if not _authorized(request.headers.get("authorization", "")):
+        auth = request.headers.get("authorization", "")
+        if not _authorized(auth) and not _device_token_ok(auth, request.url.path):
             return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="OWUI Ink Hub"'})
     return await call_next(request)
 
@@ -802,6 +816,114 @@ def delete_photo(request: Request, id: str = ""):
             pass
     return {"deleted": True}
 
+
+
+# ------------------------------------------------------------------ Gerät koppeln (Ersteinrichtung)
+# Der Hub erzeugt einen 6-stelligen Einmalcode (10 Minuten gültig, nach 5 Fehlversuchen verworfen).
+# Das Gerät schickt ihn von seiner Einrichtungsseite und bekommt die OpenWebUI-Adressen, den
+# API-Schlüssel und ein eigenes Gerätetoken für den Hub (Bücher, Fotos, Einstellungen).
+
+PAIR_FILE = DATA_DIR / "settings" / "pairing.json"   # Adressen, unter denen das Gerät OpenWebUI erreicht
+DEVICES_FILE = DATA_DIR / "settings" / "devices.json"
+PAIR_TTL_S = 10 * 60
+PAIR_MAX_FAILS = 5
+_pair = {"code": None, "expires": 0.0, "fails": 0}
+_devices_cache: dict = {"mtime": None, "list": []}
+
+
+def _devices() -> list[dict]:
+    try:
+        mtime = DEVICES_FILE.stat().st_mtime
+    except OSError:
+        return []
+    if _devices_cache["mtime"] != mtime:
+        raw = _read_json(DEVICES_FILE, [])
+        _devices_cache["list"] = raw if isinstance(raw, list) else []
+        _devices_cache["mtime"] = mtime
+    return _devices_cache["list"]
+
+
+def _clean_url(v) -> str:
+    v = (v or "").strip().rstrip("/") if isinstance(v, str) else ""
+    if not v:
+        return ""
+    parts = urlsplit(v if "://" in v else "http://" + v)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query:
+        raise HTTPException(400, f"Ungültige Adresse: {v}")
+    return v if "://" in v else "http://" + v
+
+
+def _pair_urls() -> dict:
+    saved = _read_json(PAIR_FILE, {})
+    return {"url_primary": saved.get("url_primary") or OWUI_URL, "url_secondary": saved.get("url_secondary", "")}
+
+
+@app.get("/api/pair")
+def pair_info():
+    active = bool(_pair["code"]) and time.time() < _pair["expires"]
+    return {**_pair_urls(), "code_active": active,
+            "expires_in": int(_pair["expires"] - time.time()) if active else 0,
+            "key_set": bool(DEVICE_API_KEY or OWUI_API_KEY),
+            "devices": [{k: d.get(k) for k in ("id", "name", "created")} for d in _devices()]}
+
+
+@app.post("/api/pair/code")
+async def pair_code(request: Request):
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Kein gültiges JSON")
+    primary = _clean_url(body.get("url_primary"))
+    if not primary:
+        raise HTTPException(400, "Bitte die OpenWebUI-Adresse eintragen, unter der das Gerät sie erreicht.")
+    secondary = _clean_url(body.get("url_secondary"))
+    if not (DEVICE_API_KEY or OWUI_API_KEY):
+        raise HTTPException(503, "Im Hub ist kein API-Schlüssel gesetzt (OWUI_API_KEY oder OWUI_INK_DEVICE_API_KEY).")
+    _write_json(PAIR_FILE, {"url_primary": primary, "url_secondary": secondary})
+    _pair.update(code=f"{secrets.randbelow(10**6):06d}", expires=time.time() + PAIR_TTL_S, fails=0)
+    return {"code": _pair["code"], "expires_in": PAIR_TTL_S}
+
+
+@app.post("/api/device/pair")
+async def device_pair(request: Request):
+    body = await _json_body(request)
+    code = str(body.get("code", "")) if isinstance(body, dict) else ""
+    if not _pair["code"] or time.time() >= _pair["expires"]:
+        _pair["code"] = None
+        raise HTTPException(410, "Kein gültiger Kopplungscode – im Hub einen neuen erzeugen.")
+    if not hmac.compare_digest(code.encode(), _pair["code"].encode()):
+        _pair["fails"] += 1
+        if _pair["fails"] >= PAIR_MAX_FAILS:
+            _pair["code"] = None
+        raise HTTPException(403, "Kopplungscode falsch.")
+    _pair["code"] = None  # nur einmal verwendbar
+    name = str(body.get("name", "")).strip()[:60] or "OWUI Ink"
+    token = secrets.token_urlsafe(32)
+    devices = [d for d in _devices() if d.get("name") != name]  # gleiches Gerät neu gekoppelt: altes Token weg
+    devices.append({"id": secrets.token_hex(6), "name": name, "created": int(time.time()),
+                    "token_sha256": hashlib.sha256(token.encode()).hexdigest()})
+    _write_json(DEVICES_FILE, devices)
+    return {**_pair_urls(), "api_key": DEVICE_API_KEY or OWUI_API_KEY, "hub_token": token}
+
+
+@app.delete("/api/pair/devices/{device_id}")
+def unpair(device_id: str, request: Request):
+    _require_header(request)
+    devices = _devices()
+    rest = [d for d in devices if d.get("id") != device_id]
+    if len(rest) == len(devices):
+        raise HTTPException(404, "Gerät nicht gefunden")
+    _write_json(DEVICES_FILE, rest)
+    return {"ok": True}
+
+
+@app.post("/api/selftest")
+async def selftest(request: Request):
+    """Praxistest gegen die konfigurierte OpenWebUI (Schlüssel des Hubs bzw. des Geräts)."""
+    body = await _json_body(request)
+    if not OWUI_URL:
+        raise HTTPException(503, "OWUI_URL ist nicht gesetzt")
+    ask = bool(body.get("ask")) if isinstance(body, dict) else False
+    return await run_checks(OWUI_URL, DEVICE_API_KEY or OWUI_API_KEY, ask=ask)
 
 @app.on_event("shutdown")
 async def _close_clients():

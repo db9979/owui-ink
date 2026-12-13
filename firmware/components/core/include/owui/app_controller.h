@@ -123,6 +123,10 @@ public:
     bool dictating() const { return dictate_; }
     std::string TakeDictation() { std::string t; t.swap(dictation_); return t; }
     void PttUp();
+    // Freihändig fragen (Aktivierungswort, Taste einer BT-Fernbedienung): Aufnahme startet sofort und
+    // endet von selbst nach einer Sprechpause; ohne Sprache wird nach einigen Sekunden abgebrochen.
+    void HandsFree();
+    bool hands_free() const { return hf_active_; }
     bool stt_tail_pending() const { return stt_tail_due_ >= 0; }
     void Cancel();                        // HOME
     // Text vorlesen, ohne zu fragen (Lesemodus „Vorlesen ab hier“); Cancel() beendet es
@@ -260,6 +264,12 @@ private:
     void FetchFollowUps();
     void Transcribe(std::string wav);
     void FinishRecording();
+    void TickHandsFree();
+    static constexpr float kHandsFreeSpeech = 0.03f;     // Pegel ab hier = Sprache
+    static constexpr int64_t kHandsFreePauseMs = 900;     // so lange still = Frage zu Ende
+    static constexpr int64_t kHandsFreeNoSpeechMs = 6000; // keine Sprache: abbrechen
+    static constexpr int64_t kHandsFreeMaxMs = 20000;     // längste Frage
+    static constexpr int64_t kHandsFreeBlindMs = 6000;    // ohne Pegelmessung
     std::string_view SttLanguage() const { return cfg_.lang == UiLang::De ? "de" : "en"; }
     void PollLive();
     void OnLive(const LiveMessage& lm);
@@ -306,6 +316,8 @@ private:
     SentenceSplitter splitter_;
     uint32_t chat_req_ = 0, stt_req_ = 0, followup_req_ = 0, save_req_ = 0;
     int64_t stt_tail_due_ = -1;
+    bool hf_active_ = false;
+    int64_t hf_start_ = 0, hf_voice_ = -1;  // Freihand: Beginn, letzte Sprache
     std::string live_status_;
     bool live_status_done_ = true;
     bool read_aloud_ = false;    // Vorlesen aus dem Lesemodus (kein Gesprächszug)

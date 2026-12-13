@@ -1,8 +1,9 @@
 # Spätere Ideen – ausgearbeitet
 
 Diese Erweiterungen waren im Konzept vorgesehen („Architektur vorbereitet“). **Stand 0.12.0:** Lesemodus, Notizen und
-Fragen zu Fotos sind umgesetzt, dazu ein E-Book-Reader (Abschnitt 6); die Bedienung steht in `bedienung.md`. Offen sind
-Bluetooth-Tastatur und Aktivierungswort, beide brauchen die echte Hardware.
+Fragen zu Fotos sind umgesetzt, dazu ein E-Book-Reader (Abschnitt 6); die Bedienung steht in `bedienung.md`. **Stand 0.13.0:**
+Für Bluetooth-Tastatur und Aktivierungswort ist die Bedienlogik fertig und getestet (Tastenberichte, deutsche
+Belegung, Freihand-Aufnahme mit Pausenerkennung). Es fehlen nur die Treiber auf der Hardware (`hardware.md`).
 Jede Idee steht hier so weit ausgearbeitet, dass sie als eigenes Arbeitspaket umgesetzt werden kann:
 was sie bringt, wie die Bedienung aussieht, wie sie technisch hineinpasst, was dafür fehlt und wo die
 Risiken liegen. Die Reihenfolge ist ein Vorschlag nach Nutzen und Aufwand.
@@ -12,8 +13,8 @@ Risiken liegen. Die Reihenfolge ist ein Vorschlag nach Nutzen und Aufwand.
 | 1 | Lesemodus für lange Texte | hoch | klein | nein | ✅ 0.12.0 |
 | 2 | Notizen | hoch | mittel | nein | ✅ 0.12.0 |
 | 3 | Fragen zu Fotos | mittel | mittel | nein (Foto kommt vom Handy) | ✅ 0.12.0 |
-| 4 | Bluetooth-Tastatur | mittel | mittel | ja | offen |
-| 5 | Aktivierungswort | mittel | groß | ja | offen |
+| 4 | Bluetooth-Tastatur | mittel | mittel | ja | 🟡 Logik 0.13.0, Treiber offen |
+| 5 | Aktivierungswort | mittel | groß | ja | 🟡 Freihand 0.13.0, Erkennung offen |
 | 6 | E-Book-Reader | hoch | mittel | nein (Umwandlung im Hub) | ✅ 0.12.0 |
 
 ---
@@ -235,6 +236,10 @@ XML-Parser noch Platz für ganze Bücher – es lädt nur das aktuelle Kapitel (
 
 ## Was schon vorbereitet ist
 
+- **Bluetooth-Tastatur (0.13.0):** `HidKeyboard` übersetzt HID-Berichte (DE/US, Medientasten), `Ui::OnHid` bedient
+  damit alle Bildschirme. Es fehlt nur der BLE-HID-Host.
+- **Freihand (0.13.0):** `AppController::HandsFree` nimmt bis zur Sprechpause auf; das Aktivierungswort muss sie nur
+  noch auslösen.
 - **Eingabe:** Die UI-Funktionen für Text von außen (`KeyboardInput`, `KeyboardSubmit`) gibt es (Bluetooth-Tastatur).
 - **Sprache ohne Taste:** `PttDown/PttUp` sind von der Taste getrennt (Aktivierungswort).
 - **Hub ↔ Gerät:** `hub_sync` bietet einen Abgleich mit Revisionsnummer, den Foto-Upload und Notiz-Warteschlange

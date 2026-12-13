@@ -1,8 +1,11 @@
 # Lizenzen und Herkunft
 
 - **Eigener Code** dieses Repos: MIT (siehe `LICENSE`).
-- **Hardware-Treiber aus dem Hersteller-Repo** [CloudZao/Metalio-E-INK4-Plus](https://github.com/CloudZao/Metalio-E-INK4-Plus) (MIT), Stand Commit `ad8edf41`, werden ab Phase 2 mit Herkunftsangabe übernommen:
-  - EPDiy (Display-Treiber): **LGPL-3.0** – bleibt eine eigene Komponente mit vollständigem Quelltext. Wer Binärdateien verteilt, muss das erneute Linken ermöglichen; da dieses Projekt Open Source ist, ist das durch den veröffentlichten Quelltext erfüllt.
+- **Hardware-Treiber aus dem Hersteller-Repo** [CloudZao/Metalio-E-INK4-Plus](https://github.com/CloudZao/Metalio-E-INK4-Plus) (MIT), Stand Commit `6ef40d7c` (plus_hal-Stand `ad8edf41`), sind mit Herkunftsangabe übernommen (`PROVENANCE.upstream.json` je Komponente):
+  - **plus_hal** (Board-HAL aus `plus-app-base`): MIT, in `firmware/components/plus_hal/` mit `LICENSE`. Eigene
+    Bereitschafts- und Aus-Bilder ersetzen die des Herstellers.
+  - **EPDiy** (Display-Treiber, Metalio-Variante, `firmware/components/epdiy/`): **LGPL-3.0** mit MIT-Anteilen von
+    CloudZao (`LICENSE.CloudZao-MIT`); zwei Zeilen für ESP-IDF 6.1 angepasst und markiert. Bleibt eine eigene Komponente mit vollständigem Quelltext. Wer Binärdateien verteilt, muss das erneute Linken ermöglichen; da dieses Projekt Open Source ist, ist das durch den veröffentlichten Quelltext erfüllt.
   - Graustufen-Waveforms: Apache-2.0 (Copyright mindreset), Hinweise bleiben erhalten.
   - `uart_eth_modem` (4G-Datenpfad), `iot_eth`, `uart-uhci`: Apache-2.0.
 - **stb_image** 2.30 (Public Domain bzw. MIT, Sean Barrett): unverändert in `firmware/components/core/third_party/stb/` (Commit f58f558). Dekodiert JPEG, PNG, GIF und BMP auf Gerät, Simulator und WebAssembly.
@@ -13,6 +16,7 @@
 - **LVGL** 9.5.0 (MIT): wird beim Bauen von GitHub geholt (`firmware/cmake/lvgl.cmake`), nicht im Repo abgelegt.
 - **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern.
 - **Emscripten** (MIT/UIUC): erzeugt WebAssembly und Laufzeit-JavaScript des virtuellen Geräts; die Laufzeit steht unter derselben Lizenz.
+- **freeink-SDK** (MIT) und **CrossPoint Reader** (MIT): nur als Nachschlagewerk genutzt, kein Code übernommen.
 - Weitere Komponenten (ab Phase 2): minimp3 (CC0), Opus (BSD).
 
 Jede übernommene Datei bekommt einen Kopfkommentar mit Quelle, Commit und Lizenz.

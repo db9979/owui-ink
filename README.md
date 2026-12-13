@@ -2,7 +2,7 @@
 
 Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-Ink, optional 4G): ein moderner KI-Sprachassistent für **deine eigene [OpenWebUI](https://github.com/open-webui/open-webui)-Instanz**. Sprechen oder tippen, Antworten lesen und hören, mit deinen Modellen, Assistenten, Werkzeugen und Wissensdatenbanken. Oberfläche auf Deutsch und Englisch.
 
-> **Status: 0.12.0 – Software komplett im virtuellen Gerät.** Kern, Oberfläche (DE/EN), Hub und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31, die **Hardware-Treiber fehlen noch** (Display, Touch, Audio, 4G, Akku); sie kommen in Phase 2, sobald das Gerät da ist.
+> **Status: 0.13.0 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
 
 ## Was es kann
 Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
@@ -13,23 +13,26 @@ Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
 - **Lesemodus** für lange Antworten, **Notizen** (OpenWebUI, auch „Notiz: …“ per Sprache, offline gepuffert),
   **Bücher** (EPUB-Upload im Hub, Lesestand am Gerät) und **Fragen zu Fotos** (Foto vom Handy über den Hub).
 - **Einstellungen am Gerät** (Licht, Lichtfarbe, Schriftgröße, Lautstärke, Standby) – oder **aus der Ferne im Hub**.
+- **Ersteinrichtung** am Handy (QR-Code, WLAN-Liste) mit **Kopplung über den Hub** per Code oder Eintragen von Hand; **Verbindung prüfen** im Hub.
+- **Bluetooth-Tastatur** (Bedienlogik, DE/US) und **Freihand fragen** bis zur Sprechpause – Treiber folgen mit der Hardware.
 - **Signierte Firmware-Updates** mit automatischem Rückfall ([`docs/updates.md`](docs/updates.md)).
 
 Geplant bzw. erst auf der Hardware prüfbar:
 - **Bilder** aus Antworten (auch generierte) direkt auf dem E-Ink-Display.
 - **WLAN und 4G** mit nahtlosem Umschalten, Datensparmodus, zweite Instanz-URL für unterwegs.
 - **Docking-Modus** am USB-Strom: immer bereit, große Uhr, freihändig.
-- **Einrichtung per QR-Code** am Handy oder über den Hub – ohne Tippen am Gerät.
 - **owui-ink-hub** (Docker): virtuelles Gerät im Browser ✅, Geräte-Einstellungen und eigene Wörter ✅, Bücher und Foto-Seite ✅, Updates ✅, Web-Flasher mit Backup der Originalfirmware, Relay für schnellere Antworten.
-- Ideen und ihr Stand (Bluetooth-Tastatur, Aktivierungswort offen; E-Book-Vorlagen wie CrossPoint Reader): [`docs/ideen.md`](docs/ideen.md). Alle Änderungen: [`CHANGELOG.md`](CHANGELOG.md).
+- Ideen und ihr Stand (Bluetooth-Tastatur und Aktivierungswort: Logik fertig, Treiber offen; E-Book-Vorlagen wie CrossPoint Reader): [`docs/ideen.md`](docs/ideen.md). Alle Änderungen: [`CHANGELOG.md`](CHANGELOG.md).
 
-Installation mit Portainer: [`docs/portainer.md`](docs/portainer.md) · Bedienung und Tasten: [`docs/bedienung.md`](docs/bedienung.md) · Ausführlich: [`docs/konzept.md`](docs/konzept.md) · Architektur: [`docs/architektur.md`](docs/architektur.md) · OpenWebUI-API: [`docs/api-compat.md`](docs/api-compat.md)
+Hardware und Inbetriebnahme: [`docs/hardware.md`](docs/hardware.md) · Installation mit Portainer: [`docs/portainer.md`](docs/portainer.md) · Bedienung und Tasten: [`docs/bedienung.md`](docs/bedienung.md) · Ausführlich: [`docs/konzept.md`](docs/konzept.md) · Architektur: [`docs/architektur.md`](docs/architektur.md) · OpenWebUI-API: [`docs/api-compat.md`](docs/api-compat.md)
 
 ## Aufbau
 | Pfad | Inhalt |
 |---|---|
 | `firmware/` | ESP-IDF-6.1-Projekt (Ziel `esp32s31`) |
 | `firmware/components/core/` | portabler Kern: AppController (Gesprächsablauf), OpenWebUI-Protokoll, Netzregeln, Markdown, E-Ink-Refresh, DE/EN |
+| `firmware/components/epdiy/`, `plus_hal/` | Display-Treiber und Board-HAL des Herstellers (LGPL-3.0 bzw. MIT) |
+| `firmware/main/` | Gerät: WLAN, HTTPS, Speicher, Board-Anbindung |
 | `firmware/components/ui/` | Oberfläche (LVGL 9.5): alle Bildschirme, Bildschirmtastatur |
 | `host/` | Host-Tests des Kerns und PC-Simulator (Screenshots aller Bildschirme) |
 | `web/device/` | virtuelles Gerät: Kern + Oberfläche als WebAssembly, läuft im Hub unter `/device/` |
@@ -67,7 +70,7 @@ docker compose --profile test up --build
 |---|---|
 | 0 ✅ | Konzept, Mockups, Kern, Container, API-Prüfung |
 | 1 ✅ | Kern vollständig, virtuelles Gerät (WebAssembly) im Hub, Einrichtungsseite, Hub v1 |
-| 2 ⏳ | Hardware: Display, Touch, Tasten, WLAN, 4G, Akku, Audio – **nächster großer Schritt, wartet auf das Gerät**; Vorlage: CrossPoint Reader (MIT) mit freeink-SDK, unterstützt den Metalio E-Ink 4 |
+| 2 🟡 | Hardware: Board-Schicht des Herstellers (Display, Touch, Tasten, Akku), WLAN, Einrichtung – **baut, wartet auf den Test am Gerät**; offen: Audio, Vorderlicht, 4G, Bluetooth, Aktivierungswort ([`docs/hardware.md`](docs/hardware.md)) |
 | 3 🟡 | Sprache & Text Ende-zu-Ende, Bilder, Verlauf – Software fertig, Test auf der Hardware offen |
 | 4 🟡 | Docking, Energie, Latenz, OTA, Sicherheit – signierte OTA mit Rückfall fertig; Energie/Latenz nur auf Hardware messbar |
 | 4b ✅ | Extras ohne Hardware: Lesemodus, Notizen, Fragen zu Fotos, E-Book-Reader (0.12.0) |

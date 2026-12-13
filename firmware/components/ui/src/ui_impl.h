@@ -160,6 +160,7 @@ struct Ui::Impl {
     int hw_light = -1, hw_warmth = -1, hw_volume = -1;
     Screen sleep_return = Screen::Conversation;
     bool soft_build = false;
+    bool setup_reset_armed = false;
     bool from_settings = false;  // Assistenten/Netz aus den Einstellungen geöffnet  // Neuaufbau ohne Vollrefresh (Einstellung geändert)
     lv_obj_t* quick = nullptr;
     lv_obj_t* quick_sheet = nullptr;

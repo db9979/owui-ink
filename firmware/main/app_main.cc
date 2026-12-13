@@ -1,37 +1,38 @@
 // SPDX-License-Identifier: MIT
-// Einstiegspunkt. Stand Phase 1: Kern + Oberfläche laufen mit Platzhalter-Plattform und einem
-// Framebuffer im PSRAM. Display-Treiber (EPDiy), Touch, Audio und Netz folgen in Phase 2,
-// sobald das Gerät da ist (siehe docs/konzept.md).
+// Einstiegspunkt. Stand: Speicher (NVS), WLAN, HTTP(S) und Ersteinrichtung laufen; Display (EPDiy),
+// Touch, Tasten und Audio folgen mit dem Gerät in Phase 2 (siehe docs/hardware.md).
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
+#include <memory>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_netif_sntp.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "board_plus.h"
+#include "esp_http.h"
+#include "plus_hal.h"
+#include "main_queue.h"
+#include "nvs_flash.h"
+#include "nvs_storage.h"
 #include "owui/app_controller.h"
 #include "owui/i18n.h"
+#include "owui/provisioning.h"
 #include "owui_ui/ui.h"
 #include "ota_esp.h"
+#include "wifi_net.h"
 
 static const char* TAG = "owui-ink";
 
 namespace {
 
-// Platzhalter bis Phase 2: kein Netz, kein Audio, Einstellungen nur im RAM.
-class NoHttp : public owui::Http {
-public:
-    uint32_t Send(owui::HttpRequest, owui::HttpHandlers h) override {
-        if (h.on_done) h.on_done(owui::HttpError::Connect);
-        return ++next_;
-    }
-    void Cancel(uint32_t) override {}
-private:
-    uint32_t next_ = 0;
-};
+// Platzhalter bis Phase 2 (Audio über den BT-Audio-Chip, siehe docs/hardware.md)
 class NoAudioIn : public owui::AudioIn {
 public:
     void Start() override {}
@@ -43,33 +44,57 @@ public:
     void Stop() override {}
     bool Busy() const override { return false; }
 };
-class RamStorage : public owui::Storage {
-public:
-    std::string Get(std::string_view, std::string_view fb) const override { return std::string(fb); }
-    void Set(std::string_view, std::string_view) override {}
-};
 class EspSystem : public owui::System {
 public:
     int64_t NowMs() const override { return esp_timer_get_time() / 1000; }
-    int64_t UnixSeconds() const override { return 0; }
+    int64_t UnixSeconds() const override {
+        time_t t = time(nullptr);
+        return t > 1700000000 ? static_cast<int64_t>(t) : 0;  // vor der ersten Zeitsynchronisation: unbekannt
+    }
     uint32_t Random() override { return esp_random(); }
+    void Restart() override { esp_restart(); }
+    void PowerOff() override { plus_hal::PowerOff(); }  // Aus-Bild, Panel fertig, Tiefschlaf (kehrt nicht zurück)
 };
 
 uint32_t TickMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 
-void Flush(lv_display_t* d, const lv_area_t*, uint8_t*) {
-    // Phase 2: Bereich über den RefreshPlanner an EPDiy übergeben.
-    lv_display_flush_ready(d);
+void NoFlush(lv_display_t* d, const lv_area_t*, uint8_t*) { lv_display_flush_ready(d); }  // ohne Panel
+
+// Passwort des Einrichtungs-WLANs: einmal zufällig, dann gleich (QR-Code bleibt gültig)
+std::string SetupPassword(owui::Storage& s, owui::System& sys) {
+    std::string pw = s.Get("ap_pass", "");
+    if (pw.size() >= 8) return pw;
+    const char* cons = "bdfgklmnprstvz";
+    const char* vow = "aeiou";
+    auto word = [&] {
+        std::string w;
+        for (int i = 0; i < 2; ++i) { w += cons[sys.Random() % 14]; w += vow[sys.Random() % 5]; }
+        return w;
+    };
+    pw = word() + "-" + std::to_string(1000 + sys.Random() % 9000) + "-" + word();
+    s.Set("ap_pass", pw);
+    return pw;
 }
 
 }  // namespace
 
 extern "C" void app_main(void) {
+    owui::esp::PlusBoard::EarlyWake();  // muss zuerst: kurzes Antippen der Power-Taste weckt nicht
     // Probelauf nach einem Update: erst gültig, wenn Oberfläche und Server laufen (sonst Rückfall)
     static owui::BootHealth health;
     owui::esp::OtaBootInit(health);
-    owui::SetUiLang(owui::UiLang::De);
-    ESP_LOGI(TAG, "OWUI Ink startet – %s", owui::Tr(owui::StrId::HoldToTalk));
+    owui::esp::MainQueueInit();
+    if (nvs_flash_init() != ESP_OK) {  // Standard-NVS für den WLAN-Treiber
+        nvs_flash_erase();
+        nvs_flash_init();
+    }
+    static owui::esp::NvsStorage storage;
+    if (!storage.Init()) ESP_LOGE(TAG, "Speicher (appdata) nicht verfügbar – Einstellungen gehen beim Neustart verloren");
+
+    owui::AppConfig cfg;
+    const bool configured = owui::LoadStoredConfig(storage, cfg);
+    owui::SetUiLang(cfg.lang);
+    ESP_LOGI(TAG, "OWUI Ink startet – %s", configured ? "eingerichtet" : "Ersteinrichtung");
 
     lv_init();
     lv_tick_set_cb(TickMs);
@@ -84,26 +109,77 @@ extern "C" void app_main(void) {
     lv_display_t* disp = lv_display_create(kW, kH);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_L8);
     lv_display_set_buffers(disp, fb, nullptr, fb_size, LV_DISPLAY_RENDER_MODE_DIRECT);
-    lv_display_set_flush_cb(disp, Flush);
+    lv_display_set_flush_cb(disp, NoFlush);
 
-    static NoHttp http;
+    static owui::esp::EspHttp http;
     static NoAudioIn ain;
     static NoAudioOut aout;
-    static RamStorage storage;
     static EspSystem sys;
     static owui::Platform platform{http, ain, aout, storage, sys};
     static owui::RefreshPlanner planner;
-    static owui::AppController app(platform, owui::AppConfig{});
+    static owui::esp::WifiNet wifi;
+    if (!wifi.Init()) ESP_LOGE(TAG, "WLAN konnte nicht gestartet werden");
+
+    static owui::AppController app(platform, cfg);
     static owui::ui::Ui ui(app, disp, &planner);
     app.on_change = [](uint32_t dirty) { ui.OnAppChange(dirty); };
-    ui.Show(owui::ui::Screen::Setup);
+    static owui::esp::PlusBoard board;
+    std::string board_err;
+    if (board.Init(&board_err)) board.Attach(disp, &ui);
+    else ESP_LOGE(TAG, "Hardware nicht bereit: %s", board_err.c_str());
+
+    static owui::ui::DeviceStatus status;
+    status.setup_ssid = "OWUI-Ink-" + wifi.MacSuffix();
+    status.setup_password = SetupPassword(storage, sys);
+    static std::unique_ptr<owui::SetupFlow> setup;
+    static int64_t restart_at = 0;
+
+    if (configured) {
+        static owui::LinkState link;
+        wifi.on_link = [](bool up) {
+            link.wifi_up = up;
+            app.SetLinkState(link);
+            status.ssid = up ? wifi.Ssid() : "";
+            status.wifi_bars = up ? wifi.Bars() : 0;
+            ui.SetDeviceStatus(status);
+            if (up) {
+                static bool sntp = false;
+                if (!sntp) {
+                    esp_sntp_config_t sc = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+                    sntp = esp_netif_sntp_init(&sc) == ESP_OK;
+                }
+                app.Start();
+            }
+        };
+        wifi.Connect(owui::LoadWifi(storage));
+        ui.SetDeviceStatus(status);
+        ui.Show(owui::ui::Screen::Conversation);
+    } else {
+        setup = std::make_unique<owui::SetupFlow>(platform, "OWUI Ink " + wifi.MacSuffix());
+        setup->join_wifi = [](const std::string& ssid, const std::string& pass) { wifi.Join(ssid, pass); };
+        wifi.on_join = [](bool ok) { setup->OnWifiResult(ok); };
+        setup->on_change = [] {
+            status.setup_note = setup->state() == owui::SetupFlow::State::Idle ? "" : owui::Tr(setup->message());
+            status.setup_failed = setup->state() == owui::SetupFlow::State::Failed;
+            ui.SetDeviceStatus(status);
+            if (setup->state() == owui::SetupFlow::State::Done) restart_at = sys.NowMs() + 4000;  // Seite zeigt „Fertig“
+        };
+        setup->SetScanResults(wifi.Scan());
+        if (!wifi.StartSetup(status.setup_ssid, status.setup_password, setup.get()))
+            ESP_LOGE(TAG, "Einrichtungs-WLAN konnte nicht gestartet werden");
+        ui.SetDeviceStatus(status);
+        ui.Show(owui::ui::Screen::Setup);
+    }
     health.UiReady(sys.NowMs());
 
     for (;;) {
         ui.Tick(sys.NowMs());
+        board.Poll(ui, status, sys.NowMs());
         if (!app.models().empty()) health.ServerReached(sys.NowMs());  // OpenWebUI hat geantwortet
         owui::esp::OtaHealthTick(health, sys.NowMs());
+        if (restart_at && sys.NowMs() > restart_at) esp_restart();
         uint32_t wait = lv_timer_handler();
-        vTaskDelay(pdMS_TO_TICKS(wait < 10 ? 10 : (wait > 100 ? 100 : wait)));
+        // Wartezeit nutzen, um Antworten aus HTTP/WLAN/Webserver sofort abzuarbeiten
+        owui::esp::DrainMain(wait < 10 ? 10 : (wait > 100 ? 100 : wait));
     }
 }

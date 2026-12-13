@@ -1,0 +1,54 @@
+# Hardware (Phase 2) – Stand und Inbetriebnahme
+
+Ziel: Metalio **E-Ink4 Plus** (ESP32-S31). Die Board-Schicht stammt aus dem offiziellen Hersteller-Repo
+[CloudZao/Metalio-E-INK4-Plus](https://github.com/CloudZao/Metalio-E-INK4-Plus) (MIT). Übernommen sind das
+App-Skelett `plus-app-base` (`tools/firmware-pocket-skill/…/assets/plus-app-base`) und die Hardwarebeschreibung
+`plus-hardware.md`.
+
+## Was schon in der Firmware steckt (baut, ungetestet auf dem Gerät)
+
+| Teil | Datei | Stand |
+|---|---|---|
+| Display-Treiber EPDiy (Metalio-Variante, LCD-Bus) | `firmware/components/epdiy/` | übernommen, zwei Aufrufe an IDF 6.1 angepasst (Gruppen-ID statt Registerzeiger) |
+| Board-HAL: Panel, Touch FT6336U, Tasten, Akku, Standby, Ausschalten | `firmware/components/plus_hal/` | übernommen; Bereitschafts- und Aus-Bild eigene (DE/EN, `tools/posters/make_posters.py`) |
+| Anbindung an LVGL und App | `firmware/main/board_plus.cc` | LVGL-Graustufen → natives 4-Bit-Bild, gedreht auf hochkant 684×1216; voll oder schnell nach `RefreshPlanner`; Touch als Zeiger |
+| Tasten | `board_plus.cc` | AI/BOOT (GPIO61) → sprechen; Lautstärke-Wippe → ±; Power 5 s → Ausschalten-Menü |
+| WLAN, Einrichtungs-WLAN, DNS-Umleitung | `firmware/main/wifi_net.cc` | fertig |
+| HTTP(S) mit Zertifikatsbündel, Streaming | `firmware/main/esp_http.cc` | fertig |
+| Speicher (NVS-Partition `appdata`) | `firmware/main/nvs_storage.cc` | fertig |
+| PSRAM Octal 200 MHz, Flash DIO 80 MHz, Konsole über USB | `firmware/sdkconfig.defaults` | wie im Herstellerskelett |
+
+## Inbetriebnahme – Prüfliste für den ersten Start
+
+1. **Original sichern:** `esptool.py --chip esp32s31 read_flash 0 ALL original.bin` (16 MB). Ohne Sicherung nicht
+   flashen.
+2. Flashen: `docker compose run --rm build`, dann `idf.py -p /dev/ttyACM0 flash monitor`.
+3. Log prüfen: PSRAM erkannt (32 MB), `plus_hal` initialisiert, keine Meldung „Hardware nicht bereit“.
+4. **Display:** Der Einrichtungsbildschirm mit QR-Code erscheint aufrecht und scharf. Falls gespiegelt oder
+   verdreht: die Umrechnung in `PlusBoard::Flush` anpassen (logisch (x,y) → physisch (y, 683−x)).
+5. **Touch:** Tippen trifft die Knöpfe. Falls versetzt: die Achsen in `ReadPointer` prüfen.
+6. **Tasten:** BOOT halten zeigt „Ich höre zu“, die Lautstärke-Wippe zeigt die Einblendung, Power 5 s öffnet das Menü.
+7. **Einrichtung** am Handy durchspielen (`bedienung.md` → Ersteinrichtung). Nach dem Neustart erscheint die
+   Unterhaltung.
+8. **Standby:** Power kurz drücken → Bereitschafts-Bild, erneut drücken → zurück. Ausschalten → Aus-Bild bleibt stehen.
+9. Akku-Anzeige in der Statusleiste plausibel.
+10. Mit dem Hub-**Selbsttest** Schlüssel und Modelle prüfen, dann eine getippte Frage stellen.
+
+## Noch offen (braucht das Gerät)
+
+| Lücke | Warum offen | Ansatz |
+|---|---|---|
+| **HOME und ‹ ›** (Tasten am Rahmen) | `plus_hal` verwirft Berührungen außerhalb des Panels; die Rahmentasten sind Touchflächen der Abdeckung | Rohwerte von `ReadPointer` außerhalb 684×1216 auswerten, Grenzen am Gerät ausmessen |
+| **Mikrofon und Lautsprecher** | Audio läuft über den Bluetooth-Chip (I2S BCLK 42, WS 43, DOUT 44, DIN 45; Steuerung über UART1 TX 39/RX 38; Verstärker an TCA P04) | I2S-Treiber für `AudioIn`/`AudioOut`, Steuerbefehle aus der Herstellerdoku; bis dahin läuft `NoAudio` |
+| **Vorderlicht** | Ansteuerung im Skelett nicht enthalten | PWM-Kanal aus dem Schaltplan; `Light()` in der Platform anbinden |
+| **4G** | Modem über `uart_eth_modem` (Apache-2.0) | Phase 2b, nach WLAN |
+| **Bluetooth-Tastatur** | Bedienlogik (`hid_keyboard.cc`, `Ui::OnHid`) fertig; es fehlt der BLE-HID-Host | NimBLE-Central mit HID-over-GATT; als Vorlage `BleKeyboardHost` aus dem freeink-SDK (MIT), Bericht an `HidKeyboard::Report` |
+| **Aktivierungswort** | Freihand-Ablauf (`AppController::HandsFree`) fertig; es fehlt die Erkennung | ESP-SR/WakeNet, falls für den S31 verfügbar, sonst eigenes kleines Modell; nur im Dock |
+| **Energie** | Light-Sleep, Messwerte | messen, dann Zeiten anpassen |
+
+## Quellen
+
+- Hersteller: CloudZao/Metalio-E-INK4-Plus (MIT, © Shenzhen Xinzhi Future Technology Co., Ltd.).
+- freeink-SDK (MIT, abgeleitet vom open-x4-epaper community-sdk): unterstützt den Metalio E-Ink 4 (ESP32-S3); als
+  Nachschlagewerk für Audio, BLE-HID und Ausschalten.
+- CrossPoint Reader (MIT): Lesegerät-Firmware auf freeink-Basis, Vorlage für Bedienung und Lesemodus.

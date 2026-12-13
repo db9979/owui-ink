@@ -189,6 +189,15 @@ def _note_by_id(nid):
 class Handler(BaseHTTPRequestHandler):
     server_version = "mock-owui/0.1"
     token_delay = 0.02
+    api_key = ""  # gesetzt: Anfragen ohne passenden Schlüssel bekommen 401 (wie OpenWebUI)
+
+    def _denied(self):
+        if not self.api_key or self.path in ("/api/version", "/health") or self.path.startswith("/mock/"):
+            return False
+        if self.headers.get("Authorization", "") == "Bearer " + self.api_key:
+            return False
+        self._json(401, {"detail": "Not authenticated"})
+        return True
 
     def log_message(self, fmt, *args):  # ruhiger Testlauf
         pass
@@ -206,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(n) if n else b""
 
     def do_GET(self):
+        if self._denied():
+            return
         if self.path == "/mock/reset":  # Testlauf beginnt: Chat-Liste wie beim Start (angepinnt/gelöscht)
             MOCK_CHATS[:] = json.loads(json.dumps(MOCK_CHATS_START))
             MOCK_NOTES[:] = json.loads(json.dumps(MOCK_NOTES_START))
@@ -264,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_DELETE(self):
+        if self._denied():
+            return
         if self.path.startswith("/api/v1/notes/") and self.path.rstrip("/").endswith("/delete"):
             n = _note_by_id(self.path.split("/")[4])
             if n:
@@ -277,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json(401, {"detail": "not found"})
 
     def do_POST(self):
+        if self._denied():
+            return
         path = self.path.rstrip("/")
         raw = self._body()
         if path.startswith("/api/v1/chats/") and path.endswith("/runs/cancel"):
@@ -395,8 +410,10 @@ def main():
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=9100)
     ap.add_argument("--token-delay", type=float, default=0.02)
+    ap.add_argument("--key", default="", help="nur Anfragen mit diesem API-Schlüssel annehmen")
     a = ap.parse_args()
     Handler.token_delay = a.token_delay
+    Handler.api_key = a.key
     print(f"mock-owui hört auf {a.host}:{a.port}", flush=True)
     ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
 

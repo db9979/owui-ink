@@ -9,6 +9,10 @@ Stand: 2026-12-13. Alle Aussagen wurden gegen eine echte Installation geprüft. 
 | Function Calling (Default) | `native` |
 | Gerätezugang | API-Key `sk-…` als `Authorization: Bearer sk-…` |
 
+**Praxistest 2026-12-13:** Die echte Instanz des Projektinhabers meldet **OpenWebUI 0.14.0**, also dieselbe Version
+wie oben; sie antwortet öffentlich in etwa 0,8 s. Die Prüfungen mit Schlüssel laufen mit dem Selbsttest im Hub
+(*Verbindung prüfen*) bzw. `python -m app.selftest`.
+
 Legende: ✅ funktioniert wie erwartet · ⚠️ funktioniert mit Einschränkung/Überraschung · ❌ geht mit API-Key nicht
 
 ---

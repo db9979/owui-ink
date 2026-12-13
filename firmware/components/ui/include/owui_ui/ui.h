@@ -11,6 +11,7 @@
 #include "owui/app_controller.h"
 #include "owui/device_settings.h"
 #include "owui/eink_refresh.h"
+#include "owui/hid_keyboard.h"
 
 namespace owui::ui {
 
@@ -32,6 +33,8 @@ struct DeviceStatus {
     std::string operator_name;
     std::string setup_ssid = "OWUI-Ink";
     std::string setup_password;
+    std::string setup_note;    // Fortschritt der Einrichtung (leer = warten)
+    bool setup_failed = false;
     std::string version;       // Firmware-Version (leer = aus dem Build)
 };
 
@@ -63,6 +66,8 @@ public:
     bool KeyboardInput(const std::string& utf8);
     bool KeyboardBackspace();
     bool KeyboardSubmit();
+    // Bluetooth-Tastatur oder Seitenwender (siehe owui/hid_keyboard.h); false = nicht verwendet
+    bool OnHid(const HidEvent& ev);
     // Wortvorschläge über der Tastatur (leer, solange Antwortvorschläge stehen)
     const std::vector<std::string>& suggestions() const;
     std::string keyboard_text() const;

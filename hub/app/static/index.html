@@ -14,6 +14,8 @@ main{max-width:880px;margin:0 auto;padding:24px;display:grid;gap:16px}
 #update button{height:40px;padding:0 18px;border:0;border-radius:10px;background:#111;color:#fff;font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
 #update button:disabled{background:#999;cursor:default}
 #update .msg{flex-basis:100%;font-size:13px;color:#444}
+.lbl{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}input.wide{width:100%;box-sizing:border-box;padding:9px 10px;border:1.5px solid #111;border-radius:9px;font:inherit}
+.code{font:700 40px/1.2 ui-monospace,monospace;letter-spacing:6px;margin:12px 0 4px}
 a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:#FAFAF8}
 #quick .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:12px 0}
 #quick input[type=text],#quick textarea{width:100%;box-sizing:border-box;font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:7px 9px}
@@ -36,12 +38,12 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 #wlist{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-height:320px;overflow:auto}
 #wlist span{display:inline-flex;align-items:center;gap:6px;border:1.5px solid #999;border-radius:16px;padding:3px 4px 3px 12px;font-size:14px}
 #wlist small{color:#777}#wlist button{border:0;background:#eee;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:13px}
-#books .bar,#photo .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
-#books .bar button,#books .row button,#photo a.btn{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px;color:#111;text-decoration:none;display:inline-flex;align-items:center}
-#books .bar button.primary,#photo a.btn{background:#111;color:#fff}
-#books .msg{font-size:13px;color:#444}
-#books .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:10px 0;align-items:center}
-#books .row b{display:block}#books .row small{color:#666}
+#books .bar,#photo .bar,#pair .bar,#selftest .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+#books .bar button,#books .row button,#photo a.btn,#pair .bar button,#pair .row button,#selftest .bar button{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px;color:#111;text-decoration:none;display:inline-flex;align-items:center}
+#books .bar button.primary,#photo a.btn,#pair .bar button.primary,#selftest .bar button.primary{background:#111;color:#fff}
+#books .msg,#pair .msg,#selftest .msg{font-size:13px;color:#444}
+#books .row,#pair .row,#selftest .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:10px 0;align-items:center}
+#books .row b,#pair .row b,#selftest .row b{display:block}#books .row small,#pair .row small,#selftest .row small{color:#666}
 #wfilter{font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:6px 9px;min-width:200px}
 </style>
 </head>
@@ -91,7 +93,19 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 </div>
 <div class="card"><h2>Web-Flasher &amp; Backup <span class="tag">Phase 1</span></h2><p>Originalfirmware sichern, OWUI Ink per USB installieren, jederzeit zurück.</p></div>
 <div class="card"><h2>Updates (OTA) <span class="tag">bereit</span></h2><p>Manifest unter <code>/api/ota/manifest</code>.</p></div>
-<div class="card"><h2>Geräteverwaltung &amp; Relay <span class="tag">Phase 1–4</span></h2><p>Gerät koppeln, Instanz und Stimme setzen, schnellere Antworten über den Relay-Modus.</p></div>
+<div class="card" id="selftest"><h2>Verbindung prüfen</h2>
+<p>Praxistest mit deiner OpenWebUI: Erreichbarkeit, API-Schlüssel, Modelle, Bildfähigkeit, Spracherkennung, Sprachausgabe, Verlauf und Notizen – genau das, was das Gerät braucht.</p>
+<div class="bar"><button class="primary" id="stgo">Jetzt prüfen</button><label style="font-size:14px"><input type="checkbox" id="stask"> mit Testfrage an ein Modell</label><span class="msg" id="stmsg" aria-live="polite"></span></div>
+<div id="stlist"></div>
+</div>
+<div class="card" id="pair"><h2>Gerät koppeln</h2>
+<p>Für die Ersteinrichtung: Adressen eintragen, unter denen das Gerät deine OpenWebUI erreicht (nicht die interne Docker-Adresse), dann einen Code erzeugen. Am Gerät auf der Einrichtungsseite „Mit Hub koppeln“ wählen und Hub-Adresse und Code eingeben. Das Gerät bekommt Adressen, API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p>
+<label class="lbl" for="pu1">OpenWebUI zu Hause</label><input id="pu1" class="wide" placeholder="http://192.168.1.10:3000" autocomplete="off">
+<label class="lbl" for="pu2">OpenWebUI unterwegs (optional)</label><input id="pu2" class="wide" placeholder="https://owui.example.org" autocomplete="off">
+<div class="bar"><button class="primary" id="pgo">Code erzeugen</button><span class="msg" id="pmsg" aria-live="polite"></span></div>
+<div id="pcode" class="code" hidden></div>
+<div id="plist"></div>
+</div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -253,6 +267,62 @@ async function bload() {
     if (!d.books.length) box.textContent = '';
   } catch (e) { $('bmsg').textContent = 'Bücherliste nicht erreichbar.'; }
 }
+async function pload() {
+  try {
+    const d = await (await fetch('/api/pair', {cache: 'no-store'})).json();
+    if (!$('pu1').value) $('pu1').value = d.url_primary || '';
+    if (!$('pu2').value) $('pu2').value = d.url_secondary || '';
+    if (!d.key_set) $('pmsg').textContent = 'Im Hub ist kein API-Schlüssel gesetzt (OWUI_API_KEY).';
+    if (!$('pcode').hidden && !d.code_active) { $('pcode').hidden = true; clearInterval(ptimer); $('pmsg').textContent = 'Code verwendet oder abgelaufen.'; }
+    const box = $('plist'); box.textContent = '';
+    for (const dev of d.devices) {
+      const row = document.createElement('div'); row.className = 'row';
+      const info = document.createElement('div');
+      info.append(Object.assign(document.createElement('b'), {textContent: dev.name}),
+                  Object.assign(document.createElement('small'), {textContent: 'gekoppelt ' + new Date(dev.created * 1000).toLocaleString('de-DE')}));
+      const del = Object.assign(document.createElement('button'), {textContent: 'Entfernen'});
+      del.onclick = async () => {
+        if (!confirm('„' + dev.name + '“ entfernen? Das Gerät kommt dann nicht mehr an Bücher, Fotos und Einstellungen im Hub.')) return;
+        await fetch('/api/pair/devices/' + dev.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
+        pload();
+      };
+      row.append(info, del); box.append(row);
+    }
+  } catch (e) { $('pmsg').textContent = 'Kopplung nicht erreichbar.'; }
+}
+let ptimer = null;
+$('pgo').onclick = async () => {
+  const r = await fetch('/api/pair/code', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
+    body: JSON.stringify({url_primary: $('pu1').value, url_secondary: $('pu2').value})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { $('pmsg').textContent = d.detail || 'Code konnte nicht erzeugt werden.'; return; }
+  $('pcode').hidden = false; $('pcode').textContent = d.code.slice(0, 3) + ' ' + d.code.slice(3);
+  let left = d.expires_in; clearInterval(ptimer);
+  const tick = () => {
+    $('pmsg').textContent = left > 0 ? 'Gültig noch ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' min, nur einmal verwendbar.' : 'Code abgelaufen.';
+    if (left <= 0) { $('pcode').hidden = true; clearInterval(ptimer); }
+    if (left % 5 === 0) pload();
+    left--;
+  };
+  tick(); ptimer = setInterval(tick, 1000);
+};
+$('stgo').onclick = async () => {
+  $('stmsg').textContent = 'Prüfe …'; $('stlist').textContent = ''; $('stgo').disabled = true;
+  try {
+    const r = await fetch('/api/selftest', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({ask: $('stask').checked})});
+    const d = await r.json();
+    if (!r.ok) { $('stmsg').textContent = d.detail || 'Prüfung fehlgeschlagen.'; return; }
+    for (const c of d.checks) {
+      const row = document.createElement('div'); row.className = 'row';
+      const info = document.createElement('div');
+      info.append(Object.assign(document.createElement('b'), {textContent: (c.ok === true ? '✓ ' : c.ok === false ? '✗ ' : '– ') + c.label}),
+                  Object.assign(document.createElement('small'), {textContent: c.detail + (c.ms != null ? ' · ' + c.ms + ' ms' : '')}));
+      row.append(info); $('stlist').append(row);
+    }
+    $('stmsg').textContent = d.ok ? 'Alles bereit für das Gerät.' : 'Es fehlt noch etwas – siehe ✗.';
+  } catch (e) { $('stmsg').textContent = 'Hub nicht erreichbar.'; }
+  finally { $('stgo').disabled = false; }
+};
 $('bup').onclick = () => $('bfile').click();
 $('bfile').onchange = async () => {
   for (const f of $('bfile').files) {
@@ -266,6 +336,7 @@ $('bfile').onchange = async () => {
 };
 rload();
 bload();
+pload();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { rload(); bload(); } });
 </script>
 </body>

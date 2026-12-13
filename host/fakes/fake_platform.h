@@ -78,7 +78,9 @@ class FakeAudioIn : public AudioIn {
 public:
     bool recording = false;
     size_t seconds_x10 = 15;  // 1,5 s
+    float level = -1;         // Pegel für den Freihand-Modus (-1 = unbekannt)
     void Start() override { recording = true; }
+    float Level() const override { return recording ? level : -1; }
     std::string StopAndTakeWav() override {
         recording = false;
         return std::string(44 + 3200 * seconds_x10, '\0');

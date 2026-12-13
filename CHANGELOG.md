@@ -2,6 +2,35 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.13.0] – 2026-12-13
+
+### Hinzugefügt
+- **Ersteinrichtung am Gerät:** eigenes WLAN „OWUI-Ink-XXXX“ mit QR-Code, Einrichtungsseite am Handy (DE/EN,
+  WLAN-Liste, zwei Wege: *Mit Hub koppeln* per sechsstelligem Code oder *Selbst eintragen*). Das Gerät prüft
+  WLAN, Adresse und API-Schlüssel und meldet Fehler am betroffenen Feld. Adressen werden ergänzt (Heimnetz `http://`,
+  sonst `https://`). Bis zu 5 WLANs werden gespeichert. *Einstellungen → Einrichtung* zeigt die Adressen und kann die
+  Verbindung zurücksetzen (`core/provisioning.cc`, `setup_page.cc`).
+- **Hub: Gerät koppeln:** Code erzeugen (10 Minuten gültig, nur einmal nutzbar, nach 5 Fehlversuchen gesperrt), das
+  Gerät erhält Adressen, Schlüssel und einen eigenen Hub-Zugang. Gekoppelte Geräte werden angezeigt und lassen sich
+  entfernen. Optional `OWUI_INK_DEVICE_API_KEY` als eigener Geräteschlüssel.
+- **Hub: Verbindung prüfen** (`hub/app/selftest.py`, auch als `python -m app.selftest`): Version, Schlüssel,
+  Modelle und Assistenten, Bilder, Spracherkennung, Vorlesen, Chats, Notizen, optional eine Testfrage.
+- **Bluetooth-Tastatur (Bedienlogik):** HID-Berichte mit deutscher und US-Belegung, AltGr, Umlauten und Medientasten;
+  Tippen, Senden, Zurück und Blättern auf allen Bildschirmen. Der BLE-Treiber folgt mit der Hardware.
+- **Freihand fragen:** Aufnahme bis zur Sprechpause (Grundlage für das Aktivierungswort), heute über Play/Pause.
+- **Firmware-Grundlagen für das Gerät:** WLAN mit Wiederverbindung, Einrichtungs-WLAN mit DNS-Umleitung,
+  HTTPS-Client mit Streaming, Speicher in eigener NVS-Partition, Uhrzeit per SNTP.
+- **Board-Schicht Metalio E-Ink4 Plus** aus dem Herstellerskelett (MIT): EPDiy-Display, Touch, Tasten, Akku,
+  Standby und Ausschalten mit eigenen Bildern; LVGL zeichnet jetzt auf das Panel. Inbetriebnahme und offene Punkte
+  stehen in `docs/hardware.md`.
+- Mock-OpenWebUI prüft auf Wunsch den API-Schlüssel (`--key`).
+- Tests: Einrichtung, Kopplung und Tastatur im Kern; Kopplung und Selbsttest im Hub; Simulator-Szenen 85–90.
+
+### Geändert
+- Partitionstabelle: eigene Datenpartition `appdata` (256 KB) für Einstellungen, Assets-Partition kleiner.
+- PSRAM- und Flash-Einstellungen wie im Herstellerskelett (Octal 200 MHz, DIO 80 MHz, Konsole über USB).
+- `docs/api-compat.md`: Praxistest gegen die echte Instanz (OpenWebUI 0.14.0).
+
 ## [0.12.0] – 2026-12-13
 
 ### Hinzugefügt

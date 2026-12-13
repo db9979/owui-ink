@@ -614,7 +614,37 @@ void AppController::PttDown(bool dictate) {
     fsm_.Handle(ConvEvent::PttDown);
 }
 
+void AppController::HandsFree() {
+    if (fsm_.state() == ConvState::Listening) return;
+    hf_active_ = true;  // vor PttDown: die Oberfläche zeigt beim Zustandswechsel schon den Freihand-Hinweis
+    hf_start_ = p_.system.NowMs();
+    hf_voice_ = -1;
+    PttDown();
+    if (fsm_.state() != ConvState::Listening) hf_active_ = false;
+}
+
+void AppController::TickHandsFree() {
+    if (fsm_.state() != ConvState::Listening || stt_tail_due_ >= 0) { hf_active_ = false; return; }
+    int64_t now = p_.system.NowMs();
+    float lv = p_.audio_in.Level();
+    if (lv >= kHandsFreeSpeech) hf_voice_ = now;
+    if (lv < 0 && now - hf_start_ >= kHandsFreeBlindMs) {  // ohne Pegel: feste Länge
+        hf_active_ = false;
+        PttUp();
+    } else if (hf_voice_ >= 0 && now - hf_voice_ >= kHandsFreePauseMs) {
+        hf_active_ = false;  // Sprechpause: Frage ist zu Ende
+        PttUp();
+    } else if (hf_voice_ < 0 && now - hf_start_ >= kHandsFreeNoSpeechMs) {
+        hf_active_ = false;  // niemand spricht: leise abbrechen
+        Cancel();
+    } else if (now - hf_start_ >= kHandsFreeMaxMs) {
+        hf_active_ = false;
+        PttUp();
+    }
+}
+
 void AppController::PttUp() {
+    hf_active_ = false;
     if (fsm_.state() != ConvState::Listening) return;
     p_.system.Haptic(10);
     turn_start_ = p_.system.NowMs();  // Budget zählt ab Loslassen
@@ -732,6 +762,7 @@ void AppController::Tick(int64_t now_ms) {
     if (words_.dirty()) SaveWords(false);
     if (has_hub() && !photo_ && p_.system.NowMs() >= photo_due_) CheckPhoto();
     if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
+    if (hf_active_) TickHandsFree();
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
         if (t - meeting_chunk_start_ >= kMeetingSegmentMs) MeetingCut(false);

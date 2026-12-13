@@ -59,6 +59,9 @@ public:
     virtual void Start() = 0;
     // Beendet die Aufnahme und liefert sie als WAV (16 kHz, mono, 16 bit).
     virtual std::string StopAndTakeWav() = 0;
+    // Pegel der letzten ~100 ms (RMS, 0–1) während der Aufnahme; -1 = unbekannt. Für den
+    // Freihand-Modus (Aktivierungswort): Ende der Frage an der Sprechpause erkennen.
+    virtual float Level() const { return -1; }
 };
 
 class Storage {

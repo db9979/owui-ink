@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <ctime>
 
+#include "owui/provisioning.h"
 #include "owui/sentence_splitter.h"
 #include "ui_impl.h"
 
@@ -390,6 +391,39 @@ void Ui::Impl::BuildDock() {
 }
 
 void Ui::Impl::BuildSetup() {
+    if (!app.config().url_primary.empty()) {
+        // Schon eingerichtet (aus den Einstellungen): Verbindung zeigen, Zurücksetzen startet die Einrichtung neu
+        BuildStatusBar(root);
+        Header(root, Tr(StrId::SetupRow));
+        lv_obj_t* box = Box(root);
+        lv_obj_set_size(box, kW - 2 * kPadX, LV_SIZE_CONTENT);
+        lv_obj_set_pos(box, kPadX, kStatusH + 96 + 24);
+        SetFlexCol(box, 10);
+        auto row = [&](const char* label, const std::string& value) {
+            Label(box, label, F().small, Muted());
+            lv_obj_t* v = Label(box, value.empty() ? "–" : value, F().body, Ink());
+            lv_obj_set_width(v, lv_pct(100));
+            lv_label_set_long_mode(v, LV_LABEL_LONG_MODE_WRAP);
+            lv_obj_set_style_pad_bottom(v, 14, 0);
+        };
+        const AppConfig& c = app.config();
+        row("OpenWebUI", c.url_primary);
+        if (!c.url_secondary.empty()) row(Tr(StrId::SetupUrlAway), c.url_secondary);
+        row("Hub", c.hub_url);
+        if (setup_reset_armed) {
+            lv_obj_t* hint = Label(box, Tr(StrId::SetupResetConfirm), F().body_b, Ink());
+            lv_obj_set_width(hint, lv_pct(100));
+            lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+        }
+        lv_obj_t* btn = Button(root, Tr(StrId::SetupReset), setup_reset_armed, kW - 2 * kPadX, 88);
+        lv_obj_align(btn, LV_ALIGN_BOTTOM_MID, 0, -40);
+        OnClick(btn, [this] {
+            if (!setup_reset_armed) { setup_reset_armed = true; Build(); return; }
+            ForgetSetup(app.platform().storage);
+            app.platform().system.Restart();
+        });
+        return;
+    }
     lv_obj_t* title = Label(root, "OWUI Ink", F().big, Ink());
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 90);
     lv_obj_t* sub = Label(root, Tr(StrId::SetupScanQr), F().h2, Text());
@@ -420,6 +454,13 @@ void Ui::Impl::BuildSetup() {
     lv_obj_set_style_border_color(steps, Line(), 0);
     lv_obj_set_style_pad_top(steps, 28, 0);
     SetFlexCol(steps, 22);
+    if (!dev.setup_note.empty()) {
+        // Fortschritt von der Einrichtungsseite (WLAN, Kopplung, Prüfung) statt der Anleitung
+        lv_obj_t* note = Label(steps, dev.setup_note, F().h2, dev.setup_failed ? Ink() : Text());
+        lv_obj_set_width(note, lv_pct(100));
+        lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
+        return;
+    }
     int n = 1;
     for (StrId id : {StrId::SetupStep1, StrId::SetupStep2, StrId::SetupStep3}) {
         lv_obj_t* r = Box(steps);

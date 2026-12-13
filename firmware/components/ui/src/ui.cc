@@ -76,6 +76,7 @@ void Ui::Relayout() { impl_->Build(); }
 
 void Ui::SetDeviceStatus(const DeviceStatus& s) {
     bool dock_changed = s.docked != impl_->dev.docked;
+    bool setup_changed = s.setup_note != impl_->dev.setup_note || s.setup_failed != impl_->dev.setup_failed;
     impl_->dev = s;
     if (dock_changed) {
         bool idle = impl_->app.state() == ConvState::Idle;
@@ -86,6 +87,10 @@ void Ui::SetDeviceStatus(const DeviceStatus& s) {
     }
     if (impl_->screen == Screen::Dock) {
         impl_->Build();  // Uhr ist der Hauptinhalt (Teil-Refresh übernimmt der Planer)
+        return;
+    }
+    if (impl_->screen == Screen::Setup && setup_changed) {
+        impl_->Build();  // Fortschritt der Einrichtung
         return;
     }
     impl_->hint = RefreshMode::Fast;
@@ -235,6 +240,42 @@ bool Ui::KeyboardSubmit() {
     if (!impl_->Typing() || !impl_->ta) return false;
     impl_->SubmitKeyboard();
     return true;
+}
+
+// Bluetooth-Tastatur / Seitenwender: Text geht ins Textfeld (öffnet es im Gespräch), Pfeile und
+// Bildtasten blättern, Esc wirkt wie HOME, Play/Pause fragt freihändig.
+bool Ui::OnHid(const HidEvent& ev) {
+    Impl& m = *impl_;
+    auto tap = [this](Key k) { OnKey(k, true); OnKey(k, false); };
+    if (m.screen == Screen::Sleep) { tap(Key::Home); return true; }  // weckt nur auf
+    bool typing = m.Typing();
+    switch (ev.key) {
+        case HidKey::Text:
+            if (!typing) {
+                if (m.screen != Screen::Conversation) return false;
+                Show(Screen::Keyboard);
+            }
+            return KeyboardInput(ev.text);
+        case HidKey::Backspace: return KeyboardBackspace();
+        case HidKey::Enter: return KeyboardSubmit();
+        case HidKey::Escape: tap(Key::Home); return true;
+        case HidKey::PageDown: case HidKey::Down: case HidKey::Right:
+            if (typing && ev.key != HidKey::PageDown) return false;
+            tap(Key::Next);
+            return true;
+        case HidKey::PageUp: case HidKey::Up: case HidKey::Left:
+            if (typing && ev.key != HidKey::PageUp) return false;
+            tap(Key::Prev);
+            return true;
+        case HidKey::VolUp: tap(Key::VolUp); return true;
+        case HidKey::VolDown: tap(Key::VolDown); return true;
+        case HidKey::PlayPause:
+            m.power.Activity(m.now);
+            if (m.app.state() == ConvState::Listening) m.app.PttUp();
+            else m.app.HandsFree();
+            return true;
+        default: return false;
+    }
 }
 
 // Tastenbelegung (siehe auch Bildschirm „Tastenbelegung“ und docs/bedienung.md):

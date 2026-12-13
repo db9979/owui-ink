@@ -18,6 +18,9 @@ set(OWUI_CORE_SRCS
     src/word_suggest.cc
     src/hub_sync.cc
     src/firmware_update.cc
+    src/provisioning.cc
+    src/hid_keyboard.cc
+    src/setup_page.cc
     third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.c
     third_party/cjson/cJSON.c

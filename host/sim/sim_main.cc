@@ -11,6 +11,8 @@
 #include "../fakes/fake_platform.h"
 #include "lvgl.h"
 #include "owui/app_controller.h"
+#include "owui/hid_keyboard.h"
+#include "owui/provisioning.h"
 #include "owui_ui/ui.h"
 #include "png_writer.h"
 #include "owui/image_pipeline.h"
@@ -121,10 +123,10 @@ struct Session {
     std::unique_ptr<ui::Ui> ui;
     lv_display_t* disp;
 
-    Session(lv_display_t* d, UiLang lang, bool speech = true, bool hub = false) : disp(d) {
+    Session(lv_display_t* d, UiLang lang, bool speech = true, bool hub = false, bool configured = true) : disp(d) {
         AppConfig c;
         if (hub) c.hub_url = "http://hub.lan:8800";
-        c.url_primary = "http://owui.lan:8080";
+        if (configured) c.url_primary = "http://owui.lan:8080";
         c.url_secondary = "https://owui.example.org";
         c.api_key = "sk-sim";
         c.lang = lang;
@@ -144,6 +146,7 @@ struct Session {
         s.setup_ssid = "OWUI-Ink-4F2A";
         s.setup_password = "fern-7193-kiesel";
         ui->SetDeviceStatus(s);
+        if (!configured) return;  // Ersteinrichtung: nichts laden
         app->Start();
         f.http.Respond(f.http.Find("/api/models")->id, 200, "application/json", {kModelsJson});
     }
@@ -203,7 +206,7 @@ int main(int argc, char** argv) {
     const char* fu_en = R"({"choices":[{"message":{"content":"{\"follow_ups\":[\"What about tomorrow?\",\"Remind me about the dentist at 1 pm\"]}"}}]})";
 
     {
-        Session s(disp, UiLang::De);
+        Session s(disp, UiLang::De, true, false, /*configured=*/false);
         s.ui->Show(ui::Screen::Setup);
         Shot("01_einrichtung", "Einrichtung per QR-Code");
     }
@@ -820,6 +823,95 @@ int main(int argc, char** argv) {
         Shot("84_foto_antwort", "Antwort zum Foto, Foto über der Frage");
         std::printf("Foto-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
+    }
+    {
+        // Ersteinrichtung: Einrichtungsseite am Handy, Fortschritt am Gerät
+        bool ok = true;
+        auto expect = [&](bool c, const char* what) { if (!c) { std::printf("  FEHLER: %s\n", what); ok = false; } };
+        Session s(disp, UiLang::De, true, false, /*configured=*/false);
+        SetupFlow flow(s.f.platform, "OWUI Ink 4F2A");
+        auto status = [&]() {
+            ui::DeviceStatus st;
+            st.time = "14:32";
+            st.battery = 82;
+            st.setup_ssid = "OWUI-Ink-4F2A";
+            st.setup_password = "fern-7193-kiesel";
+            if (flow.state() != SetupFlow::State::Idle) st.setup_note = Tr(flow.message());
+            st.setup_failed = flow.state() == SetupFlow::State::Failed;
+            s.ui->SetDeviceStatus(st);
+        };
+        flow.join_wifi = [](const std::string&, const std::string&) {};
+        flow.on_change = status;
+        s.ui->Show(ui::Screen::Setup);
+        flow.Handle("POST", "/setup", "ssid=Zuhause&pass=x&hub=192.168.1.20:8810&code=482913");
+        expect(flow.state() == SetupFlow::State::Joining, "verbindet mit WLAN");
+        flow.OnWifiResult(true);
+        Shot("85_einrichtung_kopplung", "Einrichtung: koppelt mit dem Hub");
+        auto* p = s.f.http.Find("/api/device/pair");
+        expect(p != nullptr, "Kopplungsanfrage");
+        if (p) s.f.http.Respond(p->id, 410, "application/json", {"{}"});
+        expect(flow.message() == StrId::SetupCodeWrong, "Code abgelaufen erkannt");
+        Shot("86_einrichtung_fehler", "Einrichtung: Code abgelaufen");
+        flow.Handle("POST", "/setup", "ssid=Zuhause&pass=x&hub=192.168.1.20:8810&code=771204");
+        flow.OnWifiResult(true);
+        p = s.f.http.Find("/api/device/pair");
+        if (p) s.f.http.Respond(p->id, 200, "application/json",
+                                {R"({"url_primary":"http://192.168.1.10:3000","url_secondary":"https://owui.example.org","api_key":"sk-x","hub_token":"t"})"});
+        auto* m = s.f.http.Find("/api/models");
+        if (m) s.f.http.Respond(m->id, 200, "application/json", {kModelsJson});
+        expect(flow.state() == SetupFlow::State::Done, "Einrichtung fertig");
+        Shot("87_einrichtung_fertig", "Einrichtung fertig, Neustart folgt");
+        AppConfig loaded;
+        expect(LoadStoredConfig(s.f.storage, loaded) && loaded.hub_auth == "Bearer t", "Verbindung gespeichert");
+        std::printf("Einrichtungs-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        Session s(disp, UiLang::De, true, /*hub=*/true);
+        s.ui->Show(ui::Screen::Settings);
+        s.ui->Show(ui::Screen::Setup);
+        Shot("88_verbindung", "Einrichtung aus den Einstellungen: Verbindung und Zurücksetzen");
+    }
+    {
+        // Bluetooth-Tastatur und Freihand-Modus (Seitenwender mit Play-Taste)
+        bool ok = true;
+        auto expect = [&](bool c, const char* what) { if (!c) { std::printf("  FEHLER: %s\n", what); ok = false; } };
+        Session s(disp, UiLang::De);
+        HidKeyboard kb(UiLang::De);
+        auto type = [&](const std::vector<uint8_t>& codes, uint8_t mods = 0) {
+            for (uint8_t c : codes) {
+                uint8_t down[8] = {mods, 0, c};
+                uint8_t up[8] = {};
+                for (auto& ev : kb.Report(down, 8)) s.ui->OnHid(ev);
+                kb.Report(up, 8);
+            }
+        };
+        // "Grüß dich" auf QWERTZ: G r ü ß Leer d i c h
+        type({0x0A}, 0x02);
+        type({0x15, 0x2F, 0x2D, 0x2C, 0x07, 0x0C, 0x06, 0x0B});
+        expect(s.ui->screen() == ui::Screen::Keyboard, "Tastatur öffnet sich beim Tippen");
+        expect(s.ui->keyboard_text() == "Grüß dich", "Text über BT-Tastatur");
+        Shot("89_bt_tastatur", "Bluetooth-Tastatur: Tippen öffnet das Textfeld");
+        uint8_t esc[8] = {0, 0, 0x29};
+        uint8_t up[8] = {};
+        for (auto& ev : kb.Report(esc, 8)) s.ui->OnHid(ev);
+        kb.Report(up, 8);
+        expect(s.ui->screen() == ui::Screen::Conversation, "Esc schließt die Tastatur");
+        for (auto& ev : kb.Consumer(0x00CD)) s.ui->OnHid(ev);
+        kb.Consumer(0);
+        expect(s.app->hands_free() && s.app->state() == ConvState::Listening, "Play startet Freihand");
+        Shot("90_freihand", "Freihändig fragen: Aufnahme endet nach einer Sprechpause");
+        s.f.in.level = 0.2f;
+        s.f.sys.now += 1200; s.app->Tick(s.f.sys.now);
+        s.f.in.level = 0.0f;
+        s.f.sys.now += 1000; s.app->Tick(s.f.sys.now);
+        expect(s.app->state() == ConvState::Transcribing, "Sprechpause beendet die Aufnahme");
+        std::printf("Tastatur/Freihand-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen
+        std::fputs(SetupPageHtml(), hf);
+        std::fclose(hf);
     }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());

@@ -879,7 +879,48 @@ static void TestChatSearchPinDelete() {
     CHECK(f.http.Find("/api/v1/chats/?page=1") != nullptr);
 }
 
+static void TestHandsFree() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    // Sprache, dann Pause → Frage geht von selbst los
+    f.in.level = 0.0f;
+    app.HandsFree();
+    CHECK(app.state() == ConvState::Listening);
+    CHECK(app.hands_free());
+    f.sys.now += 500; app.Tick(f.sys.now);
+    f.in.level = 0.2f;
+    f.sys.now += 1500; app.Tick(f.sys.now);
+    CHECK(app.state() == ConvState::Listening);
+    f.in.level = 0.005f;
+    f.sys.now += 500; app.Tick(f.sys.now);
+    CHECK(app.state() == ConvState::Listening);  // kurze Pause zwischen Wörtern
+    f.sys.now += 500; app.Tick(f.sys.now);
+    CHECK(app.state() == ConvState::Transcribing);
+    CHECK(!app.hands_free());
+    CHECK(f.http.Find("/api/v1/audio/transcriptions") != nullptr);
+
+    // niemand spricht → leise abbrechen
+    FakePlatform g;
+    AppController b(g.platform, Cfg());
+    LoadModels(g, b);
+    g.in.level = 0.0f;
+    b.HandsFree();
+    g.sys.now += 6100; b.Tick(g.sys.now);
+    CHECK(b.state() == ConvState::Idle);
+    CHECK(!g.in.recording);
+
+    // ohne Pegelmessung: feste Länge
+    FakePlatform h;
+    AppController c(h.platform, Cfg());
+    LoadModels(h, c);
+    c.HandsFree();
+    h.sys.now += 6100; c.Tick(h.sys.now);
+    CHECK(c.state() == ConvState::Transcribing);
+}
+
 int main() {
+    TestHandsFree();
     TestChatSearchPinDelete();
     TestNotes();
     TestPhotoAndBooks();
