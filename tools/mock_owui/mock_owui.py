@@ -162,6 +162,14 @@ def _stored_chat(cid: str) -> dict | None:
     return None
 
 
+def _summary(c: dict) -> dict:
+    return {"id": c["id"], "title": c["title"], "updated_at": c["updated_at"], "created_at": c["updated_at"],
+            "pinned": bool(c.get("pinned"))}
+
+
+MOCK_CHATS_START = json.loads(json.dumps(MOCK_CHATS))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "mock-owui/0.1"
     token_delay = 0.02
@@ -182,6 +190,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(n) if n else b""
 
     def do_GET(self):
+        if self.path == "/mock/reset":  # Testlauf beginnt: Chat-Liste wie beim Start (angepinnt/gelöscht)
+            MOCK_CHATS[:] = json.loads(json.dumps(MOCK_CHATS_START))
+            return self._json(200, {"ok": True})
         if self.path.rstrip("/") in ("/v1/models", "/models"):
             return self._json(200, {"object": "list", "data": [
                 {"id": "mock-llm", "object": "model", "owned_by": "mock"},
@@ -202,7 +213,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"status": True})
         if self.path.startswith("/api/v1/chats/?page="):
             page = int(self.path.rsplit("=", 1)[1] or 1)
-            return self._json(200, MOCK_CHATS if page == 1 else [])
+            return self._json(200, [_summary(c) for c in MOCK_CHATS if not c.get("pinned")] if page == 1 else [])
+        if self.path == "/api/v1/chats/pinned":
+            return self._json(200, [_summary(c) for c in MOCK_CHATS if c.get("pinned")])
+        if self.path.startswith("/api/v1/chats/search?"):
+            from urllib.parse import parse_qs, urlsplit
+            q = parse_qs(urlsplit(self.path).query)
+            text = (q.get("text") or [""])[0].lower()
+            page = int((q.get("page") or ["1"])[0] or 1)
+            hits = [_summary(c) for c in MOCK_CHATS if text in (c["title"] + " " + c["q"] + " " + c["a"]).lower()]
+            return self._json(200, hits if page == 1 else [])
         if self.path.startswith("/api/v1/chats/"):
             cid = self.path.rsplit("/", 1)[1]
             with LIVE_LOCK:
@@ -212,6 +232,14 @@ class Handler(BaseHTTPRequestHandler):
             if stored := _stored_chat(cid):
                 return self._json(200, stored)
         self._json(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        cid = self.path.rstrip("/").rsplit("/", 1)[1]
+        for c in list(MOCK_CHATS):
+            if c["id"] == cid:
+                MOCK_CHATS.remove(c)
+                return self._json(200, True)
+        self._json(401, {"detail": "not found"})
 
     def do_POST(self):
         path = self.path.rstrip("/")
@@ -225,6 +253,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"status": True})
         if path == "/api/v1/chats/new":
             return self._json(200, {"id": str(uuid.uuid4())})
+        if path.startswith("/api/v1/chats/") and path.endswith("/pin"):
+            cid = path.split("/")[4]
+            for c in MOCK_CHATS:
+                if c["id"] == cid:
+                    c["pinned"] = not c.get("pinned")
+                    return self._json(200, {**_summary(c), "chat": {}})
+            return self._json(401, {"detail": "not found"})
         if path.startswith("/api/v1/chats/"):
             return self._json(200, {"id": path.rsplit("/", 1)[1]})
         if path == "/api/v1/system_model/follow_up/completions":

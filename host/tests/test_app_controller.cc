@@ -699,7 +699,78 @@ static void TestMeeting() {
     CHECK(!Contains(app.messages()[0].text, "Budget"));        // Anzeige kurz, Transkript nur gesendet
 }
 
+static void TestChatSearchPinDelete() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.LoadChats();
+    auto* pinned = f.http.Find("/api/v1/chats/pinned");
+    auto* list = f.http.Find("/api/v1/chats/?page=1");
+    CHECK(pinned && list);
+    if (!pinned || !list) return;
+    f.http.Respond(list->id, 200, "application/json",
+                   {R"([{"id":"c1","title":"Dresden","updated_at":1797000000},{"id":"c2","title":"Rezept","updated_at":1796000000}])"});
+    CHECK_EQ(app.chats().size(), size_t{2});
+    f.http.Respond(pinned->id, 200, "application/json", {R"([{"id":"p1","title":"Einkauf","updated_at":1700000000}])"});
+    CHECK_EQ(app.chats().size(), size_t{3});
+    CHECK(app.chats()[0].id == "p1" && app.chats()[0].pinned);
+
+    // anpinnen: wandert nach oben
+    app.TogglePinChat("c2");
+    auto* pin = f.http.Find("/api/v1/chats/c2/pin");
+    CHECK(pin && pin->req.method == "POST");
+    if (pin) f.http.Respond(pin->id, 200, "application/json", {R"({"id":"c2","pinned":true})"});
+    CHECK(app.chats()[0].id == "c2" && app.chats()[0].pinned);
+    CHECK_EQ(app.chats().size(), size_t{3});
+    // lösen: zurück unter die übrigen, nach Datum
+    app.TogglePinChat("p1");
+    pin = f.http.Find("/api/v1/chats/p1/pin");
+    if (pin) f.http.Respond(pin->id, 200, "application/json", {R"({"id":"p1","pinned":false})"});
+    CHECK(app.chats().back().id == "p1" && !app.chats().back().pinned);
+
+    // löschen, auch den offenen Chat
+    app.OpenChat("c1");
+    auto* get = f.http.Find("/api/v1/chats/c1");
+    if (get) f.http.Respond(get->id, 200, "application/json", {R"({"id":"c1","title":"Dresden","chat":{"history":{"currentId":"a","messages":{
+        "u":{"id":"u","parentId":null,"role":"user","content":"Hallo"},"a":{"id":"a","parentId":"u","role":"assistant","content":"Hi"}}}}})"});
+    CHECK_EQ(app.chat_id(), std::string("c1"));
+    app.DeleteChat("c1");
+    auto* del = f.http.Find("/api/v1/chats/c1");
+    CHECK(del && del->req.method == "DELETE");
+    if (del) f.http.Respond(del->id, 200, "application/json", {"true"});
+    CHECK(app.chat_id().empty() && app.messages().empty());
+    for (const auto& c : app.chats()) CHECK(c.id != "c1");
+    CHECK_EQ(app.chats().size(), size_t{2});
+    // Fehler beim Löschen: Liste bleibt
+    app.DeleteChat("c2");
+    del = f.http.Find("/api/v1/chats/c2");
+    if (del) f.http.Respond(del->id, 401, "application/json", {R"({"detail":"nope"})"});
+    CHECK_EQ(app.chats().size(), size_t{2});
+    app.DismissError();
+
+    // Suche: eigene URL, ohne angepinnte vorneweg
+    app.SearchChats("  Wetter in Köln ");
+    CHECK_EQ(app.chat_query(), std::string("Wetter in Köln"));
+    auto* search = f.http.Find("/api/v1/chats/search?text=Wetter%20in%20K%C3%B6ln&page=1");
+    CHECK(search != nullptr);
+    CHECK(app.chats().empty() && app.chats_loading());
+    if (search) f.http.Respond(search->id, 200, "application/json",
+                               {R"([{"id":"c9","title":"Wetter Köln","updated_at":1797000000},{"id":"c2","title":"Rezept","updated_at":1}])"});
+    CHECK_EQ(app.chats().size(), size_t{2});
+    CHECK(app.chats()[0].id == "c9");
+    CHECK(app.chats()[1].pinned);  // c2 ist angepinnt: Markierung bleibt
+    CHECK(!app.chats_more());      // weniger als eine volle Seite
+    app.LoadChats(true);
+    CHECK(f.http.Find("/api/v1/chats/search?text=Wetter%20in%20K%C3%B6ln&page=2") != nullptr);
+    // zurück zur Liste
+    app.SearchChats("");
+    CHECK(app.chat_query().empty());
+    CHECK(app.chats()[0].id == "c2");  // angepinnte sofort wieder oben
+    CHECK(f.http.Find("/api/v1/chats/?page=1") != nullptr);
+}
+
 int main() {
+    TestChatSearchPinDelete();
     TestDictation();
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();

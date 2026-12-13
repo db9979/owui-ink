@@ -137,12 +137,15 @@ std::string BuildChatSave(std::string_view title, std::string_view model, const 
 // OpenWebUI führt den Verlauf zusammen; Zweige und Werkzeug-Ergebnisse aus der Weboberfläche bleiben erhalten.
 std::string BuildChatExtend(std::string_view parent_id, std::string_view model, const std::vector<ChatTurn>& turns);
 
-// GET /api/v1/chats/?page=N → Liste (neueste zuerst)
+// GET /api/v1/chats/?page=N, /chats/pinned, /chats/search?text=… → Liste (neueste zuerst)
 struct ChatSummary {
     std::string id, title;
     int64_t updated_at = 0;  // Unix-Sekunden
+    bool pinned = false;
 };
 std::vector<ChatSummary> ParseChatList(std::string_view json);
+// Für Suchanfragen in der URL (RFC 3986, UTF-8 bleibt als %XX)
+std::string UrlEncode(std::string_view s);
 
 // GET /api/v1/chats/{id} → aktueller Zweig (Wurzel → currentId), nur Nutzer- und Assistenten-Nachrichten
 struct LoadedMessage {

@@ -161,6 +161,18 @@ enum class StrId : unsigned {
     Dictate,
     DictateListening,
     DictateHint,
+    Search,
+    SearchChats,
+    SearchFor,        // %s = Suchbegriff
+    NothingFound,
+    PinnedChats,
+    OtherChats,
+    Pin,
+    Unpin,
+    Delete,
+    DeleteConfirm,
+    ChatActions,
+    AllChats,
     Count  // muss letzter Eintrag bleiben
 };
 

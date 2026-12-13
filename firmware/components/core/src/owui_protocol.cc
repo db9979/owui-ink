@@ -304,7 +304,24 @@ std::vector<ChatSummary> ParseChatList(std::string_view json) {
         s.title = Str(c, "title");
         const cJSON* u = cJSON_GetObjectItemCaseSensitive(c, "updated_at");
         if (cJSON_IsNumber(u)) s.updated_at = static_cast<int64_t>(u->valuedouble);
+        s.pinned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c, "pinned"));
         out.push_back(std::move(s));
+    }
+    return out;
+}
+
+std::string UrlEncode(std::string_view s) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char c : s) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+            c == '.' || c == '~') {
+            out += static_cast<char>(c);
+        } else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
     }
     return out;
 }

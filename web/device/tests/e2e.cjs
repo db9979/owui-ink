@@ -7,6 +7,7 @@ const fs = require('fs');
 
 const url = process.argv[2] || 'http://127.0.0.1:8810/device/';
 const out = process.argv[3];
+const mockUrl = process.env.MOCK_OWUI_URL || 'http://127.0.0.1:9200';
 let failed = 0;
 function check(cond, what) {
   console.log(`${cond ? 'OK  ' : 'FEHLER'} ${what}`);
@@ -18,6 +19,7 @@ function check(cond, what) {
                                                 '--autoplay-policy=no-user-gesture-required']});
   const ctx = await browser.newContext({viewport: {width: 1280, height: 1300}, permissions: ['microphone'], locale: 'de-DE'});
   const page = await ctx.newPage();
+  try { await (await fetch(mockUrl + '/mock/reset')).json(); } catch (e) { console.log('Hinweis: Mock nicht zurückgesetzt'); }
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -264,6 +266,29 @@ function check(cond, what) {
   await page.request.put(hub + 'api/device/settings', {headers: H, data: {font: 1}});
   await page.evaluate(() => window.owuiDevice.syncHub());
   s = await waitFor((s) => s.font === 1 && s.light_setting === 70, 'Teiländerung aus dem Hub, Licht bleibt');
+
+  // Verlauf: anpinnen, suchen, löschen
+  await page.evaluate(() => window.owuiDevice.show(6));
+  s = await waitFor((s) => s.screen === 'chats' && s.chats.length >= 3 && !s.loading, 'Chat-Liste geladen');
+  await page.evaluate(() => window.owuiDevice.pinChat('chat-reise'));
+  s = await waitFor((s) => s.chats[0] && s.chats[0].id === 'chat-reise' && s.chats[0].pinned, 'Angepinnter Chat steht oben');
+  await page.evaluate(() => window.owuiDevice.show(6));  // neu laden: kommt aus /chats/pinned
+  s = await waitFor((s) => !s.loading && s.chats[0] && s.chats[0].id === 'chat-reise' && s.chats.filter((c) => c.id === 'chat-reise').length === 1,
+                    'nach Neuladen weiter oben, nicht doppelt');
+  await shot('e2e_14_chats_angepinnt');
+  await page.evaluate(() => window.owuiDevice.searchChats('Nightjet'));
+  s = await waitFor((s) => s.chat_query === 'Nightjet' && !s.loading, 'Suche fertig');
+  check(s.chats.length === 1 && s.chats[0].id === 'chat-reise', `Suche findet den Inhalt (${s.chats.map((c) => c.title)})`);
+  await shot('e2e_15_chat_suche');
+  await page.evaluate(() => window.owuiDevice.searchChats(''));
+  s = await waitFor((s) => s.chat_query === '' && !s.loading && s.chats.length >= 3, 'zurück zur ganzen Liste');
+  await page.evaluate(() => window.owuiDevice.deleteChat('chat-rezept'));
+  s = await waitFor((s) => !s.chats.some((c) => c.id === 'chat-rezept'), 'Chat gelöscht');
+  await page.evaluate(() => window.owuiDevice.show(6));
+  s = await waitFor((s) => !s.loading && s.chats.length >= 2, 'Liste neu geladen');
+  check(!s.chats.some((c) => c.id === 'chat-rezept'), 'gelöschter Chat bleibt weg');
+  await page.evaluate(() => window.owuiDevice.pinChat('chat-reise'));
+  s = await waitFor((s) => s.chats.some((c) => c.id === 'chat-reise' && !c.pinned), 'Lösen');
 
   check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

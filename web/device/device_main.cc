@@ -378,6 +378,16 @@ EMSCRIPTEN_KEEPALIVE const char* owui_device_report() {
 EMSCRIPTEN_KEEPALIVE void owui_forget_words(const char* json) {
     if (g_app) g_app->ForgetWords(json);
 }
+// Verlauf (für Tests; am Gerät über die Chat-Liste)
+EMSCRIPTEN_KEEPALIVE void owui_search_chats(const char* q) {
+    if (g_app) g_app->SearchChats(q);
+}
+EMSCRIPTEN_KEEPALIVE void owui_pin_chat(const char* id) {
+    if (g_app) g_app->TogglePinChat(id);
+}
+EMSCRIPTEN_KEEPALIVE void owui_delete_chat(const char* id) {
+    if (g_app) g_app->DeleteChat(id);
+}
 // PC-Tastatur → Bildschirmtastatur; 1 = verarbeitet (sonst gelten die Gerätetasten)
 EMSCRIPTEN_KEEPALIVE int owui_kb_input(const char* utf8) { return g_ui && g_ui->KeyboardInput(utf8) ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_kb_back() { return g_ui && g_ui->KeyboardBackspace() ? 1 : 0; }
@@ -407,6 +417,19 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += ",\"images\":" + std::to_string(g_app->images_ready());
     out += ",\"status\":";
     Esc(out, g_app->live_status());
+    out += ",\"chat_query\":";
+    Esc(out, g_app->chat_query());
+    out += std::string(",\"loading\":") + (g_app->chats_loading() ? "true" : "false") + ",\"chats\":[";
+    for (size_t i = 0; i < g_app->chats().size(); ++i) {
+        const auto& c = g_app->chats()[i];
+        if (i) out += ",";
+        out += "{\"id\":";
+        Esc(out, c.id);
+        out += ",\"title\":";
+        Esc(out, c.title);
+        out += std::string(",\"pinned\":") + (c.pinned ? "true" : "false") + "}";
+    }
+    out += "]";
     out += ",\"kb_text\":";
     Esc(out, g_ui->keyboard_text());
     out += ",\"suggestions\":[";

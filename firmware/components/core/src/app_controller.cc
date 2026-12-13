@@ -969,13 +969,46 @@ void AppController::EvictImages() {
     }
 }
 
+void AppController::MergeChats() {
+    chats_.clear();
+    if (chat_query_.empty()) {
+        for (const auto& c : pinned_) chats_.push_back(c);
+    }
+    for (const auto& c : recent_) {
+        bool pinned = false;
+        for (const auto& p : pinned_) pinned = pinned || p.id == c.id;
+        if (pinned && chat_query_.empty()) continue;  // ältere OpenWebUI: angepinnte stehen auch in der Liste
+        chats_.push_back(c);
+        chats_.back().pinned = chats_.back().pinned || pinned;
+    }
+}
+
 void AppController::LoadChats(bool more) {
     if (chats_req_) return;
     if (!more) chats_page_ = 0;
     int page = chats_page_ + 1;
+    if (!more && chat_query_.empty() && !pinned_req_) {
+        // angepinnte Chats parallel; fehlt der Endpunkt (ältere OpenWebUI), bleibt die Liste ohne
+        auto head = std::make_shared<HttpHead>();
+        auto resp = std::make_shared<std::string>();
+        pinned_req_ = Send(MakeRequest("GET", "/api/v1/chats/pinned"),
+            {[head](const HttpHead& h) { *head = h; },
+             [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
+             [this, head, resp](HttpError e) {
+                 pinned_req_ = 0;
+                 if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) return;
+                 pinned_ = ParseChatList(*resp);
+                 for (auto& c : pinned_) c.pinned = true;
+                 MergeChats();
+                 Notify(kDirtyChats);
+             }});
+    }
+    std::string path = chat_query_.empty()
+        ? "/api/v1/chats/?page=" + std::to_string(page)
+        : "/api/v1/chats/search?text=" + UrlEncode(chat_query_) + "&page=" + std::to_string(page);
     auto head = std::make_shared<HttpHead>();
     auto resp = std::make_shared<std::string>();
-    chats_req_ = Send(MakeRequest("GET", "/api/v1/chats/?page=" + std::to_string(page)),
+    chats_req_ = Send(MakeRequest("GET", path),
         {[head](const HttpHead& h) { *head = h; },
          [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
          [this, head, resp, more, page](HttpError e) {
@@ -986,13 +1019,90 @@ void AppController::LoadChats(bool more) {
                  return;
              }
              auto list = ParseChatList(*resp);
-             if (!more) chats_.clear();
-             chats_more_ = !list.empty();
+             if (!more) recent_.clear();
+             // Suche: OpenWebUI liefert 60 je Seite; weniger heißt, das war alles
+             chats_more_ = chat_query_.empty() ? !list.empty() : list.size() >= 60;
              chats_page_ = page;
-             for (auto& c : list) chats_.push_back(std::move(c));
+             for (auto& c : list) recent_.push_back(std::move(c));
+             MergeChats();
              Notify(kDirtyChats);
          }});
     Notify(kDirtyChats);
+}
+
+void AppController::SearchChats(std::string query) {
+    size_t a = query.find_first_not_of(" \t\n");
+    size_t b = query.find_last_not_of(" \t\n");
+    query = a == std::string::npos ? std::string() : query.substr(a, b - a + 1);
+    if (query.size() > 200) query.resize(200);
+    if (chats_req_) {
+        p_.http.Cancel(chats_req_);
+        chats_req_ = 0;
+    }
+    chat_query_ = std::move(query);
+    recent_.clear();
+    chats_more_ = false;
+    MergeChats();
+    LoadChats();
+}
+
+void AppController::TogglePinChat(const std::string& id) {
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    Send(MakeRequest("POST", "/api/v1/chats/" + id + "/pin"),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < (1u << 16)) resp->append(d); },
+         [this, head, resp, id](HttpError e) {
+             if (e != HttpError::None || head->status != 200) {
+                 HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
+                 return;
+             }
+             // Antwort: der Chat mit neuem "pinned"; ohne Feld einfach umschalten
+             const ChatSummary* cur = nullptr;
+             for (const auto& c : chats_) if (c.id == id) cur = &c;
+             bool now_pinned = cur ? !cur->pinned : true;
+             if (resp->find("\"pinned\":true") != std::string::npos) now_pinned = true;
+             else if (resp->find("\"pinned\":false") != std::string::npos) now_pinned = false;
+             ChatSummary entry = cur ? *cur : ChatSummary{id, "", 0, false};
+             entry.pinned = now_pinned;
+             pinned_.erase(std::remove_if(pinned_.begin(), pinned_.end(), [&](const ChatSummary& c) { return c.id == id; }),
+                           pinned_.end());
+             for (auto& c : recent_) if (c.id == id) c.pinned = now_pinned;
+             if (now_pinned) {
+                 pinned_.insert(pinned_.begin(), entry);
+             } else {
+                 // OpenWebUI listet ihn wieder unter den übrigen (nach Datum)
+                 bool listed = false;
+                 for (const auto& c : recent_) listed = listed || c.id == id;
+                 if (!listed) {
+                     auto pos = std::find_if(recent_.begin(), recent_.end(),
+                                             [&](const ChatSummary& c) { return c.updated_at < entry.updated_at; });
+                     recent_.insert(pos, entry);
+                 }
+             }
+             MergeChats();
+             Notify(kDirtyChats);
+         }});
+}
+
+void AppController::DeleteChat(const std::string& id) {
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    Send(MakeRequest("DELETE", "/api/v1/chats/" + id),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < (1u << 16)) resp->append(d); },
+         [this, head, resp, id](HttpError e) {
+             if (e != HttpError::None || head->status != 200) {
+                 HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
+                 return;
+             }
+             auto gone = [&](const ChatSummary& c) { return c.id == id; };
+             pinned_.erase(std::remove_if(pinned_.begin(), pinned_.end(), gone), pinned_.end());
+             recent_.erase(std::remove_if(recent_.begin(), recent_.end(), gone), recent_.end());
+             MergeChats();
+             if (chat_id_ == id) NewChat();
+             Notify(kDirtyChats | kDirtyMessages);
+         }});
 }
 
 void AppController::OpenChat(const std::string& id) {

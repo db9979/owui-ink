@@ -87,6 +87,10 @@ struct Ui::Impl {
     std::vector<std::string> kb_text;
     std::vector<const char*> kb_map;
     std::string kb_draft;
+    bool kb_search = false;          // Tastatur für die Chat-Suche geöffnet
+    std::string chat_menu_id;        // Chat, dessen Aktionen (Anpinnen/Löschen) aufgeklappt sind
+    bool chat_delete_armed = false;  // „Löschen“ einmal getippt: zweiter Tipp löscht
+    void RebuildChats();             // Neuaufbau, Seite der Liste bleibt
     lv_obj_t* sugg = nullptr;           // Leiste über der Tastatur
     std::vector<std::string> sugg_words;  // aktuell gezeigte Wortvorschläge
     std::string sugg_shown;             // Zustand der Leiste (gegen unnötiges Neuzeichnen)

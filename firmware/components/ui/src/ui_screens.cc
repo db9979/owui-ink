@@ -114,51 +114,140 @@ static std::string ChatDate(int64_t ts, int64_t now) {
 }
 
 void Ui::Impl::OpenChats() {
+    chat_menu_id.clear();
+    chat_delete_armed = false;
     app.LoadChats();
     screen = Screen::Chats;
     Build();
 }
 
+void Ui::Impl::RebuildChats() {
+    int page = list.obj ? list.Page() : 1;
+    soft_build = true;
+    Build();
+    soft_build = false;
+    hint = RefreshMode::Fast;
+    if (list.obj && page > 1) {
+        lv_obj_update_layout(list.obj);
+        list.ScrollTo((page - 1) * list.Step());
+    }
+}
+
 void Ui::Impl::BuildChats() {
     BuildStatusBar(root);
-    Header(root, Tr(StrId::Chats));
-    list.obj = ListBox(root, kStatusH + 96);
-
-    lv_obj_t* nw = Row(list.obj);
-    lv_obj_t* plus = Label(nw, "+  " + std::string(Tr(StrId::NewChatLong)), F().body_b, Ink());
-    lv_obj_align(plus, LV_ALIGN_LEFT_MID, 0, 0);
-    OnClick(nw, [this] {
-        app.NewChat();
-        screen = Screen::Conversation;
+    lv_obj_t* head = Header(root, Tr(StrId::Chats));
+    lv_obj_t* find = Button(head, Tr(StrId::Search), false, 170, 60);
+    lv_obj_align(find, LV_ALIGN_RIGHT_MID, -186, 0);
+    OnClick(find, [this] {
+        kb_search = true;
+        screen = Screen::Keyboard;
         Build();
     });
+    list.obj = ListBox(root, kStatusH + 96);
+
+    const std::string& query = app.chat_query();
+    if (query.empty()) {
+        lv_obj_t* nw = Row(list.obj);
+        lv_obj_t* plus = Label(nw, "+  " + std::string(Tr(StrId::NewChatLong)), F().body_b, Ink());
+        lv_obj_align(plus, LV_ALIGN_LEFT_MID, 0, 0);
+        OnClick(nw, [this] {
+            app.NewChat();
+            screen = Screen::Conversation;
+            Build();
+        });
+    } else {
+        // Suchbegriff mit ✕ zum Zurücksetzen
+        lv_obj_t* r = Row(list.obj);
+        char buf[300];
+        std::snprintf(buf, sizeof buf, Tr(StrId::SearchFor), query.c_str());
+        lv_obj_t* t = Label(r, buf, F().body_b, Ink());
+        lv_obj_set_size(t, kW - 2 * kPadX - 230, 34);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_t* x = Button(r, Tr(StrId::AllChats), false, 210, 60);
+        lv_obj_align(x, LV_ALIGN_RIGHT_MID, 0, 0);
+        OnClick(x, [this] {
+            chat_menu_id.clear();
+            app.SearchChats("");
+            Build();
+        });
+    }
 
     const auto& chats = app.chats();
     int64_t now = app.unix_now();
+    bool any_pinned = false;
+    for (const auto& c : chats) any_pinned = any_pinned || c.pinned;
+    bool in_pinned = false, other_started = false;
     for (const auto& c : chats) {
+        if (query.empty() && any_pinned) {  // Abschnitte nur ohne Suche
+            if (c.pinned && !in_pinned) { Section(list.obj, Tr(StrId::PinnedChats)); in_pinned = true; }
+            if (!c.pinned && !other_started) { Section(list.obj, Tr(StrId::OtherChats)); other_started = true; }
+        }
         lv_obj_t* r = Row(list.obj);
         bool current = c.id == app.chat_id();
+        bool open_menu = c.id == chat_menu_id;
+        int title_w = kW - 2 * kPadX - 96 - (current ? 48 : 0);
         lv_obj_t* t = Label(r, c.title.empty() ? "…" : c.title, F().body_b, Ink());
-        lv_obj_set_size(t, kW - 2 * kPadX - 60, 34);  // eine Zeile, Rest als …
+        lv_obj_set_size(t, title_w, 34);  // eine Zeile, Rest als …
         lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_t* d = Label(r, ChatDate(c.updated_at, now), F().small, Muted());
+        std::string date = ChatDate(c.updated_at, now);
+        if (c.pinned && (!query.empty() || !any_pinned)) date += " · " + std::string(Tr(StrId::PinnedChats));
+        lv_obj_t* d = Label(r, date, F().small, Muted());
         lv_obj_set_pos(d, 0, 40);
         if (current) {
             lv_obj_t* check = Label(r, "✓", F().h1, Ink());
-            lv_obj_align(check, LV_ALIGN_RIGHT_MID, 0, 0);
+            lv_obj_align(check, LV_ALIGN_RIGHT_MID, -96, 0);
         }
         std::string id = c.id;
+        lv_obj_t* more = Button(r, "…", open_menu, 80, 60);
+        lv_obj_align(more, LV_ALIGN_RIGHT_MID, 0, 0);
+        OnClick(more, [this, id] {
+            chat_menu_id = chat_menu_id == id ? std::string() : id;
+            chat_delete_armed = false;
+            RebuildChats();
+        });
         OnClick(r, [this, id, current] {
+            chat_menu_id.clear();
             if (!current) app.OpenChat(id);
             screen = Screen::Conversation;
             Build();
         });
+        if (open_menu) {
+            // Aktionen direkt unter dem Chat: Anpinnen/Lösen · Löschen (zweiter Tipp bestätigt)
+            lv_obj_t* acts = Row(list.obj);
+            SetFlexRow(acts, 12);
+            lv_obj_t* pin = Button(acts, Tr(c.pinned ? StrId::Unpin : StrId::Pin), false, 180, 64);
+            OnClick(pin, [this, id] {
+                chat_menu_id.clear();
+                app.TogglePinChat(id);
+                RebuildChats();
+            });
+            lv_obj_t* del = Button(acts, Tr(chat_delete_armed ? StrId::DeleteConfirm : StrId::Delete),
+                                   chat_delete_armed, 228, 64);
+            OnClick(del, [this, id] {
+                if (!chat_delete_armed) {
+                    chat_delete_armed = true;
+                    RebuildChats();
+                    return;
+                }
+                chat_menu_id.clear();
+                chat_delete_armed = false;
+                app.DeleteChat(id);
+                RebuildChats();
+            });
+            lv_obj_t* cancel = Button(acts, Tr(StrId::Cancel), false, 188, 64);
+            OnClick(cancel, [this] {
+                chat_menu_id.clear();
+                chat_delete_armed = false;
+                RebuildChats();
+            });
+        }
     }
     if (app.chats_loading()) {
         lv_obj_t* l = Label(list.obj, Tr(StrId::Loading), F().body, Muted());
         lv_obj_set_style_pad_top(l, 24, 0);
     } else if (chats.empty()) {
-        lv_obj_t* l = Label(list.obj, Tr(StrId::NoChats), F().body, Muted());
+        lv_obj_t* l = Label(list.obj, Tr(query.empty() ? StrId::NoChats : StrId::NothingFound), F().body, Muted());
         lv_obj_set_style_pad_top(l, 24, 0);
     } else if (app.chats_more()) {
         lv_obj_t* r = Row(list.obj);

@@ -316,7 +316,7 @@ DEVICE_PATHS = re.compile(
     r"^api/(models|version|chat/completions"
     r"|v1/audio/(speech|transcriptions)"
     r"|v1/chats/(new|[A-Za-z0-9-]{1,64})?"
-    r"|v1/chats/[A-Za-z0-9-]{1,64}/runs/cancel"
+    r"|v1/chats/[A-Za-z0-9-]{1,64}/(runs/cancel|pin)"
     r"|v1/system_model/follow_up/completions"
     r"|v1/files/[A-Za-z0-9-]{1,64}/content)$")
 _device_client: httpx.AsyncClient | None = None
@@ -596,13 +596,15 @@ async def device_image(request: Request, url: str, w: int = 684, h: int = 1216):
     return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
-@app.api_route("/api/device/owui/{path:path}", methods=["GET", "POST"])
+@app.api_route("/api/device/owui/{path:path}", methods=["GET", "POST", "DELETE"])
 async def device_proxy(path: str, request: Request):
     """Leitet Anfragen des virtuellen Geräts an die OpenWebUI weiter und streamt die Antwort durch."""
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
     if not DEVICE_PATHS.match(path):
         raise HTTPException(404, "Pfad ist für das Gerät nicht freigegeben")
+    if request.method == "DELETE" and not re.fullmatch(r"api/v1/chats/[A-Za-z0-9-]{1,64}", path):
+        raise HTTPException(405, "Löschen geht nur für einzelne Chats")
     if not (OWUI_URL and OWUI_API_KEY):
         return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet (OWUI_URL, OWUI_API_KEY).", 503)
     headers = {"Authorization": f"Bearer {OWUI_API_KEY}"}
@@ -612,6 +614,10 @@ async def device_proxy(path: str, request: Request):
     params = None
     if path == "api/v1/chats/" and (page := request.query_params.get("page", "")).isdigit():
         params = {"page": page}  # Chat-Liste: nur die Seitenzahl weiterreichen
+    elif path == "api/v1/chats/search":
+        text = request.query_params.get("text", "")[:200]
+        page = request.query_params.get("page", "1")
+        params = {"text": text, "page": page if page.isdigit() else "1"}
     client = _owui_client()
     try:
         upstream = await client.send(client.build_request(request.method, f"{OWUI_URL}/{path}", headers=headers,

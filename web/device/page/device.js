@@ -478,7 +478,10 @@
     window.owuiDevice = {state, refreshes, submit: (t) => M.ccall('owui_submit_text', null, ['string'], [t]),
                          show: (n) => call('owui_show', n),
                          chooseWord: (i) => call('owui_kb_choose', i),
-                         openSources: () => call('owui_open_sources'), syncHub};  // für Tests
+                         openSources: () => call('owui_open_sources'), syncHub,
+                         searchChats: (q) => M.ccall('owui_search_chats', null, ['string'], [q]),
+                         pinChat: (id) => M.ccall('owui_pin_chat', null, ['string'], [id]),
+                         deleteChat: (id) => M.ccall('owui_delete_chat', null, ['string'], [id])};  // für Tests
     document.body.dataset.ready = '1';
   };
 })();

@@ -161,6 +161,18 @@ constexpr const char* kDe[kN] = {
     "Diktieren",
     "Hört zu … loslassen fügt den Text ein",
     "Halten und sprechen: Text landet im Feld",
+    "Suchen",
+    "Chats durchsuchen",
+    "Suche: „%s“",
+    "Nichts gefunden.",
+    "Angepinnt",
+    "Weitere Chats",
+    "Anpinnen",
+    "Lösen",
+    "Löschen",
+    "Wirklich löschen",
+    "Weitere Aktionen",
+    "Alle Chats",
 };
 
 constexpr const char* kEn[kN] = {
@@ -316,6 +328,18 @@ constexpr const char* kEn[kN] = {
     "Dictate",
     "Listening … release to insert the text",
     "Hold and speak: the text goes into the field",
+    "Search",
+    "Search chats",
+    "Search: “%s”",
+    "Nothing found.",
+    "Pinned",
+    "Other chats",
+    "Pin",
+    "Unpin",
+    "Delete",
+    "Really delete",
+    "More actions",
+    "All chats",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

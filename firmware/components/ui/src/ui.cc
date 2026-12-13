@@ -63,7 +63,8 @@ RefreshMode Ui::refresh_hint() const { return impl_->hint; }
 Screen Ui::screen() const { return impl_->screen; }
 
 void Ui::Show(Screen s) {
-    if (s == Screen::Keyboard && impl_->ta) impl_->kb_draft = lv_textarea_get_text(impl_->ta);
+    if (s == Screen::Keyboard && impl_->ta && !impl_->kb_search) impl_->kb_draft = lv_textarea_get_text(impl_->ta);
+    if (s == Screen::Chats) { impl_->OpenChats(); return; }  // Liste frisch laden
     impl_->screen = s;
     impl_->Build();
 }
@@ -356,6 +357,7 @@ void Ui::Impl::Build() {
     followups_key.clear();
     hint = RefreshMode::Quality;
     if (!soft_build) RequestFull();
+    if (screen != Screen::Keyboard) kb_search = false;
     switch (screen) {
         case Screen::Conversation: BuildConversation(); break;
         case Screen::Keyboard: BuildKeyboard(); break;

@@ -75,6 +75,7 @@ void Tap(int x, int y) {
 std::string g_out;
 std::vector<std::pair<std::string, std::string>> g_shots;
 
+int g_tap_y_first_pinned = 56 + 96 + 125 + 60;
 void Shot(const std::string& name, const std::string& caption) {
     Pump(400);
     std::vector<uint8_t> q(g_fb.size());
@@ -537,6 +538,51 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Conversation, "HOME zurück ins Gespräch");
         std::printf("Wortvorschlag-/Quellen-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Verlauf: angepinnte oben, Aktionen je Chat, Löschen mit Rückfrage, Suche
+        Session s(disp, UiLang::De);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        s.ui->Show(ui::Screen::Conversation);
+        Tap(W - 24 - 75, H - 64);  // „Chats“
+        int64_t now = s.f.sys.unix_s;
+        auto item = [now](const char* id, const char* title, int64_t ago) {
+            return std::string("{\"id\":\"") + id + "\",\"title\":\"" + title + "\",\"updated_at\":" + std::to_string(now - ago) + "}";
+        };
+        if (auto* r = s.f.http.Find("/api/v1/chats/pinned"))
+            s.f.http.Respond(r->id, 200, "application/json", {"[" + item("p1", "Einkaufsliste Wochenende", 5 * 86400) + "]"});
+        if (auto* r = s.f.http.Find("/api/v1/chats/?page=1"))
+            s.f.http.Respond(r->id, 200, "application/json",
+                             {"[" + item("c1", "Frauenkirche Dresden", 3600) + "," + item("c2", "Rezept Linsensuppe", 90000) + "," +
+                              item("c3", "Zugverbindung nach Wien", 6 * 86400) + "]"});
+        Shot("49_chats_angepinnt", "Verlauf: angepinnte Chats oben");
+        expect(s.app->chats().size() == 4 && s.app->chats()[0].pinned, "angepinnter Chat oben");
+        Tap(W - 24 - 40, g_tap_y_first_pinned);
+        Shot("50_chat_aktionen", "„…“: Anpinnen/Lösen und Löschen");
+        Tap(32 + 180 + 12 + 114, g_tap_y_first_pinned + 102);  // „Löschen“
+        Shot("51_chat_loeschen", "Löschen erst nach zweitem Tipp");
+        expect(s.f.http.Find("/api/v1/chats/p1") == nullptr, "erster Tipp löscht noch nicht");
+        Tap(32 + 180 + 12 + 114, g_tap_y_first_pinned + 102);  // „Wirklich löschen“
+        auto* del = s.f.http.Find("/api/v1/chats/p1");
+        expect(del && del->req.method == "DELETE", "zweiter Tipp löscht in OpenWebUI");
+        if (del) s.f.http.Respond(del->id, 200, "application/json", {"true"});
+        Shot("52_chat_geloescht", "Chat gelöscht");
+        expect(s.app->chats().size() == 3, "Chat aus der Liste entfernt");
+        Tap(380, 104);  // „Suchen“
+        expect(s.ui->screen() == ui::Screen::Keyboard, "Suchen öffnet die Tastatur");
+        s.ui->SetKeyboardText("Wien");
+        Shot("53_chat_suche_tastatur", "Chats durchsuchen");
+        s.ui->KeyboardSubmit();
+        auto* sr = s.f.http.Find("/api/v1/chats/search?text=Wien&page=1");
+        expect(sr != nullptr && s.ui->screen() == ui::Screen::Chats, "Suche an OpenWebUI");
+        if (sr) s.f.http.Respond(sr->id, 200, "application/json", {"[" + item("c3", "Zugverbindung nach Wien", 6 * 86400) + "]"});
+        Shot("54_chat_suche_ergebnis", "Suchergebnis");
+        expect(s.app->chats().size() == 1, "ein Treffer");
+        Tap(W - 32 - 105, 56 + 96 + 55);  // „Alle Chats“
+        expect(s.app->chat_query().empty(), "Suche zurückgesetzt");
+        std::printf("Chat-Verlauf-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
     WriteIndex();

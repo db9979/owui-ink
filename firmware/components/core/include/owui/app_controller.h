@@ -132,7 +132,11 @@ public:
     void DismissError();
     void Retry();                         // letzte Frage nach einem Fehler erneut senden
     // Verlauf aus OpenWebUI
-    void LoadChats(bool more = false);    // erste bzw. nächste Seite der Chat-Liste
+    void LoadChats(bool more = false);    // erste bzw. nächste Seite der Chat-Liste (angepinnte zuerst)
+    void SearchChats(std::string query);  // Titel und Inhalt durchsuchen; leer = normale Liste
+    const std::string& chat_query() const { return chat_query_; }
+    void TogglePinChat(const std::string& id);
+    void DeleteChat(const std::string& id);  // in OpenWebUI löschen; offener Chat → neuer Chat
     void OpenChat(const std::string& id); // alten Chat laden und dort weitermachen
     void Tick(int64_t now_ms);            // regelmäßig aus der UI-Schleife (liest laufende Antworten mit)
     void Ask(std::string text, bool force_web);  // Schnellstart: Frage senden, Websuche wahlweise erzwingen
@@ -297,8 +301,11 @@ private:
     int poll_failures_ = 0;
 
     // Chat-Liste
-    std::vector<ChatSummary> chats_;
-    uint32_t chats_req_ = 0, open_req_ = 0;
+    std::vector<ChatSummary> chats_;      // angezeigt: angepinnte, dann die Seiten der Liste
+    std::vector<ChatSummary> pinned_, recent_;
+    std::string chat_query_;
+    uint32_t chats_req_ = 0, pinned_req_ = 0, open_req_ = 0;
+    void MergeChats();
     int chats_page_ = 0;
     bool chats_more_ = false;
 };
