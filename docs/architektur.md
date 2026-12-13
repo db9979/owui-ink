@@ -6,6 +6,7 @@
  Touch  ──► │        ▲ Zustandswechsel                   │
             │ core: ConversationFsm · SentenceSplitter   │
             │       SseParser · markdown_media · i18n    │
+            │       owui_protocol · net_policy (cJSON)   │
             │        ▼                                    │
  Mikro ──►  │ audio: I2S ◄► BT-Audio-Chip, Opus, MP3      │
             │ net:   WLAN + 4G (lwIP-Netifs), HTTPS/SSE  │──► OpenWebUI (direkt)

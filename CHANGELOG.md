@@ -2,6 +2,17 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [Unveröffentlicht]
+
+### Hinzugefügt
+- Kern: OpenWebUI-Protokoll (`owui_protocol`) für den Schnell-Pfad – Chat-Anfrage (Websuche mit Quellen,
+  sprachoptimierter Systemhinweis), Stream-Dekoder (Text, Quellen, Ende, Fehler), Modell-/Assistentenliste mit
+  TTS-Stimme, Transkription, Antwortvorschläge, Speichern des Verlaufs in OpenWebUI (gegen 0.14.0 geprüft:
+  Chat erscheint in der Weboberfläche).
+- Kern: Netzregeln (`net_policy`) – WLAN/4G-Auswahl mit Failover, zweite Instanz-URL für unterwegs,
+  Datensparmodus, monatlicher 4G-Datenzähler mit Warnungen.
+- cJSON 1.7.18 als mitgelieferte Abhängigkeit.
+
 ## [0.1.1] – 2026-12-13
 
 ### Hinzugefügt

@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: MIT
+#include "owui/owui_protocol.h"
+
+#include <algorithm>
+#include <cctype>
+#include <memory>
+
+#include "cJSON.h"
+
+namespace owui {
+namespace {
+
+struct JsonDeleter {
+    void operator()(cJSON* j) const { cJSON_Delete(j); }
+};
+using Json = std::unique_ptr<cJSON, JsonDeleter>;
+
+Json Parse(std::string_view s) { return Json(cJSON_ParseWithLength(s.data(), s.size())); }
+
+std::string Print(cJSON* j) {
+    char* p = cJSON_PrintUnformatted(j);
+    std::string r = p ? p : "";
+    cJSON_free(p);
+    return r;
+}
+
+std::string Str(const cJSON* obj, const char* key) {
+    const cJSON* v = cJSON_GetObjectItemCaseSensitive(obj, key);
+    return cJSON_IsString(v) && v->valuestring ? v->valuestring : "";
+}
+
+const cJSON* Path(const cJSON* j, std::initializer_list<const char*> keys) {
+    for (const char* k : keys) {
+        if (!j) return nullptr;
+        j = cJSON_GetObjectItemCaseSensitive(j, k);
+    }
+    return j;
+}
+
+cJSON* MessagesArray(const std::vector<ChatMessage>& msgs) {
+    cJSON* arr = cJSON_CreateArray();
+    for (const auto& m : msgs) {
+        cJSON* o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "role", m.role.c_str());
+        cJSON_AddStringToObject(o, "content", m.content.c_str());
+        cJSON_AddItemToArray(arr, o);
+    }
+    return arr;
+}
+
+std::string Lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+    return s;
+}
+
+}  // namespace
+
+std::string BuildChatRequest(const ChatRequestOptions& opt) {
+    Json root(cJSON_CreateObject());
+    cJSON_AddStringToObject(root.get(), "model", opt.model.c_str());
+    cJSON_AddBoolToObject(root.get(), "stream", opt.stream);
+    std::vector<ChatMessage> msgs;
+    if (opt.voice_optimized) {
+        msgs.push_back({"system", opt.language.rfind("de", 0) == 0
+            ? "Antworte knapp und gut vorlesbar: kurze Sätze, keine Tabellen, Listen nur wenn nötig. "
+              "Die Antwort wird auf einem kleinen E-Ink-Display angezeigt und vorgelesen."
+            : "Answer concisely and in a way that reads well aloud: short sentences, no tables, lists only "
+              "when needed. The answer is shown on a small e-ink display and spoken."});
+    }
+    msgs.insert(msgs.end(), opt.messages.begin(), opt.messages.end());
+    cJSON_AddItemToObject(root.get(), "messages", MessagesArray(msgs));
+    if (opt.web_search) {
+        cJSON* features = cJSON_AddObjectToObject(root.get(), "features");
+        cJSON_AddBoolToObject(features, "web_search", true);
+        cJSON* params = cJSON_AddObjectToObject(root.get(), "params");
+        cJSON_AddStringToObject(params, "function_calling", "legacy");
+    }
+    return Print(root.get());
+}
+
+std::string BuildSpeechRequest(std::string_view text, std::string_view voice) {
+    Json root(cJSON_CreateObject());
+    cJSON_AddStringToObject(root.get(), "input", std::string(text).c_str());
+    if (!voice.empty()) cJSON_AddStringToObject(root.get(), "voice", std::string(voice).c_str());
+    return Print(root.get());
+}
+
+std::string BuildFollowUpRequest(std::string_view model, const std::vector<ChatMessage>& messages) {
+    Json root(cJSON_CreateObject());
+    cJSON_AddStringToObject(root.get(), "model", std::string(model).c_str());
+    cJSON_AddItemToObject(root.get(), "messages", MessagesArray(messages));
+    return Print(root.get());
+}
+
+bool ChatStreamDecoder::HandleData(std::string_view data) {
+    if (data == "[DONE]") {
+        if (!done_ && on_done) on_done("stop");
+        done_ = true;
+        return true;
+    }
+    Json j = Parse(data);
+    if (!j) return false;
+    if (const cJSON* err = cJSON_GetObjectItemCaseSensitive(j.get(), "error")) {
+        std::string msg = cJSON_IsString(err) ? err->valuestring : Str(err, "message");
+        if (msg.empty()) msg = Str(j.get(), "detail");
+        if (on_error) on_error(msg.empty() ? "unbekannter Fehler" : msg);
+        done_ = true;
+        return true;
+    }
+    if (const cJSON* src = cJSON_GetObjectItemCaseSensitive(j.get(), "sources"); cJSON_IsArray(src)) {
+        std::vector<Source> out;
+        const cJSON* s;
+        cJSON_ArrayForEach(s, src) {
+            // OpenWebUI 0.14: {source:{name,urls,docs}, document:[…], metadata:[{source,title,link}], citation_ids}
+            // Die Zitatnummern [n] zählen über alle metadata-Einträge in Reihenfolge.
+            const cJSON* metas = cJSON_GetObjectItemCaseSensitive(s, "metadata");
+            const cJSON* meta;
+            size_t before = out.size();
+            cJSON_ArrayForEach(meta, metas) {
+                Source item;
+                item.url = Str(meta, "link");
+                if (item.url.empty()) item.url = Str(meta, "source");
+                item.title = Str(meta, "title");
+                if (item.title.empty()) item.title = Str(meta, "name");
+                if (item.title.empty()) item.title = item.url;
+                out.push_back(std::move(item));
+            }
+            if (out.size() == before) {  // ohne metadata: Quelle als Ganzes
+                const cJSON* so = cJSON_GetObjectItemCaseSensitive(s, "source");
+                Source item;
+                item.url = Str(so, "url");
+                if (item.url.empty()) {
+                    const cJSON* u = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(so, "urls"), 0);
+                    if (cJSON_IsString(u)) item.url = u->valuestring;
+                }
+                item.title = Str(so, "name");
+                if (item.title.empty()) item.title = item.url;
+                if (!item.title.empty()) out.push_back(std::move(item));
+            }
+        }
+        if (on_sources) on_sources(out);
+    }
+    const cJSON* choice = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(j.get(), "choices"), 0);
+    if (choice) {
+        const cJSON* content = Path(choice, {"delta", "content"});
+        if (cJSON_IsString(content) && content->valuestring[0] && on_delta) on_delta(content->valuestring);
+        const cJSON* fin = cJSON_GetObjectItemCaseSensitive(choice, "finish_reason");
+        if (cJSON_IsString(fin) && !done_) {
+            done_ = true;
+            if (on_done) on_done(fin->valuestring);
+        }
+    }
+    return true;
+}
+
+std::optional<std::string> ParseCompletionText(std::string_view json, std::string* error) {
+    Json j = Parse(json);
+    if (!j) { if (error) *error = "ungültiges JSON"; return std::nullopt; }
+    if (std::string d = Str(j.get(), "detail"); !d.empty()) { if (error) *error = d; return std::nullopt; }
+    const cJSON* c = Path(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(j.get(), "choices"), 0),
+                          {"message", "content"});
+    if (!cJSON_IsString(c)) { if (error) *error = "keine Antwort"; return std::nullopt; }
+    return std::string(c->valuestring);
+}
+
+std::vector<ModelInfo> ParseModels(std::string_view json) {
+    std::vector<ModelInfo> out;
+    Json j = Parse(json);
+    const cJSON* data = cJSON_GetObjectItemCaseSensitive(j.get(), "data");
+    const cJSON* m;
+    cJSON_ArrayForEach(m, data) {
+        ModelInfo info;
+        info.id = Str(m, "id");
+        if (info.id.empty()) continue;
+        info.name = Str(m, "name");
+        if (info.name.empty()) info.name = info.id;
+        const cJSON* meta = Path(m, {"info", "meta"});
+        info.description = Str(meta, "description");
+        info.voice = Str(Path(meta, {"voice"}), "voice");
+        const cJSON* preset = cJSON_GetObjectItemCaseSensitive(m, "preset");
+        info.is_assistant = cJSON_IsTrue(preset) || !Str(Path(m, {"info"}), "base_model_id").empty();
+        // Interne Hilfsmodelle (z. B. Arena) überspringen
+        if (Str(m, "owned_by") == "arena") continue;
+        out.push_back(std::move(info));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const ModelInfo& a, const ModelInfo& b) {
+        if (a.is_assistant != b.is_assistant) return a.is_assistant;
+        return Lower(a.name) < Lower(b.name);
+    });
+    return out;
+}
+
+std::optional<std::string> ParseTranscription(std::string_view json) {
+    Json j = Parse(json);
+    const cJSON* t = cJSON_GetObjectItemCaseSensitive(j.get(), "text");
+    if (!cJSON_IsString(t)) return std::nullopt;
+    return std::string(t->valuestring);
+}
+
+std::vector<std::string> ParseFollowUps(std::string_view json, size_t limit) {
+    std::vector<std::string> out;
+    auto text = ParseCompletionText(json);
+    if (!text) return out;
+    // Inhalt ist ein JSON-String, teils in ```json … ``` eingepackt
+    size_t b = text->find('{'), e = text->rfind('}');
+    if (b == std::string::npos || e == std::string::npos || e < b) return out;
+    Json inner = Parse(std::string_view(*text).substr(b, e - b + 1));
+    const cJSON* arr = cJSON_GetObjectItemCaseSensitive(inner.get(), "follow_ups");
+    const cJSON* f;
+    cJSON_ArrayForEach(f, arr) {
+        if (cJSON_IsString(f) && f->valuestring[0]) out.emplace_back(f->valuestring);
+        if (out.size() >= limit) break;
+    }
+    return out;
+}
+
+std::string BuildChatSave(std::string_view title, std::string_view model, const std::vector<ChatTurn>& turns) {
+    Json root(cJSON_CreateObject());
+    cJSON* chat = cJSON_AddObjectToObject(root.get(), "chat");
+    cJSON_AddStringToObject(chat, "title", std::string(title).c_str());
+    cJSON* models = cJSON_AddArrayToObject(chat, "models");
+    cJSON_AddItemToArray(models, cJSON_CreateString(std::string(model).c_str()));
+    cJSON* history = cJSON_AddObjectToObject(chat, "history");
+    cJSON* map = cJSON_AddObjectToObject(history, "messages");
+    cJSON* linear = cJSON_AddArrayToObject(chat, "messages");
+    std::string parent;
+    for (size_t i = 0; i < turns.size(); ++i) {
+        const ChatTurn& t = turns[i];
+        auto add = [&](const std::string& id, const char* role, const std::string& content,
+                       const std::string& parent_id, const std::string& child_id) {
+            cJSON* m = cJSON_CreateObject();
+            cJSON_AddStringToObject(m, "id", id.c_str());
+            if (parent_id.empty()) cJSON_AddNullToObject(m, "parentId");
+            else cJSON_AddStringToObject(m, "parentId", parent_id.c_str());
+            cJSON* children = cJSON_AddArrayToObject(m, "childrenIds");
+            if (!child_id.empty()) cJSON_AddItemToArray(children, cJSON_CreateString(child_id.c_str()));
+            cJSON_AddStringToObject(m, "role", role);
+            cJSON_AddStringToObject(m, "content", content.c_str());
+            cJSON_AddNumberToObject(m, "timestamp", static_cast<double>(t.timestamp));
+            if (role[0] == 'a') {
+                cJSON_AddStringToObject(m, "model", std::string(model).c_str());
+                cJSON* ms = cJSON_AddArrayToObject(m, "models");
+                cJSON_AddItemToArray(ms, cJSON_CreateString(std::string(model).c_str()));
+                cJSON_AddBoolToObject(m, "done", true);
+            }
+            cJSON_AddItemToObject(map, id.c_str(), cJSON_Duplicate(m, true));
+            cJSON_AddItemToArray(linear, m);
+        };
+        std::string next_user = i + 1 < turns.size() ? turns[i + 1].user_id : "";
+        add(t.user_id, "user", t.user_content, parent, t.assistant_id);
+        add(t.assistant_id, "assistant", t.assistant_content, t.user_id, next_user);
+        parent = t.assistant_id;
+    }
+    if (parent.empty()) cJSON_AddNullToObject(history, "currentId");
+    else cJSON_AddStringToObject(history, "currentId", parent.c_str());
+    return Print(root.get());
+}
+
+std::optional<std::string> ParseChatId(std::string_view json) {
+    Json j = Parse(json);
+    std::string id = Str(j.get(), "id");
+    if (id.empty()) return std::nullopt;
+    return id;
+}
+
+bool IsJsonContentType(std::string_view ct) {
+    std::string l = Lower(std::string(ct));
+    return l.rfind("application/json", 0) == 0;
+}
+
+}  // namespace owui

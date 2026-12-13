@@ -4,12 +4,17 @@ set(OWUI_CORE_SRCS
     src/sentence_splitter.cc
     src/conversation_fsm.cc
     src/markdown_media.cc
-    src/i18n.cc)
+    src/i18n.cc
+    src/owui_protocol.cc
+    src/net_policy.cc
+    third_party/cjson/cJSON.c)
 
 if(ESP_PLATFORM)
-    idf_component_register(SRCS ${OWUI_CORE_SRCS} INCLUDE_DIRS include)
+    idf_component_register(SRCS ${OWUI_CORE_SRCS} INCLUDE_DIRS include PRIV_INCLUDE_DIRS third_party/cjson)
 else()
     add_library(owui_core STATIC ${OWUI_CORE_SRCS})
-    target_include_directories(owui_core PUBLIC include)
+    target_include_directories(owui_core PUBLIC include PRIVATE third_party/cjson)
+    # cJSON ist C-Fremdcode: nicht mit -Werror der eigenen Quellen bauen
+    set_source_files_properties(third_party/cjson/cJSON.c PROPERTIES COMPILE_OPTIONS "-w")
     target_compile_features(owui_core PUBLIC cxx_std_17)
 endif()
