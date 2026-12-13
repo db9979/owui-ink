@@ -1,0 +1,55 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kern-Tests (mit Sanitizern)
+        run: |
+          cmake -S host -B build/host -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"
+          cmake --build build/host -j
+          ctest --test-dir build/host --output-on-failure
+
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Firmware für esp32s31 bauen
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          cd firmware
+          idf.py set-target esp32s31
+          idf.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            firmware/build/owui-ink.bin
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin
+
+  hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Hub-Image bauen (amd64 + arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.hub
+          platforms: linux/amd64,linux/arm64
+          push: false
+      - name: Hub-Smoke-Test
+        run: |
+          docker build -f docker/Dockerfile.hub -t hub:ci .
+          docker run -d -p 8800:8000 --name hub hub:ci
+          for i in $(seq 1 20); do curl -fs localhost:8800/health && break; sleep 1; done
+          curl -fs localhost:8800/health

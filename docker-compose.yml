@@ -1,0 +1,42 @@
+# OWUI Ink – Container-Stack
+#   Hub für Endnutzer:   docker compose --profile hub up -d          -> http://localhost:8800
+#   Firmware bauen:      docker compose run --rm build               -> dist/
+#   Testbed (OpenWebUI + Mock):  docker compose --profile test up
+name: owui-ink
+
+services:
+  hub:
+    profiles: ["hub"]
+    build: { context: ., dockerfile: docker/Dockerfile.hub }
+    image: ghcr.io/db9979/owui-ink-hub:latest
+    ports: ["8800:8000"]
+    volumes: ["./dist/firmware:/data/firmware:ro"]
+    restart: unless-stopped
+
+  build:
+    profiles: ["dev"]
+    build: { context: ., dockerfile: docker/Dockerfile.build }
+    volumes: [".:/project"]
+
+  mock:
+    profiles: ["test"]
+    build: { context: ., dockerfile: docker/Dockerfile.mock }
+
+  openwebui:
+    profiles: ["test"]
+    image: ghcr.io/open-webui/open-webui:${OWUI_VERSION:-v0.14.0}
+    depends_on: [mock]
+    ports: ["3000:8080"]
+    environment:
+      ENABLE_OLLAMA_API: "false"
+      OPENAI_API_BASE_URL: http://mock:9100/v1
+      OPENAI_API_KEY: mock
+      ENABLE_API_KEYS: "true"
+      USER_PERMISSIONS_FEATURES_API_KEYS: "true"
+      AUDIO_STT_ENGINE: openai
+      AUDIO_STT_OPENAI_API_BASE_URL: http://mock:9100/v1
+      AUDIO_STT_OPENAI_API_KEY: mock
+      AUDIO_TTS_ENGINE: openai
+      AUDIO_TTS_OPENAI_API_BASE_URL: http://mock:9100/v1
+      AUDIO_TTS_OPENAI_API_KEY: mock
+      WEBUI_SECRET_KEY: testbed-only

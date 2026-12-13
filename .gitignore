@@ -1,0 +1,11 @@
+build/
+dist/
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

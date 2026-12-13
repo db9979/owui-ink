@@ -1,0 +1,6 @@
+# Reproduzierbarer Firmware-Build (ESP-IDF 6.1, Ziel esp32s31)
+#   docker compose run --rm build
+FROM espressif/idf:v6.1.1
+WORKDIR /project/firmware
+ENV IDF_CCACHE_ENABLE=1
+CMD ["bash", "-lc", "idf.py set-target esp32s31 && idf.py build && mkdir -p /project/dist && cp build/owui-ink.bin build/bootloader/bootloader.bin build/partition_table/partition-table.bin /project/dist/"]

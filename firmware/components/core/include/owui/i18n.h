@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+// Oberflächentexte Deutsch/Englisch. Neue Texte: Eintrag in StrId UND in beiden Tabellen
+// (i18n.cc); ein Host-Test prüft, dass keine Übersetzung fehlt.
+#pragma once
+#include <cstddef>
+
+namespace owui {
+
+enum class UiLang { De, En };
+
+enum class StrId : unsigned {
+    HoldToTalk,
+    ReleaseToSend,
+    Listening,
+    Transcribing,
+    Thinking,
+    Speaking,
+    Stop,
+    You,
+    Assistant,
+    NewChat,
+    ChooseAssistant,
+    Send,
+    TapForFullscreen,
+    NoNetwork,
+    InstanceUnreachable,
+    InvalidApiKey,
+    SttMissing,
+    TtsMissing,
+    Docked,
+    TapAndSpeak,
+    NetworkAuto,
+    WifiOnly,
+    CellularOnly,
+    DataSaver,
+    SetupScanQr,
+    Count  // muss letzter Eintrag bleiben
+};
+
+void SetUiLang(UiLang lang);
+UiLang GetUiLang();
+const char* Tr(StrId id);
+const char* Tr(StrId id, UiLang lang);
+// "de"/"de-DE" -> De, sonst En
+UiLang ParseUiLang(const char* code);
+
+}  // namespace owui
