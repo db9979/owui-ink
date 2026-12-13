@@ -243,6 +243,7 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::Network: return "network";
         case ui::Screen::Dock: return "dock";
         case ui::Screen::Setup: return "setup";
+        case ui::Screen::Chats: return "chats";
     }
     return "?";
 }
@@ -336,6 +337,10 @@ EMSCRIPTEN_KEEPALIVE void owui_set_web_search(int on) {
 EMSCRIPTEN_KEEPALIVE void owui_submit_text(const char* text) {
     if (g_app) g_app->SubmitText(text);
 }
+// PC-Tastatur → Bildschirmtastatur; 1 = verarbeitet (sonst gelten die Gerätetasten)
+EMSCRIPTEN_KEEPALIVE int owui_kb_input(const char* utf8) { return g_ui && g_ui->KeyboardInput(utf8) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int owui_kb_back() { return g_ui && g_ui->KeyboardBackspace() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int owui_kb_submit() { return g_ui && g_ui->KeyboardSubmit() ? 1 : 0; }
 
 // Zustand als JSON (Messwerte-Leiste und Playwright-Tests)
 EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {

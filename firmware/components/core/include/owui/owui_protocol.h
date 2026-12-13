@@ -21,7 +21,8 @@ struct ChatRequestOptions {
     std::string model;
     std::vector<ChatMessage> messages;  // Verlauf inkl. neuer Frage (Schnell-Pfad schickt ihn selbst)
     bool stream = true;
-    bool web_search = false;            // erzwingt params.function_calling = "legacy"
+    bool web_search = false;
+    std::vector<std::string> tool_ids;  // Werkzeuge des Assistenten (info.meta.toolIds)
     bool voice_optimized = false;       // knappe, vorlesbare Antworten
     std::string language = "de";        // für den Sprach-Hinweis
 };
@@ -66,6 +67,7 @@ struct ModelInfo {
     std::string description;
     std::string voice;      // info.meta.voice.voice (TTS-Stimme des Assistenten)
     bool is_assistant = false;  // Workspace-Modell (preset / base_model_id)
+    std::vector<std::string> tool_ids;  // info.meta.toolIds – müssen bei API-Aufrufen mitgeschickt werden
 };
 // GET /api/models → Liste (Assistenten zuerst, danach Basismodelle, jeweils nach Name).
 std::vector<ModelInfo> ParseModels(std::string_view json);
@@ -84,6 +86,27 @@ struct ChatTurn {
 };
 // Body für POST /api/v1/chats/new bzw. /api/v1/chats/{id}: vollständiger Verlauf als Baum.
 std::string BuildChatSave(std::string_view title, std::string_view model, const std::vector<ChatTurn>& turns);
+// Nur neue Nachrichten an einen bestehenden Chat anhängen (parent_id = letzte Nachricht des Zweigs).
+// OpenWebUI führt den Verlauf zusammen; Zweige und Werkzeug-Ergebnisse aus der Weboberfläche bleiben erhalten.
+std::string BuildChatExtend(std::string_view parent_id, std::string_view model, const std::vector<ChatTurn>& turns);
+
+// GET /api/v1/chats/?page=N → Liste (neueste zuerst)
+struct ChatSummary {
+    std::string id, title;
+    int64_t updated_at = 0;  // Unix-Sekunden
+};
+std::vector<ChatSummary> ParseChatList(std::string_view json);
+
+// GET /api/v1/chats/{id} → aktueller Zweig (Wurzel → currentId), nur Nutzer- und Assistenten-Nachrichten
+struct LoadedMessage {
+    std::string id, role, content;  // content unverändert (kann <details>-Blöcke enthalten)
+};
+struct LoadedChat {
+    std::string id, title, model;
+    std::vector<LoadedMessage> path;
+};
+std::optional<LoadedChat> ParseChat(std::string_view json);
+
 // Antwort von /api/v1/chats/new → chat_id.
 std::optional<std::string> ParseChatId(std::string_view json);
 

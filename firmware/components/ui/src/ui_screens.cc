@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Assistenten, Netzwerk, Dock und Einrichtung.
 #include <cstdio>
+#include <ctime>
 
 #include "owui/sentence_splitter.h"
 #include "ui_impl.h"
@@ -84,6 +85,88 @@ void Ui::Impl::BuildAssistants() {
         }
     }
     if (app.models().empty()) Label(list.obj, Tr(StrId::InstanceUnreachable), F().body, Muted());
+}
+
+// Relatives Datum für die Chat-Liste: Uhrzeit (heute), „Gestern“, sonst TT.MM.(JJJJ)
+static std::string ChatDate(int64_t ts, int64_t now) {
+    if (ts <= 0) return "";
+    if (ts > 100000000000LL) ts /= 1000000000;  // OpenWebUI liefert teils Nanosekunden
+    std::time_t t = static_cast<std::time_t>(ts), n = static_cast<std::time_t>(now);
+    std::tm a{}, b{};
+    localtime_r(&t, &a);
+    localtime_r(&n, &b);
+    char buf[32];
+    std::tm y = b;
+    y.tm_mday -= 1;
+    std::time_t yt = std::mktime(&y);
+    std::tm yd{};
+    localtime_r(&yt, &yd);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) {
+        std::snprintf(buf, sizeof buf, "%s, %02d:%02d", Tr(StrId::Today), a.tm_hour, a.tm_min);
+    } else if (a.tm_year == yd.tm_year && a.tm_yday == yd.tm_yday) {
+        std::snprintf(buf, sizeof buf, "%s", Tr(StrId::Yesterday));
+    } else if (a.tm_year == b.tm_year) {
+        std::snprintf(buf, sizeof buf, "%02d.%02d.", a.tm_mday, a.tm_mon + 1);
+    } else {
+        std::snprintf(buf, sizeof buf, "%02d.%02d.%04d", a.tm_mday, a.tm_mon + 1, a.tm_year + 1900);
+    }
+    return buf;
+}
+
+void Ui::Impl::OpenChats() {
+    app.LoadChats();
+    screen = Screen::Chats;
+    Build();
+}
+
+void Ui::Impl::BuildChats() {
+    BuildStatusBar(root);
+    Header(root, Tr(StrId::Chats));
+    list.obj = ListBox(root, kStatusH + 96);
+
+    lv_obj_t* nw = Row(list.obj);
+    lv_obj_t* plus = Label(nw, "+  " + std::string(Tr(StrId::NewChatLong)), F().body_b, Ink());
+    lv_obj_align(plus, LV_ALIGN_LEFT_MID, 0, 0);
+    OnClick(nw, [this] {
+        app.NewChat();
+        screen = Screen::Conversation;
+        Build();
+    });
+
+    const auto& chats = app.chats();
+    int64_t now = app.unix_now();
+    for (const auto& c : chats) {
+        lv_obj_t* r = Row(list.obj);
+        bool current = c.id == app.chat_id();
+        lv_obj_t* t = Label(r, c.title.empty() ? "…" : c.title, F().body_b, Ink());
+        lv_obj_set_size(t, kW - 2 * kPadX - 60, 34);  // eine Zeile, Rest als …
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_t* d = Label(r, ChatDate(c.updated_at, now), F().small, Muted());
+        lv_obj_set_pos(d, 0, 40);
+        if (current) {
+            lv_obj_t* check = Label(r, "✓", F().h1, Ink());
+            lv_obj_align(check, LV_ALIGN_RIGHT_MID, 0, 0);
+        }
+        std::string id = c.id;
+        OnClick(r, [this, id, current] {
+            if (!current) app.OpenChat(id);
+            screen = Screen::Conversation;
+            Build();
+        });
+    }
+    if (app.chats_loading()) {
+        lv_obj_t* l = Label(list.obj, Tr(StrId::Loading), F().body, Muted());
+        lv_obj_set_style_pad_top(l, 24, 0);
+    } else if (chats.empty()) {
+        lv_obj_t* l = Label(list.obj, Tr(StrId::NoChats), F().body, Muted());
+        lv_obj_set_style_pad_top(l, 24, 0);
+    } else if (app.chats_more()) {
+        lv_obj_t* r = Row(list.obj);
+        lv_obj_set_style_border_side(r, LV_BORDER_SIDE_NONE, 0);
+        lv_obj_t* more = Button(r, Tr(StrId::LoadMore), false, 300, 64);
+        lv_obj_center(more);
+        OnClick(more, [this] { app.LoadChats(true); });
+    }
 }
 
 void Ui::Impl::BuildNetwork() {

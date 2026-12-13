@@ -67,7 +67,7 @@ AppController::AppController(Platform& p, AppConfig cfg)
 
 AppController::~AppController() {
     p_.audio_out.on_idle = nullptr;
-    for (uint32_t id : {chat_req_, stt_req_, followup_req_, save_req_})
+    for (uint32_t id : {chat_req_, stt_req_, followup_req_, save_req_, chats_req_, open_req_})
         if (id) p_.http.Cancel(id);
     for (auto& t : tts_)
         if (t.req && !t.done) p_.http.Cancel(t.req);
@@ -229,6 +229,12 @@ void AppController::SubmitText(std::string text) {
     StartTurn(std::move(text));
 }
 
+void AppController::AskNews() {
+    force_web_ = true;
+    SubmitText(Tr(StrId::NewsPrompt));
+    if (fsm_.state() != ConvState::Thinking) force_web_ = false;  // nicht gesendet (z. B. kein Netz)
+}
+
 void AppController::ChooseFollowUp(size_t index) {
     if (index >= follow_ups_.size()) return;
     std::string q = follow_ups_[index];
@@ -241,9 +247,11 @@ void AppController::StartTurn(std::string text) {
 
     ChatRequestOptions opt;
     opt.model = cfg_.model;
-    opt.web_search = cfg_.web_search;
+    opt.web_search = cfg_.web_search || force_web_;
+    force_web_ = false;
     opt.voice_optimized = cfg_.voice_optimized && cfg_.speech;
     opt.language = cfg_.lang == UiLang::De ? "de" : "en";
+    if (const ModelInfo* m = current_model()) opt.tool_ids = m->tool_ids;
     for (const auto& m : messages_)
         if (!m.text.empty()) opt.messages.push_back({m.role, m.text});
     opt.messages.push_back({"user", text});
@@ -255,6 +263,7 @@ void AppController::StartTurn(std::string text) {
     sse_.Reset();
     decoder_.Reset();
     splitter_.Reset();
+    filter_.Reset();
     tts_.clear();
     next_play_ = 0;
     stream_done_ = false;
@@ -302,8 +311,14 @@ void AppController::StartTurn(std::string text) {
          }});
 }
 
-void AppController::OnDelta(std::string_view d) {
+void AppController::OnDelta(std::string_view raw) {
     if (messages_.empty() || !messages_.back().streaming) return;
+    // Werkzeugaufrufe als Text, Denkprozess usw. weder zeigen noch vorlesen
+    bool was_inside = filter_.inside();
+    std::string visible = filter_.Feed(raw);
+    if (filter_.inside() != was_inside) Notify(kDirtyState);
+    if (visible.empty()) return;
+    std::string_view d = visible;
     if (messages_.back().text.empty() && latency_.first_token < 0) {
         latency_.first_token = p_.system.NowMs() - turn_start_;
         fsm_.Handle(ConvEvent::FirstToken);
@@ -324,6 +339,10 @@ void AppController::OnStreamEnd(bool ok) {
         SetError(StrId::RequestFailed, msg);
         fsm_.Handle(ConvEvent::Failure);
         return;
+    }
+    if (std::string rest = filter_.Finish(); !rest.empty()) {
+        a.text += rest;
+        if (speech_this_turn_) splitter_.Feed(rest);
     }
     if (speech_this_turn_) splitter_.Flush();
     stream_done_ = true;
@@ -377,7 +396,9 @@ void AppController::NewChat() {
     follow_ups_.clear();
     turns_.clear();
     chat_id_.clear();
+    base_parent_.clear();
     save_pending_ = false;
+    ++chat_gen_;
     error_.reset();
     Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
 }
@@ -526,15 +547,82 @@ void AppController::SaveChat() {
     auto head = std::make_shared<HttpHead>();
     auto resp = std::make_shared<std::string>();
     bool is_new = chat_id_.empty();
-    save_req_ = Send(MakeRequest("POST", path, BuildChatSave(title, cfg_.model, turns_)),
+    // Geladener Chat: nur neue Nachrichten anhängen, Titel und Zweige aus der Weboberfläche bleiben
+    std::string body = base_parent_.empty() ? BuildChatSave(title, cfg_.model, turns_)
+                                            : BuildChatExtend(base_parent_, cfg_.model, turns_);
+    save_req_ = Send(MakeRequest("POST", path, std::move(body)),
         {[head](const HttpHead& h) { *head = h; },
          [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
-         [this, head, resp, is_new](HttpError e) {
+         [this, head, resp, is_new, gen = chat_gen_](HttpError e) {
              save_req_ = 0;
+             if (gen != chat_gen_) {  // inzwischen neuer Chat: dessen Stand speichern, alte ID verwerfen
+                 if (save_pending_) SaveChat();
+                 return;
+             }
              if (e == HttpError::None && head->status == 200 && is_new)
                  if (auto id = ParseChatId(*resp)) chat_id_ = *id;
              // Fehler beim Speichern stören das Gespräch nicht; nächster Durchlauf speichert erneut.
              if (save_pending_) SaveChat();
+         }});
+}
+
+void AppController::LoadChats(bool more) {
+    if (chats_req_) return;
+    if (!more) chats_page_ = 0;
+    int page = chats_page_ + 1;
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    chats_req_ = Send(MakeRequest("GET", "/api/v1/chats/?page=" + std::to_string(page)),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
+         [this, head, resp, more, page](HttpError e) {
+             chats_req_ = 0;
+             if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) {
+                 HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
+                 Notify(kDirtyChats);
+                 return;
+             }
+             auto list = ParseChatList(*resp);
+             if (!more) chats_.clear();
+             chats_more_ = !list.empty();
+             chats_page_ = page;
+             for (auto& c : list) chats_.push_back(std::move(c));
+             Notify(kDirtyChats);
+         }});
+    Notify(kDirtyChats);
+}
+
+void AppController::OpenChat(const std::string& id) {
+    if (open_req_) p_.http.Cancel(open_req_);
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    open_req_ = Send(MakeRequest("GET", "/api/v1/chats/" + id),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < (4u << 20)) resp->append(d); },
+         [this, head, resp](HttpError e) {
+             open_req_ = 0;
+             std::optional<LoadedChat> chat;
+             if (e == HttpError::None && head->status == 200 && IsJsonContentType(head->content_type))
+                 chat = ParseChat(*resp);
+             if (!chat) {
+                 HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
+                 return;
+             }
+             NewChat();  // laufendes Gespräch beenden, Zustand leeren
+             chat_id_ = chat->id;
+             for (auto& m : chat->path) {
+                 std::string text = m.role == "assistant" ? StripHiddenBlocks(m.content) : m.content;
+                 messages_.push_back({m.id, m.role, std::move(text), {}, false, false});
+             }
+             if (!chat->path.empty()) base_parent_ = chat->path.back().id;
+             // Assistent des Chats übernehmen, wenn es ihn auf der Instanz (noch) gibt
+             for (const auto& mi : models_)
+                 if (mi.id == chat->model && cfg_.model != mi.id) {
+                     cfg_.model = mi.id;
+                     p_.storage.Set("model", mi.id);
+                     Notify(kDirtyModels);
+                 }
+             Notify(kDirtyMessages | kDirtyFollowUps);
          }});
 }
 

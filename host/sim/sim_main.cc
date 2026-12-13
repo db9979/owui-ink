@@ -291,6 +291,37 @@ int main(int argc, char** argv) {
         std::printf("Touch-Test: %s\n", chat && chat->req.body.find("\"test\"") != std::string::npos ? "OK" : "FEHLER");
         if (!chat || chat->req.body.find("\"test\"") == std::string::npos) return 1;
     }
+    {
+        // Verlauf: Liste, Chat öffnen, weiterführen; Werkzeug läuft
+        Session s(disp, UiLang::De);
+        s.ui->Show(ui::Screen::Conversation);
+        Tap(W - 24 - 75, H - 64);  // „Chats“
+        int64_t now = s.f.sys.unix_s;
+        std::string list = "[{\"id\":\"c1\",\"title\":\"Frauenkirche Dresden\",\"updated_at\":" + std::to_string(now - 3600) +
+                           "},{\"id\":\"c2\",\"title\":\"Rezept Linsensuppe\",\"updated_at\":" + std::to_string(now - 90000) +
+                           "},{\"id\":\"c3\",\"title\":\"Zugverbindung nach Wien über München und Salzburg\",\"updated_at\":" +
+                           std::to_string(now - 6 * 86400) + "},{\"id\":\"c4\",\"title\":\"Steuererklärung 2025\",\"updated_at\":" +
+                           std::to_string(now - 400 * 86400) + "}]";
+        if (auto* r = s.f.http.Find("/api/v1/chats/?page=1")) s.f.http.Respond(r->id, 200, "application/json", {list});
+        Shot("19_chats", "Verlauf: Chats aus OpenWebUI");
+        Tap(W / 2, 56 + 96 + 125);  // erster Chat unter „Neuer Chat“
+        if (auto* r = s.f.http.Find("/api/v1/chats/c1"))
+            s.f.http.Respond(r->id, 200, "application/json", {R"({"id":"c1","title":"Frauenkirche Dresden","chat":{"models":["ink-assistant"],"history":{"currentId":"a1","messages":{"u1":{"id":"u1","parentId":null,"role":"user","content":"Wann wurde die Frauenkirche wieder aufgebaut?"},"a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Der **Wiederaufbau** dauerte von 1994 bis 2005. Geweiht wurde sie am 30. Oktober 2005."}}}}})"});
+        Shot("20_chat_geoeffnet", "Alten Chat geöffnet – weiterreden");
+        s.app->SubmitText("Wer hat das bezahlt?");
+        if (auto* c = s.f.http.Find("/api/chat/completions")) {
+            PendingRequest r = *c;
+            r.h.on_head({200, "text/event-stream"});
+            r.h.on_data(Sse("<tool_call> <function=kiwix_suchen> <parameter=q> Frauenkirche Finanzierung"));
+            Shot("21_werkzeug", "Assistent nutzt ein Werkzeug (Rohtext verborgen)");
+        }
+        std::printf("Verlauf-Test: %s\n", s.app->chat_id() == "c1" ? "OK" : "FEHLER");
+        if (s.app->chat_id() != "c1") return 1;
+    }
+    {
+        Session s(disp, UiLang::De);
+        Shot("22_schnellstart", "Leeres Gespräch mit Schnellstart");
+    }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());
     return 0;

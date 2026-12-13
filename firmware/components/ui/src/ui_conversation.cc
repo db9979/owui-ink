@@ -186,9 +186,9 @@ void Ui::Impl::BuildConversation() {
     OnEvent(talk, LV_EVENT_PRESSED, [this](lv_event_t*) { app.PttDown(); });
     OnEvent(talk, LV_EVENT_RELEASED, [this](lv_event_t*) { app.PttUp(); });
     OnEvent(talk, LV_EVENT_PRESS_LOST, [this](lv_event_t*) { app.PttUp(); });
-    lv_obj_t* nw = Button(bottom, Tr(StrId::NewChat), false, 150, 72);
-    lv_obj_align(nw, LV_ALIGN_RIGHT_MID, 0, 0);
-    OnClick(nw, [this] { app.NewChat(); });
+    lv_obj_t* chats = Button(bottom, Tr(StrId::Chats), false, 150, 72);
+    lv_obj_align(chats, LV_ALIGN_RIGHT_MID, 0, 0);
+    OnClick(chats, [this] { OpenChats(); });
 
     RenderMessages();
     RenderFollowUps();
@@ -295,9 +295,11 @@ void Ui::Impl::UpdateTail(bool new_anchor) {
 void Ui::Impl::RenderFollowUps() {
     if (!content) return;
     const auto& fu = app.follow_ups();
-    bool show = app.state() == ConvState::Idle && !fu.empty();
-    std::string key;
-    if (show)
+    bool idle = app.state() == ConvState::Idle;
+    bool quick = idle && app.messages().empty();  // leeres Gespräch: Schnellstart anbieten
+    bool show = quick || (idle && !fu.empty());
+    std::string key = quick ? "#quick" : "";
+    if (show && !quick)
         for (auto& f : fu) key += f + "\n";
     if (key == followups_key) return;
     followups_key = key;
@@ -309,8 +311,8 @@ void Ui::Impl::RenderFollowUps() {
     followups = Box(content);
     lv_obj_set_size(followups, lv_pct(100), LV_SIZE_CONTENT);
     SetFlexCol(followups, 12);
-    Label(followups, Tr(StrId::Suggestions), F().small_b, Muted());
-    for (size_t i = 0; i < fu.size(); ++i) {
+    Label(followups, Tr(quick ? StrId::QuickActions : StrId::Suggestions), F().small_b, Muted());
+    auto chip_for = [this](const std::string& text, std::function<void()> fn) {
         lv_obj_t* chip = Box(followups);
         lv_obj_set_size(chip, lv_pct(100), LV_SIZE_CONTENT);
         lv_obj_set_style_border_width(chip, 2, 0);
@@ -321,10 +323,16 @@ void Ui::Impl::RenderFollowUps() {
         lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(chip, Paper(), 0);
         lv_obj_set_style_bg_color(chip, Wash(), LV_STATE_PRESSED);
-        lv_obj_t* l = Label(chip, "→  " + fu[i], F().body, Ink());
+        lv_obj_t* l = Label(chip, "→  " + text, F().body, Ink());
         lv_obj_set_width(l, lv_pct(100));
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-        OnClick(chip, [this, i] { app.ChooseFollowUp(i); });
+        OnClick(chip, std::move(fn));
+    };
+    if (quick) {
+        chip_for(Tr(StrId::News), [this] { app.AskNews(); });
+        chip_for(Tr(StrId::Chats), [this] { OpenChats(); });
+    } else {
+        for (size_t i = 0; i < fu.size(); ++i) chip_for(fu[i], [this, i] { app.ChooseFollowUp(i); });
     }
     UpdateTail(false);  // Vorschläge stehen vor dem Leerraum
 }
@@ -336,8 +344,14 @@ void Ui::Impl::RenderState() {
     bool stop = false;
     switch (s) {
         case ConvState::Transcribing: txt = Tr(StrId::Transcribing); stop = true; break;
-        case ConvState::Thinking: txt = Tr(StrId::Thinking); stop = true; break;
-        case ConvState::Answering: txt = app.config().speech ? Tr(StrId::Speaking) : ""; stop = true; break;
+        case ConvState::Thinking:
+            txt = Tr(app.tool_running() ? StrId::ToolRunning : StrId::Thinking);
+            stop = true;
+            break;
+        case ConvState::Answering:
+            txt = app.tool_running() ? Tr(StrId::ToolRunning) : app.config().speech ? Tr(StrId::Speaking) : "";
+            stop = true;
+            break;
         default: break;
     }
     lv_label_set_text(strip_label, txt);

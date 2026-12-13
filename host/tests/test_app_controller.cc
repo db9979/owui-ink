@@ -275,6 +275,92 @@ static void TestMultipart() {
     CHECK_EQ(m, std::string(kExpected, sizeof kExpected - 1));
 }
 
+static const char* kToolModelsJson = R"({"data":[
+  {"id":"kiwix-bot","name":"Kiwix","owned_by":"openai","preset":true,
+   "info":{"base_model_id":"mock-gpt","meta":{"toolIds":["kiwix_suchen","wetter"]}}}]})";
+
+static void TestToolsHiddenAndSent() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    app.Start();
+    f.http.Respond(f.http.Find("/api/models")->id, 200, "application/json", {kToolModelsJson});
+    app.SubmitText("Frauenkirche?");
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat != nullptr);
+    if (!chat) return;
+    CHECK(Contains(chat->req.body, "\"tool_ids\":[\"kiwix_suchen\",\"wetter\"]"));
+    CHECK(Contains(chat->req.body, "\"function_calling\":\"legacy\""));
+    bool saw_tool = false;
+    app.on_change = [&](uint32_t) { if (app.tool_running()) saw_tool = true; };
+    f.http.Respond(chat->id, 200, "text/event-stream",
+                   {Sse("<tool_"), Sse("call> <function=kiwix_suchen> <parameter=q> Frauenkirche"),
+                    Sse(" </tool_call>"), Sse("Die Frauenkirche steht in Dresden."), kSseEnd});
+    CHECK(saw_tool);
+    CHECK(!app.tool_running());
+    CHECK_EQ(app.messages().back().text, std::string("Die Frauenkirche steht in Dresden."));
+    for (auto& r : f.http.reqs)
+        if (Contains(r.req.url, "/audio/speech")) CHECK(!Contains(r.req.body, "tool_call") && !Contains(r.req.body, "kiwix"));
+}
+
+static void TestHistoryOpenAndContinue() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.LoadChats();
+    auto* list = f.http.Find("/api/v1/chats/?page=1");
+    CHECK(list != nullptr);
+    if (!list) return;
+    f.http.Respond(list->id, 200, "application/json",
+                   {R"([{"id":"c-old","title":"Dresden","updated_at":1797000000},{"id":"c-2","title":"Rezept","updated_at":1796000000}])"});
+    CHECK_EQ(app.chats().size(), size_t{2});
+    CHECK(app.chats_more());
+    app.LoadChats(true);
+    auto* list2 = f.http.Find("/api/v1/chats/?page=2");
+    CHECK(list2 != nullptr);
+    if (list2) f.http.Respond(list2->id, 200, "application/json", {"[]"});
+    CHECK_EQ(app.chats().size(), size_t{2});
+    CHECK(!app.chats_more());
+
+    app.OpenChat("c-old");
+    auto* get = f.http.Find("/api/v1/chats/c-old");
+    CHECK(get != nullptr);
+    if (!get) return;
+    f.http.Respond(get->id, 200, "application/json", {R"({"id":"c-old","title":"Dresden","chat":{"models":["mock-gpt"],
+      "history":{"currentId":"a1","messages":{
+        "u1":{"id":"u1","parentId":null,"role":"user","content":"Wo ist die Frauenkirche?"},
+        "a1":{"id":"a1","parentId":"u1","role":"assistant","content":"<details type=\"tool_calls\">x</details>In Dresden."}}}}})"});
+    CHECK_EQ(app.chat_id(), std::string("c-old"));
+    CHECK_EQ(app.messages().size(), size_t{2});
+    if (app.messages().size() == 2) CHECK_EQ(app.messages()[1].text, std::string("In Dresden."));
+    CHECK(app.current_model() && app.current_model()->id == "mock-gpt");
+
+    app.SubmitText("Wann gebaut?");
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat && Contains(chat->req.body, "Wo ist die Frauenkirche?"));
+    if (chat) f.http.Respond(chat->id, 200, "text/event-stream", {Sse("1743 fertig."), kSseEnd});
+    CHECK_EQ(f.http.CountPath("/api/v1/chats/new"), size_t{0});
+    auto* save = f.http.Find("/api/v1/chats/c-old");
+    CHECK(save != nullptr);
+    if (save) {
+        CHECK(Contains(save->req.body, "\"parentId\":\"a1\""));
+        CHECK(!Contains(save->req.body, "\"title\""));
+    }
+}
+
+static void TestLateSaveAfterNewChat() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.SubmitText("Hallo");
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "text/event-stream", {Sse("Hi."), kSseEnd});
+    auto* save = f.http.Find("/api/v1/chats/new");
+    CHECK(save != nullptr);
+    uint32_t sid = save ? save->id : 0;
+    app.NewChat();
+    if (sid) f.http.Respond(sid, 200, "application/json", {R"({"id":"c-late"})"});
+    CHECK(app.chat_id().empty());
+}
+
 int main() {
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();
@@ -286,5 +372,8 @@ int main() {
     TestNoSpeechAndNetwork();
     TestNewChatAndModelSwitch();
     TestMultipart();
+    TestToolsHiddenAndSent();
+    TestHistoryOpenAndContinue();
+    TestLateSaveAfterNewChat();
     TEST_MAIN_END();
 }

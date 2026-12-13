@@ -84,8 +84,11 @@ struct Ui::Impl {
     void BuildKeyboard();
     void SetKeyboardLayer(int layer, bool shift);
     void KeyPressed(const char* txt);
+    void SubmitKeyboard();
 
     void BuildAssistants();
+    void BuildChats();
+    void OpenChats();
     void BuildNetwork();
     void BuildDock();
     void BuildSetup();

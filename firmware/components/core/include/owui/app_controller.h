@@ -17,6 +17,7 @@
 #include "owui/platform.h"
 #include "owui/sentence_splitter.h"
 #include "owui/sse_parser.h"
+#include "owui/stream_filter.h"
 
 namespace owui {
 
@@ -51,7 +52,7 @@ struct AppError {
 
 enum Dirty : uint32_t {
     kDirtyState = 1, kDirtyMessages = 2, kDirtyFollowUps = 4, kDirtyModels = 8,
-    kDirtyError = 16, kDirtyNet = 32,
+    kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64,
 };
 
 class AppController {
@@ -77,6 +78,10 @@ public:
     void SetWebSearch(bool on);
     void DismissError();
     void Retry();                         // letzte Frage nach einem Fehler erneut senden
+    // Verlauf aus OpenWebUI
+    void LoadChats(bool more = false);    // erste bzw. nächste Seite der Chat-Liste
+    void OpenChat(const std::string& id); // alten Chat laden und dort weitermachen
+    void AskNews();                       // Schnellaktion: heutige Nachrichten, immer mit Websuche
 
     // Zustand
     ConvState state() const { return fsm_.state(); }
@@ -90,6 +95,11 @@ public:
     const DataUsage& data_usage() const { return usage_; }
     const std::string& chat_id() const { return chat_id_; }
     const AppConfig& config() const { return cfg_; }
+    int64_t unix_now() const { return p_.system.UnixSeconds(); }
+    const std::vector<ChatSummary>& chats() const { return chats_; }
+    bool chats_loading() const { return chats_req_ != 0; }
+    bool chats_more() const { return chats_more_; }
+    bool tool_running() const { return filter_.inside(); }  // Modell schreibt gerade einen verborgenen Block
 
     // Messpunkte für das Latenz-Budget (ms seit Start des Durchlaufs, -1 = noch nicht)
     struct Latency { int64_t transcript = -1, first_token = -1, first_audio = -1; };
@@ -160,6 +170,16 @@ private:
     std::vector<ChatTurn> turns_;
     bool save_pending_ = false;
     std::vector<uint32_t> owned_reqs_;  // zum Aufräumen im Destruktor
+    uint32_t chat_gen_ = 0;             // zählt neue Chats: späte Antworten des alten Chats ignorieren
+    bool force_web_ = false;
+    std::string base_parent_;           // geladener Chat: letzte Nachricht des Zweigs (neue hängen dort an)
+    StreamTagFilter filter_;
+
+    // Chat-Liste
+    std::vector<ChatSummary> chats_;
+    uint32_t chats_req_ = 0, open_req_ = 0;
+    int chats_page_ = 0;
+    bool chats_more_ = false;
 };
 
 // multipart/form-data mit einer Datei (für die Transkription)

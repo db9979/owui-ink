@@ -295,7 +295,7 @@ def ota_image(version: str):
 DEVICE_PATHS = re.compile(
     r"^api/(models|version|chat/completions"
     r"|v1/audio/(speech|transcriptions)"
-    r"|v1/chats/(new|[A-Za-z0-9-]{1,64})"
+    r"|v1/chats/(new|[A-Za-z0-9-]{1,64})?"
     r"|v1/system_model/follow_up/completions"
     r"|v1/files/[A-Za-z0-9-]{1,64}/content)$")
 _device_client: httpx.AsyncClient | None = None
@@ -336,10 +336,13 @@ async def device_proxy(path: str, request: Request):
     if ct := request.headers.get("content-type"):
         headers["Content-Type"] = ct
     body = await request.body() if request.method == "POST" else None
+    params = None
+    if path == "api/v1/chats/" and (page := request.query_params.get("page", "")).isdigit():
+        params = {"page": page}  # Chat-Liste: nur die Seitenzahl weiterreichen
     client = _owui_client()
     try:
         upstream = await client.send(client.build_request(request.method, f"{OWUI_URL}/{path}", headers=headers,
-                                                          content=body), stream=True)
+                                                          params=params, content=body), stream=True)
     except httpx.HTTPError as e:
         return _device_error("connect", f"OpenWebUI nicht erreichbar: {type(e).__name__}")
 

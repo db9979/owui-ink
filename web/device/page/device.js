@@ -253,7 +253,16 @@
   talk.addEventListener('pointercancel', () => setTalk(false));
   const typing = (e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) && e.target.type !== 'checkbox';
   document.addEventListener('keydown', (e) => {
-    if (typing(e) || e.repeat) { if (e.code === 'Space' && !typing(e)) e.preventDefault(); return; }
+    if (typing(e)) return;
+    // Bildschirmtastatur offen: echte Tastatur tippt mit (Enter sendet)
+    if (M && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      let done = 0;
+      if (e.key === 'Enter') done = M._owui_kb_submit();
+      else if (e.key === 'Backspace') done = M._owui_kb_back();
+      else if (e.key.length === 1) done = M.ccall('owui_kb_input', 'number', ['string'], [e.key]);
+      if (done) { e.preventDefault(); return; }
+    }
+    if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
     if (e.code === 'Space') { e.preventDefault(); setTalk(true); }
     else if (e.code === 'PageDown' || e.code === 'ArrowDown') { e.preventDefault(); key(KEY.Next, true); key(KEY.Next, false); }
     else if (e.code === 'PageUp' || e.code === 'ArrowUp') { e.preventDefault(); key(KEY.Prev, true); key(KEY.Prev, false); }

@@ -69,6 +69,17 @@ enum class StrId : unsigned {
     HintNotOpenWebUi,
     HintAudioSetup,
     HintNoNetwork,
+    Chats,
+    NewChatLong,
+    Loading,
+    NoChats,
+    LoadMore,
+    Today,
+    Yesterday,
+    News,
+    NewsPrompt,
+    ToolRunning,
+    QuickActions,
     Count  // muss letzter Eintrag bleiben
 };
 

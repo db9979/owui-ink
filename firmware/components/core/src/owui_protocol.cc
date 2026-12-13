@@ -72,9 +72,15 @@ std::string BuildChatRequest(const ChatRequestOptions& opt) {
     if (opt.web_search) {
         cJSON* features = cJSON_AddObjectToObject(root.get(), "features");
         cJSON_AddBoolToObject(features, "web_search", true);
-        cJSON* params = cJSON_AddObjectToObject(root.get(), "params");
-        cJSON_AddStringToObject(params, "function_calling", "legacy");
     }
+    if (!opt.tool_ids.empty()) {
+        cJSON* ids = cJSON_AddArrayToObject(root.get(), "tool_ids");
+        for (const auto& t : opt.tool_ids) cJSON_AddItemToArray(ids, cJSON_CreateString(t.c_str()));
+    }
+    // Ohne Socket-Verbindung führt OpenWebUI Werkzeuge, Websuche und Wissen nur im „legacy“-Modus aus
+    // (native Werkzeugaufrufe laufen dort nur für die Weboberfläche). Daher immer legacy.
+    cJSON* params = cJSON_AddObjectToObject(root.get(), "params");
+    cJSON_AddStringToObject(params, "function_calling", "legacy");
     return Print(root.get());
 }
 
@@ -179,6 +185,10 @@ std::vector<ModelInfo> ParseModels(std::string_view json) {
         info.voice = Str(Path(meta, {"voice"}), "voice");
         const cJSON* preset = cJSON_GetObjectItemCaseSensitive(m, "preset");
         info.is_assistant = cJSON_IsTrue(preset) || !Str(Path(m, {"info"}), "base_model_id").empty();
+        const cJSON* t;
+        cJSON_ArrayForEach(t, Path(meta, {"toolIds"})) {
+            if (cJSON_IsString(t) && t->valuestring[0]) info.tool_ids.emplace_back(t->valuestring);
+        }
         // Interne Hilfsmodelle (z. B. Arena) überspringen
         if (Str(m, "owned_by") == "arena") continue;
         out.push_back(std::move(info));
@@ -214,16 +224,22 @@ std::vector<std::string> ParseFollowUps(std::string_view json, size_t limit) {
     return out;
 }
 
-std::string BuildChatSave(std::string_view title, std::string_view model, const std::vector<ChatTurn>& turns) {
+namespace {
+// full: neuer bzw. eigener Chat (Titel, Modelle, lineare Liste); sonst nur neue Nachrichten an einen
+// bestehenden Verlauf anhängen – OpenWebUI führt den Verlauf beim Speichern zusammen.
+std::string BuildSave(std::string_view title, std::string_view model, const std::vector<ChatTurn>& turns,
+                      std::string_view root_parent, bool full) {
     Json root(cJSON_CreateObject());
     cJSON* chat = cJSON_AddObjectToObject(root.get(), "chat");
-    cJSON_AddStringToObject(chat, "title", std::string(title).c_str());
-    cJSON* models = cJSON_AddArrayToObject(chat, "models");
-    cJSON_AddItemToArray(models, cJSON_CreateString(std::string(model).c_str()));
+    if (full) {
+        cJSON_AddStringToObject(chat, "title", std::string(title).c_str());
+        cJSON* models = cJSON_AddArrayToObject(chat, "models");
+        cJSON_AddItemToArray(models, cJSON_CreateString(std::string(model).c_str()));
+    }
     cJSON* history = cJSON_AddObjectToObject(chat, "history");
     cJSON* map = cJSON_AddObjectToObject(history, "messages");
-    cJSON* linear = cJSON_AddArrayToObject(chat, "messages");
-    std::string parent;
+    cJSON* linear = full ? cJSON_AddArrayToObject(chat, "messages") : nullptr;
+    std::string parent(root_parent);
     for (size_t i = 0; i < turns.size(); ++i) {
         const ChatTurn& t = turns[i];
         auto add = [&](const std::string& id, const char* role, const std::string& content,
@@ -244,7 +260,8 @@ std::string BuildChatSave(std::string_view title, std::string_view model, const 
                 cJSON_AddBoolToObject(m, "done", true);
             }
             cJSON_AddItemToObject(map, id.c_str(), cJSON_Duplicate(m, true));
-            cJSON_AddItemToArray(linear, m);
+            if (linear) cJSON_AddItemToArray(linear, m);
+            else cJSON_Delete(m);
         };
         std::string next_user = i + 1 < turns.size() ? turns[i + 1].user_id : "";
         add(t.user_id, "user", t.user_content, parent, t.assistant_id);
@@ -254,6 +271,57 @@ std::string BuildChatSave(std::string_view title, std::string_view model, const 
     if (parent.empty()) cJSON_AddNullToObject(history, "currentId");
     else cJSON_AddStringToObject(history, "currentId", parent.c_str());
     return Print(root.get());
+}
+}  // namespace
+
+std::string BuildChatSave(std::string_view title, std::string_view model, const std::vector<ChatTurn>& turns) {
+    return BuildSave(title, model, turns, {}, true);
+}
+
+std::string BuildChatExtend(std::string_view parent_id, std::string_view model, const std::vector<ChatTurn>& turns) {
+    return BuildSave({}, model, turns, parent_id, false);
+}
+
+std::vector<ChatSummary> ParseChatList(std::string_view json) {
+    std::vector<ChatSummary> out;
+    Json j = Parse(json);
+    const cJSON* c;
+    cJSON_ArrayForEach(c, j.get()) {
+        ChatSummary s;
+        s.id = Str(c, "id");
+        if (s.id.empty()) continue;
+        s.title = Str(c, "title");
+        const cJSON* u = cJSON_GetObjectItemCaseSensitive(c, "updated_at");
+        if (cJSON_IsNumber(u)) s.updated_at = static_cast<int64_t>(u->valuedouble);
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+std::optional<LoadedChat> ParseChat(std::string_view json) {
+    Json j = Parse(json);
+    LoadedChat out;
+    out.id = Str(j.get(), "id");
+    if (out.id.empty()) return std::nullopt;
+    out.title = Str(j.get(), "title");
+    const cJSON* chat = cJSON_GetObjectItemCaseSensitive(j.get(), "chat");
+    const cJSON* models = cJSON_GetObjectItemCaseSensitive(chat, "models");
+    if (cJSON_IsArray(models) && cJSON_GetArraySize(models) > 0 && cJSON_IsString(cJSON_GetArrayItem(models, 0)))
+        out.model = cJSON_GetArrayItem(models, 0)->valuestring;
+    const cJSON* map = Path(chat, {"history", "messages"});
+    std::string id = Str(Path(chat, {"history"}), "currentId");
+    // Vom aktuellen Blatt zur Wurzel laufen (das ist der Zweig, den die Weboberfläche zeigt)
+    std::vector<LoadedMessage> rev;
+    for (size_t guard = 0; !id.empty() && guard < 10000; ++guard) {
+        const cJSON* m = cJSON_GetObjectItemCaseSensitive(map, id.c_str());
+        if (!m) break;
+        LoadedMessage lm{id, Str(m, "role"), Str(m, "content")};
+        if (lm.role == "assistant" && out.model.empty()) out.model = Str(m, "model");
+        if (lm.role == "user" || lm.role == "assistant") rev.push_back(std::move(lm));
+        id = Str(m, "parentId");
+    }
+    out.path.assign(rev.rbegin(), rev.rend());
+    return out;
 }
 
 std::optional<std::string> ParseChatId(std::string_view json) {

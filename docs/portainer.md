@@ -106,6 +106,8 @@ den Rest schützt der Hub selbst mit `OWUI_INK_HUB_PASSWORD`.
   Für normale Benutzer zusätzlich die Berechtigung *API-Schlüssel* (`USER_PERMISSIONS_FEATURES_API_KEYS=true`).
 - Spracherkennung und Sprachausgabe: Admin → Einstellungen → **Audio** → STT- und TTS-Engine wählen.
   Das offizielle OpenWebUI-Image enthält das nötige `ffmpeg`.
+- Werkzeuge (z. B. Kiwix, Wetter) im Workspace beim Assistenten anhaken (Modell bearbeiten → *Tools*). Das Gerät
+  schickt genau diese Werkzeuge mit. Funktioniert am besten mit Modellen, die zuverlässig JSON ausgeben können.
 
 ## Hub und OpenWebUI im selben Docker-Host verbinden
 

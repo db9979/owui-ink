@@ -63,7 +63,7 @@ void Ui::SetDeviceStatus(const DeviceStatus& s) {
 void Ui::OnAppChange(uint32_t dirty) {
     impl_->pending |= dirty;
     // Zustandswechsel und Fehler sofort zeigen (Reaktionszeit); Streaming-Text gebündelt in Tick()
-    if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet)) {
+    if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet | kDirtyChats)) {
         impl_->Apply(impl_->pending);
         impl_->pending = 0;
     }
@@ -101,6 +101,26 @@ int Ui::page_count() const { return impl_->content ? impl_->pager.Count() : (imp
 void Ui::SetKeyboardText(const std::string& text) {
     impl_->kb_draft = text;
     if (impl_->ta) lv_textarea_set_text(impl_->ta, text.c_str());
+}
+
+bool Ui::KeyboardInput(const std::string& utf8) {
+    if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
+    impl_->hint = RefreshMode::Fast;
+    lv_textarea_add_text(impl_->ta, utf8.c_str());
+    return true;
+}
+
+bool Ui::KeyboardBackspace() {
+    if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
+    impl_->hint = RefreshMode::Fast;
+    lv_textarea_delete_char(impl_->ta);
+    return true;
+}
+
+bool Ui::KeyboardSubmit() {
+    if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
+    impl_->SubmitKeyboard();
+    return true;
 }
 
 void Ui::OnKey(Key k, bool pressed) {
@@ -165,6 +185,7 @@ void Ui::Impl::Build() {
         case Screen::Network: BuildNetwork(); break;
         case Screen::Dock: BuildDock(); break;
         case Screen::Setup: BuildSetup(); break;
+        case Screen::Chats: BuildChats(); break;
     }
 }
 
@@ -183,6 +204,15 @@ void Ui::Impl::Apply(uint32_t dirty) {
         if (screen == Screen::Dock) return;
     }
     if (screen == Screen::Assistants && (dirty & kDirtyModels)) { Build(); return; }
+    if (screen == Screen::Chats && (dirty & kDirtyChats)) {
+        int page = list.obj ? list.Page() : 1;  // „Weitere laden“: auf der Seite bleiben
+        Build();
+        if (list.obj && page > 1) {
+            lv_obj_update_layout(list.obj);
+            list.ScrollTo((page - 1) * list.Step());
+        }
+        return;
+    }
     if (screen == Screen::Network && (dirty & kDirtyNet)) { Build(); return; }
     if (screen != Screen::Conversation) {
         if (dirty & kDirtyModels) RefreshStatusBar();

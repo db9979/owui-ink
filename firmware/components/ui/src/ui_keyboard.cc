@@ -11,6 +11,7 @@ constexpr const char* kShift = "⇧";
 constexpr const char* kBack = "⌫";
 constexpr const char* kNum = "123";
 constexpr const char* kAbc = "ABC";
+constexpr const char* kEnter = "⏎";
 
 std::string Upper(const std::string& s) {
     // Umlaute (UTF-8, 2 Byte) und ASCII
@@ -41,12 +42,12 @@ void Ui::Impl::SetKeyboardLayer(int layer, bool sh) {
         if (sh)
             for (auto& r : rows)
                 for (auto& k : r) k = Upper(k);
-        rows.push_back({kNum, ",", Tr(StrId::Space), ".", "?"});
+        rows.push_back({kNum, ",", Tr(StrId::Space), ".", "?", kEnter});
     } else {
         rows = {{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
                 {"-", "/", ":", ";", "(", ")", "€", "&", "@", "\""},
                 {"#", "+", "=", "%", "'", "!", "*", "_", kBack},
-                {kAbc, ",", Tr(StrId::Space), ".", "?"}};
+                {kAbc, ",", Tr(StrId::Space), ".", "?", kEnter}};
     }
     kb_text.clear();
     for (auto& r : rows) {
@@ -64,10 +65,11 @@ void Ui::Impl::SetKeyboardLayer(int layer, bool sh) {
         if (s == "\n") continue;
         uint32_t w = 2;
         if (s == Tr(StrId::Space)) w = 8;
-        else if (s == kShift || s == kBack || s == kNum || s == kAbc) w = 3;
+        else if (s == kShift || s == kBack || s == kNum || s == kAbc || s == kEnter) w = 3;
         lv_buttonmatrix_set_button_width(kb, id, w);
         lv_buttonmatrix_set_button_ctrl(kb, id, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
-        if (s == kShift && shift) lv_buttonmatrix_set_button_ctrl(kb, id, LV_BUTTONMATRIX_CTRL_CHECKED);
+        if ((s == kShift && shift) || s == kEnter)  // Senden-Taste immer dunkel hervorgehoben
+            lv_buttonmatrix_set_button_ctrl(kb, id, LV_BUTTONMATRIX_CTRL_CHECKED);
         ++id;
     }
 }
@@ -80,9 +82,18 @@ void Ui::Impl::KeyPressed(const char* txt) {
     if (k == kNum) { SetKeyboardLayer(1, false); return; }
     if (k == kAbc) { SetKeyboardLayer(0, false); return; }
     if (k == kBack) { lv_textarea_delete_char(ta); return; }
+    if (k == kEnter) { SubmitKeyboard(); return; }
     if (k == Tr(StrId::Space)) { lv_textarea_add_char(ta, ' '); return; }
     lv_textarea_add_text(ta, k.c_str());
     if (shift && kb_layer == 0) SetKeyboardLayer(0, false);  // Shift gilt für einen Buchstaben
+}
+
+void Ui::Impl::SubmitKeyboard() {
+    std::string t = lv_textarea_get_text(ta);
+    kb_draft.clear();
+    screen = Screen::Conversation;
+    Build();
+    app.SubmitText(t);
 }
 
 void Ui::Impl::BuildKeyboard() {
@@ -102,13 +113,7 @@ void Ui::Impl::BuildKeyboard() {
     });
     lv_obj_t* send = Button(head, Tr(StrId::Send), true, 190, 64);
     lv_obj_align(send, LV_ALIGN_RIGHT_MID, 0, 0);
-    OnClick(send, [this] {
-        std::string t = lv_textarea_get_text(ta);
-        kb_draft.clear();
-        screen = Screen::Conversation;
-        Build();
-        app.SubmitText(t);
-    });
+    OnClick(send, [this] { SubmitKeyboard(); });
 
     ta = lv_textarea_create(root);
     lv_obj_remove_style_all(ta);

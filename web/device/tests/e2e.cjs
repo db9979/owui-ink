@@ -85,12 +85,38 @@ function check(cond, what) {
   check(s.pages > 1 && s.page === s.pages, `Neue Frage auf frischer Seite (${s.page} / ${s.pages})`);
   await shot('e2e_05_sprachfrage');
 
+  // Echte PC-Tastatur tippt in die Bildschirmtastatur, Enter sendet
+  await tap(99, 1152);
+  await waitFor((s) => s.screen === 'keyboard', 'Tastatur geöffnet');
+  await page.keyboard.type('Danke dir');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await shot('e2e_06_pc_tastatur');
+  await page.keyboard.press('Enter');
+  s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 6, 'Mit Enter gesendet und beantwortet', 20000);
+  check((s.messages[4] || {}).text === 'Danke', `PC-Tastatur getippt: „${(s.messages[4] || {}).text}“`);
+
+  // Verlauf: Chats öffnen, alten Chat laden, weiterreden
+  await tap(585, 1152);
+  await waitFor((s) => s.screen === 'chats', 'Chat-Liste geöffnet');
+  await page.waitForTimeout(400);
+  await shot('e2e_07_chats');
+  await tap(342, 277);
+  s = await waitFor((s) => s.chat_id === 'chat-dresden' && s.messages.length === 2, 'Alten Chat geöffnet');
+  check(/1994/.test((s.messages[1] || {}).text || ''), 'Alte Antwort angezeigt');
+  await page.evaluate(() => window.owuiDevice.submit('Und wer hat das bezahlt?'));
+  s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 4, 'Im alten Chat weitergeredet', 20000);
+  check(s.chat_id === 'chat-dresden', 'Antwort im selben Chat gespeichert');
+  await shot('e2e_08_chat_weiter');
+
   // Fehler-Szenario: Schlüssel ungültig
   await page.selectOption('#fault', 'badkey');
   await page.evaluate(() => window.owuiDevice.submit('Hallo?'));
   s = await waitFor((s) => s.error, 'Fehler wird angezeigt');
   check(s.error && /Schlüssel/.test(s.error.text), `Fehlertext „${s.error && s.error.text}“`);
-  await shot('e2e_06_fehler');
+  await shot('e2e_09_fehler');
 
   check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

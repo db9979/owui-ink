@@ -57,6 +57,18 @@ def _beep_wav(seconds=0.25, freq=660, rate=16000) -> bytes:
 BEEP_WAV = _beep_wav()
 
 
+_NOW = int(time.time())
+MOCK_CHATS = [
+    {"id": "chat-dresden", "title": "Frauenkirche Dresden", "updated_at": _NOW - 3600,
+     "q": "Wann wurde die Frauenkirche wieder aufgebaut?",
+     "a": "Der Wiederaufbau dauerte von 1994 bis 2005; geweiht wurde sie am 30. Oktober 2005."},
+    {"id": "chat-rezept", "title": "Rezept Linsensuppe", "updated_at": _NOW - 86400 - 600,
+     "q": "Rezept für Linsensuppe?", "a": "Linsen, Karotten, Sellerie, Kartoffeln – 40 Minuten köcheln."},
+    {"id": "chat-reise", "title": "Zugverbindung nach Wien", "updated_at": _NOW - 6 * 86400,
+     "q": "Wie komme ich am besten nach Wien?", "a": "Mit dem Nightjet ab München, Ankunft 6:30 Uhr."},
+]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "mock-owui/0.1"
     token_delay = 0.02
@@ -88,6 +100,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"version": "0.14.0-mock"})
         if self.path == "/health":
             return self._json(200, {"status": True})
+        if self.path.startswith("/api/v1/chats/?page="):
+            page = int(self.path.rsplit("=", 1)[1] or 1)
+            return self._json(200, MOCK_CHATS if page == 1 else [])
+        if self.path.startswith("/api/v1/chats/"):
+            cid = self.path.rsplit("/", 1)[1]
+            for c in MOCK_CHATS:
+                if c["id"] == cid:
+                    return self._json(200, {"id": cid, "title": c["title"], "chat": {
+                        "models": ["ink-assistant"], "history": {"currentId": cid + "-a", "messages": {
+                            cid + "-u": {"id": cid + "-u", "parentId": None, "role": "user", "content": c["q"]},
+                            cid + "-a": {"id": cid + "-a", "parentId": cid + "-u", "role": "assistant",
+                                         "content": c["a"]}}}}})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):

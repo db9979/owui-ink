@@ -2,6 +2,23 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.4.0] – 2026-12-13
+
+### Hinzugefügt
+- **Verlauf:** neuer Bildschirm „Chats“ (Taste unten rechts) mit den Chats aus OpenWebUI, Datum als „Heute, 13:29“ /
+  „Gestern“ / Datum, „Weitere laden“. Antippen öffnet den Chat; die nächste Frage wird im selben Chat weitergeführt
+  und ist danach auch in der OpenWebUI-Weboberfläche zu sehen.
+- **Werkzeuge und Wissen der Assistenten:** Das Gerät schickt die Werkzeuge des gewählten Assistenten mit und nutzt
+  den Aufrufweg, über den OpenWebUI sie für API-Clients selbst ausführt. Während ein Werkzeug läuft, steht unten
+  „Nutzt Werkzeug …“.
+- **Tastatur:** Enter-Taste ⏎ zum Senden. Im virtuellen Gerät tippt die echte PC-Tastatur mit (Enter sendet, Rücktaste löscht).
+- **Schnellstart** im leeren Gespräch: „Nachrichten“ (die wichtigsten Meldungen des Tages, immer mit Websuche) und „Chats“.
+
+### Behoben
+- Rohtext wie `<tool_call> <function=…>` oder Denkprozess-Blöcke (`<think>`) erschien in der Antwort und wurde
+  vorgelesen. Solche Blöcke werden jetzt beim Streamen ausgeblendet, auch wenn sie über mehrere Teilstücke verteilt ankommen.
+- Kam die Speicher-Antwort von OpenWebUI erst nach „Neuer Chat“ an, landete die nächste Frage im alten Chat.
+
 ## [0.3.1] – 2026-12-13
 
 ### Behoben

@@ -69,6 +69,17 @@ constexpr const char* kDe[kN] = {
     "Die Adresse in der Einrichtung prüfen – sie muss auf die OpenWebUI-Startseite zeigen.",
     "In OpenWebUI unter Admin → Einstellungen → Audio eine Engine wählen.",
     "WLAN oder 4G unter Netzwerk prüfen.",
+    "Chats",
+    "Neuer Chat",
+    "Lädt …",
+    "Noch keine Chats",
+    "Weitere laden",
+    "Heute",
+    "Gestern",
+    "Nachrichten",
+    "Was sind die wichtigsten Nachrichten von heute? Fasse die 5 wichtigsten Meldungen kurz zusammen, mit Quelle.",
+    "Nutzt Werkzeug …",
+    "Schnellstart",
 };
 
 constexpr const char* kEn[kN] = {
@@ -132,6 +143,17 @@ constexpr const char* kEn[kN] = {
     "Check the address in setup – it must point to the OpenWebUI start page.",
     "Choose an engine in OpenWebUI under Admin → Settings → Audio.",
     "Check Wi-Fi or 4G under Network.",
+    "Chats",
+    "New chat",
+    "Loading …",
+    "No chats yet",
+    "Load more",
+    "Today",
+    "Yesterday",
+    "News",
+    "What are today's top news? Briefly summarize the 5 most important stories, with sources.",
+    "Using a tool …",
+    "Quick start",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

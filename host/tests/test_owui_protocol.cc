@@ -15,8 +15,12 @@ static void TestBuildChatRequest() {
     CHECK(Contains(b, "\"model\":\"ink-assistant\""));
     CHECK(Contains(b, "\"stream\":true"));
     CHECK(Contains(b, "\\\"Wetter\\\"?\\n"));  // korrekt escaped
-    CHECK(!Contains(b, "function_calling"));
+    CHECK(Contains(b, "\"function_calling\":\"legacy\""));  // immer: sonst keine Werkzeuge/Wissen per API
+    CHECK(!Contains(b, "tool_ids"));
     CHECK(!Contains(b, "\"system\""));
+    o.tool_ids = {"kiwix_suchen", "server:mcp:wetter"};
+    CHECK(Contains(BuildChatRequest(o), "\"tool_ids\":[\"kiwix_suchen\",\"server:mcp:wetter\"]"));
+    o.tool_ids.clear();
 
     o.web_search = true;
     o.voice_optimized = true;
@@ -147,7 +151,47 @@ static void TestContentType() {
     CHECK(!IsJsonContentType(""));
 }
 
+static void TestToolIdsAndHistory() {
+    auto models = ParseModels(R"({"data":[{"id":"a","name":"Agent","preset":true,
+        "info":{"base_model_id":"x","meta":{"toolIds":["kiwix_suchen","server:mcp:wetter"]}}}]})");
+    CHECK_EQ(models.size(), size_t{1});
+    if (!models.empty()) CHECK_EQ(models[0].tool_ids.size(), size_t{2});
+
+    auto list = ParseChatList(R"([{"id":"c1","title":"Dresden","updated_at":1765630000,"created_at":1},
+                                  {"id":"c2","title":"Wetter","updated_at":1765620000,"created_at":1}])");
+    CHECK_EQ(list.size(), size_t{2});
+    if (list.size() == 2) {
+        CHECK_EQ(list[0].title, std::string("Dresden"));
+        CHECK_EQ(list[1].updated_at, int64_t{1765620000});
+    }
+
+    // Verlauf mit zwei Zweigen: currentId bestimmt, welcher gezeigt wird
+    auto chat = ParseChat(R"({"id":"c1","title":"Dresden","chat":{"models":["agent"],"history":{"currentId":"a2","messages":{
+        "u1":{"id":"u1","parentId":null,"role":"user","content":"dresden"},
+        "a1":{"id":"a1","parentId":"u1","role":"assistant","content":"<details type=\"tool_calls\">x</details>Die Frauenkirche."},
+        "u2":{"id":"u2","parentId":"a1","role":"user","content":"innen?"},
+        "a2":{"id":"a2","parentId":"u2","role":"assistant","content":"Barock."},
+        "a2b":{"id":"a2b","parentId":"u2","role":"assistant","content":"anderer Zweig"}}}}})");
+    CHECK(chat.has_value());
+    if (chat) {
+        CHECK_EQ(chat->model, std::string("agent"));
+        CHECK_EQ(chat->path.size(), size_t{4});
+        if (chat->path.size() == 4) {
+            CHECK_EQ(chat->path[0].id, std::string("u1"));
+            CHECK_EQ(chat->path[3].content, std::string("Barock."));
+        }
+    }
+
+    // Weiterführen: nur die neuen Nachrichten, verknüpft mit dem letzten des Zweigs, ohne Titel/Liste
+    std::string ext = BuildChatExtend("a2", "agent", {{"u3", "und heute?", "a3", "Offen bis 18 Uhr.", 5}});
+    CHECK(Contains(ext, "\"parentId\":\"a2\""));
+    CHECK(Contains(ext, "\"currentId\":\"a3\""));
+    CHECK(!Contains(ext, "\"title\""));
+    CHECK(!Contains(ext, "\"u1\""));
+}
+
 int main() {
+    TestToolIdsAndHistory();
     TestBuildChatRequest();
     TestStreamDecoder();
     TestCompletionAndTranscription();

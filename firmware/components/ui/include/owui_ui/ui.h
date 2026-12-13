@@ -14,7 +14,7 @@ namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
-enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup };
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats };
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
 struct DeviceStatus {
@@ -52,6 +52,10 @@ public:
     int page() const;
     int page_count() const;
     void SetKeyboardText(const std::string& text);
+    // Echte Tastatur (Browser, später BLE): nur wirksam, solange die Bildschirmtastatur offen ist
+    bool KeyboardInput(const std::string& utf8);
+    bool KeyboardBackspace();
+    bool KeyboardSubmit();
 
     struct Impl;
 
