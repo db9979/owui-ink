@@ -20,6 +20,16 @@ static void TestToolCallHidden() {
              std::string("Vorher  nachher"));
 }
 
+static void TestOtherToolFormats() {
+    StreamTagFilter f;
+    CHECK_EQ(FeedAll(f, {"Ich hole dir die Wetterdaten.\n<tool> <tool_name>wetter</tool_name> </tool>"}),
+             std::string("Ich hole dir die Wetterdaten.\n"));
+    StreamTagFilter g;
+    CHECK_EQ(FeedAll(g, {"A<function_calls><invoke name=\"x\"/></function_calls>B"}), std::string("AB"));
+    StreamTagFilter h;
+    CHECK_EQ(FeedAll(h, {"<toolbox> bleibt"}), std::string("<toolbox> bleibt"));  // nur ganze Namen
+}
+
 static void TestThinkAcrossChunks() {
     StreamTagFilter f;
     std::string out = f.Feed("<thi");
@@ -53,6 +63,7 @@ static void TestUnclosedBlockStaysHidden() {
 
 int main() {
     TestToolCallHidden();
+    TestOtherToolFormats();
     TestThinkAcrossChunks();
     TestDetailsNested();
     TestNormalTextPassesImmediately();

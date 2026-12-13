@@ -7,7 +7,9 @@ namespace owui {
 
 namespace {
 
-constexpr const char* kHidden[] = {"tool_call", "think", "thinking", "reasoning", "details"};
+// Werkzeugaufrufe als Text (je nach Modell unterschiedlich geschrieben), Denkprozess, OpenWebUI-Details
+constexpr const char* kHidden[] = {"tool_call", "tool_calls", "tool", "tool_use", "tool_result", "function_call",
+                                   "function_calls", "think", "thinking", "reasoning", "details"};
 constexpr size_t kMaxTag = 200;  // längster Tag, den wir abwarten (<details type="…" …>)
 
 std::string Lower(std::string_view s) {
