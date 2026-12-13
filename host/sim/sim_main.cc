@@ -1,0 +1,297 @@
+// PC-Simulator: rendert alle Bildschirme der echten Oberfläche (LVGL + AppController) als PNG,
+// 684×1216, auf 16 Graustufen reduziert wie auf dem E-Ink-Panel.
+//   owui_sim <ausgabeordner>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../fakes/fake_platform.h"
+#include "lvgl.h"
+#include "owui/app_controller.h"
+#include "owui_ui/ui.h"
+#include "png_writer.h"
+
+using namespace owui;
+using namespace owui::fake;
+
+namespace {
+
+constexpr int W = 684, H = 1216;
+uint32_t g_ms = 0;
+uint32_t Tick() { return g_ms; }
+
+std::vector<uint8_t> g_fb(W * H, 0xFF);
+RefreshPlanner g_planner;
+ui::Ui* g_ui = nullptr;
+int g_ops_fast = 0, g_ops_quality = 0, g_ops_full = 0;
+
+struct Touch {
+    bool down = false;
+    int x = 0, y = 0;
+} g_touch;
+
+void Flush(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
+    // DIRECT-Modus: px ist der ganze Framebuffer; nur Bereich an den Planer melden
+    (void)px;
+    if (g_ui)
+        g_planner.Invalidate({a->x1, a->y1, a->x2 - a->x1 + 1, a->y2 - a->y1 + 1}, g_ui->refresh_hint());
+    if (lv_display_flush_is_last(d)) {
+        for (auto& op : g_planner.Plan()) {
+            if (op.mode == RefreshMode::Fast) ++g_ops_fast;
+            else if (op.mode == RefreshMode::Quality) ++g_ops_quality;
+            else ++g_ops_full;
+        }
+    }
+    lv_display_flush_ready(d);
+}
+
+void ReadTouch(lv_indev_t*, lv_indev_data_t* data) {
+    data->point.x = g_touch.x;
+    data->point.y = g_touch.y;
+    data->state = g_touch.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+void Pump(int ms = 50) {
+    for (int t = 0; t < ms; t += 10) {
+        g_ms += 10;
+        if (g_ui) g_ui->Tick(g_ms);
+        lv_timer_handler();
+    }
+    lv_refr_now(nullptr);
+}
+
+void Tap(int x, int y) {
+    g_touch = {true, x, y};
+    Pump(60);
+    g_touch.down = false;
+    Pump(60);
+}
+
+std::string g_out;
+std::vector<std::pair<std::string, std::string>> g_shots;
+
+void Shot(const std::string& name, const std::string& caption) {
+    Pump(400);
+    std::vector<uint8_t> q(g_fb.size());
+    for (size_t i = 0; i < g_fb.size(); ++i) q[i] = static_cast<uint8_t>(((g_fb[i] * 15 + 127) / 255) * 17);  // 16 Graustufen
+    std::string file = g_out + "/" + name + ".png";
+    sim::WritePngGray(file, q.data(), W, H, W);
+    g_shots.push_back({name, caption});
+    std::printf("%-28s fast=%d quality=%d full=%d  page %d/%d\n", name.c_str(), g_ops_fast, g_ops_quality, g_ops_full,
+                g_ui ? g_ui->page() : 0, g_ui ? g_ui->page_count() : 0);
+    g_ops_fast = g_ops_quality = g_ops_full = 0;
+}
+
+const char* kAnswerDe =
+    "## Dein Tag\n"
+    "Heute ist es in Berlin **sonnig bei 12 Grad** [1]. Am Nachmittag ziehen Wolken auf.\n\n"
+    "- 10:00 Team-Call mit dem Projektteam\n"
+    "- 13:30 Zahnarzt in der Torstraße\n"
+    "- 18:00 Laufen im Park\n\n"
+    "Denk an einen leichten Schirm – laut Nachrichten [2] kann es abends kurz regnen.";
+const char* kAnswerEn =
+    "## Your day\n"
+    "It is **sunny and 12 °C** in Berlin today [1]. Clouds move in during the afternoon.\n\n"
+    "- 10:00 team call\n- 13:30 dentist\n- 18:00 run in the park\n\n"
+    "Take a light umbrella – the news [2] says it may rain briefly tonight.";
+const char* kSources =
+    R"({"sources":[{"source":{"name":"wetter berlin","type":"web_search"},"document":["a","b"],"metadata":[{"source":"https://www.wetter.de/berlin","title":"Wetter Berlin","link":"https://www.wetter.de/berlin"},{"source":"https://example.org/news","title":"Nachrichten des Tages","link":"https://example.org/news"}]}]})";
+
+struct Session {
+    FakePlatform f;
+    std::unique_ptr<AppController> app;
+    std::unique_ptr<ui::Ui> ui;
+    lv_display_t* disp;
+
+    Session(lv_display_t* d, UiLang lang, bool speech = true) : disp(d) {
+        AppConfig c;
+        c.url_primary = "http://owui.lan:8080";
+        c.url_secondary = "https://owui.example.org";
+        c.api_key = "sk-sim";
+        c.lang = lang;
+        c.speech = speech;
+        app = std::make_unique<AppController>(f.platform, c);
+        ui = std::make_unique<ui::Ui>(*app, d, &g_planner);
+        g_ui = ui.get();
+        app->on_change = [this](uint32_t dirty) { ui->OnAppChange(dirty); };
+        ui::DeviceStatus s;
+        s.time = "14:32";
+        s.date = lang == UiLang::De ? "Sonntag, 13. Dezember" : "Sunday, December 13";
+        s.battery = 82;
+        s.wifi_bars = 3;
+        s.cell_bars = 2;
+        s.ssid = "Zuhause";
+        s.operator_name = "Telekom.de";
+        s.setup_ssid = "OWUI-Ink-4F2A";
+        s.setup_password = "fern-7193-kiesel";
+        ui->SetDeviceStatus(s);
+        app->Start();
+        f.http.Respond(f.http.Find("/api/models")->id, 200, "application/json", {kModelsJson});
+    }
+    ~Session() { g_ui = nullptr; }
+
+    void Ask(const std::string& q, const std::string& answer, bool sources, bool finish = true) {
+        app->SubmitText(q);
+        auto* chat = f.http.Find("/api/chat/completions");
+        std::vector<std::string> chunks;
+        if (sources) chunks.push_back(std::string("data: ") + kSources + "\n\n");
+        for (size_t i = 0; i < answer.size(); i += 40) chunks.push_back(Sse(answer.substr(i, 40)));
+        if (!finish) {
+            PendingRequest r = *chat;
+            r.h.on_head({200, "text/event-stream"});
+            for (auto& c : chunks) r.h.on_data(c);
+            return;
+        }
+        chunks.push_back(kSseEnd);
+        f.http.Respond(chat->id, 200, "text/event-stream", chunks);
+        if (auto* s = f.http.Find("/api/v1/chats/new")) f.http.Respond(s->id, 200, "application/json", {R"({"id":"c1"})"});
+        for (auto* t = f.http.Find("/api/v1/audio/speech"); t; t = f.http.Find("/api/v1/audio/speech"))
+            f.http.Respond(t->id, 200, "audio/mpeg", {"ID3"});
+        f.out.FinishAll();
+    }
+    void FollowUps(const std::string& json) {
+        if (auto* fu = f.http.Find("/api/v1/system_model/follow_up/completions"))
+            f.http.Respond(fu->id, 200, "application/json", {json});
+    }
+};
+
+void WriteIndex() {
+    std::string html = "<!doctype html><meta charset=utf-8><title>OWUI Ink – Simulator</title>"
+                       "<style>body{font-family:system-ui;background:#f4f4f4;margin:24px}figure{display:inline-block;"
+                       "margin:12px;text-align:center}img{width:342px;border:1px solid #999;background:#fff}"
+                       "figcaption{font-size:14px;margin-top:6px}</style><h1>OWUI Ink – Bildschirme aus dem Simulator</h1>";
+    for (auto& [n, c] : g_shots) html += "<figure><img src='" + n + ".png'><figcaption>" + c + "</figcaption></figure>";
+    FILE* f = std::fopen((g_out + "/index.html").c_str(), "wb");
+    if (f) { std::fwrite(html.data(), 1, html.size(), f); std::fclose(f); }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    g_out = argc > 1 ? argv[1] : ".";
+    lv_init();
+    lv_tick_set_cb(Tick);
+    lv_display_t* disp = lv_display_create(W, H);
+    lv_display_set_color_format(disp, LV_COLOR_FORMAT_L8);
+    lv_display_set_buffers(disp, g_fb.data(), nullptr, static_cast<uint32_t>(g_fb.size()), LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(disp, Flush);
+    lv_indev_t* touch = lv_indev_create();
+    lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(touch, ReadTouch);
+
+    const char* fu_de = R"({"choices":[{"message":{"content":"{\"follow_ups\":[\"Wie wird das Wetter morgen?\",\"Erinnere mich um 13 Uhr an den Zahnarzt\",\"Welche Laufstrecke passt heute?\"]}"}}]})";
+    const char* fu_en = R"({"choices":[{"message":{"content":"{\"follow_ups\":[\"What about tomorrow?\",\"Remind me about the dentist at 1 pm\"]}"}}]})";
+
+    {
+        Session s(disp, UiLang::De);
+        s.ui->Show(ui::Screen::Setup);
+        Shot("01_einrichtung", "Einrichtung per QR-Code");
+    }
+    {
+        Session s(disp, UiLang::De);
+        Shot("02_start", "Leerer Gesprächsbildschirm");
+        s.ui->OnKey(ui::Key::Talk, true);
+        Shot("03_zuhoeren", "Sprechtaste gehalten – hört zu");
+        s.ui->OnKey(ui::Key::Talk, false);
+        Shot("04_verstehe", "Loslassen – Spracherkennung läuft");
+        auto* stt = s.f.http.Find("/api/v1/audio/transcriptions");
+        s.f.http.Respond(stt->id, 200, "application/json", {R"({"text":"Was steht heute an?"})"});
+        Shot("05_denkt_nach", "Frage gesendet – denkt nach");
+        auto* chat = s.f.http.Find("/api/chat/completions");
+        PendingRequest r = *chat;  // Kopie: reqs wächst, sobald TTS-Anfragen dazukommen
+        r.h.on_head({200, "text/event-stream"});
+        r.h.on_data(std::string("data: ") + kSources + "\n\n");
+        std::string a = kAnswerDe;
+        r.h.on_data(Sse(a.substr(0, 150)));
+        Shot("06_antwortet", "Antwort kommt an und wird vorgelesen");
+        r.h.on_data(Sse(a.substr(150)));
+        r.h.on_data(kSseEnd);
+        r.h.on_done(HttpError::None);
+        s.f.http.reqs[r.id - 1].finished = true;
+        for (auto* t = s.f.http.Find("/api/v1/audio/speech"); t; t = s.f.http.Find("/api/v1/audio/speech"))
+            s.f.http.Respond(t->id, 200, "audio/mpeg", {"ID3"});
+        s.f.out.FinishAll();
+        s.FollowUps(fu_de);
+        Shot("07_antwort_fertig", "Fertige Antwort mit Quellen und Vorschlägen");
+    }
+    {
+        Session s(disp, UiLang::De);
+        std::string longer;
+        for (int i = 1; i <= 9; ++i)
+            longer += "### Schritt " + std::to_string(i) + "\nEin etwas längerer Absatz, damit die Antwort über mehrere Seiten "
+                      "läuft und das Blättern mit den Tasten sichtbar wird.\n\n";
+        longer += "```\nsudo systemctl restart open-webui\n```\n\n![Diagramm der Architektur](/api/v1/files/abc/content)";
+        s.Ask("Wie richte ich das ein?", longer, false);
+        Shot("08_lange_antwort_s1", "Lange Antwort – Seite 1");
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, true);
+        Shot("09_lange_antwort_weiter", "Weitergeblättert (Code und Bild)");
+    }
+    {
+        Session s(disp, UiLang::De);
+        s.Ask("Was steht heute an?", kAnswerDe, true);
+        s.FollowUps(fu_de);
+        s.ui->Show(ui::Screen::Keyboard);
+        s.ui->SetKeyboardText("Verschieb den Zahnarzt auf 15 Uhr und sag Bescheid");
+        Shot("10_tastatur", "Bildschirmtastatur (QWERTZ mit Umlauten)");
+        s.ui->Show(ui::Screen::Assistants);
+        Shot("11_assistenten", "Assistent wählen");
+        LinkState ls;
+        ls.wifi_up = false;
+        ls.cellular_up = true;
+        s.app->SetLinkState(ls);
+        s.ui->Show(ui::Screen::Network);
+        Shot("12_netzwerk_4g", "Netzwerk: unterwegs über 4G");
+        ui::DeviceStatus d;
+        d.time = "07:45";
+        d.date = "Montag, 14. Dezember";
+        d.battery = 64;
+        d.charging = true;
+        d.docked = true;
+        d.wifi_bars = 4;
+        s.app->SetLinkState(LinkState{true, true, true});
+        s.ui->Show(ui::Screen::Conversation);
+        s.ui->SetDeviceStatus(d);
+        Shot("13_dock", "Docking-Modus");
+    }
+    {
+        Session s(disp, UiLang::De);
+        s.app->SubmitText("Hallo?");
+        auto* chat = s.f.http.Find("/api/chat/completions");
+        s.f.http.Respond(chat->id, 401, "application/json", {R"({"detail":"Not authenticated"})"});
+        Shot("14_fehler_schluessel", "Fehler mit Lösungsweg");
+    }
+    {
+        Session s(disp, UiLang::En);
+        s.Ask("What's on today?", kAnswerEn, true);
+        s.FollowUps(fu_en);
+        Shot("15_en_answer", "English: answer");
+        s.ui->Show(ui::Screen::Keyboard);
+        s.ui->SetKeyboardText("Move the dentist to 3 pm");
+        Shot("16_en_keyboard", "English: QWERTY keyboard");
+    }
+    {
+        // Bedienung per Touch: Tastatur öffnen, tippen, senden
+        Session s(disp, UiLang::De);
+        Tap(24 + 75, H - 64);  // „Tastatur“
+        int kb_top = H - (4 * 84 + 3 * 10 + 24);
+        int key_w = (W - 24) / 11;
+        auto key = [&](int row, int col) { Tap(12 + col * key_w + key_w / 2, kb_top + 12 + row * 94 + 42); };
+        key(0, 4);  // t
+        key(0, 2);  // e
+        key(1, 1);  // s
+        key(0, 4);  // t
+        Shot("17_touch_tippen", "Per Touch getippt");
+        Tap(W - 32 - 95, 56 + 48);  // „Senden“
+        Shot("18_touch_gesendet", "Gesendet");
+        auto* chat = s.f.http.Find("/api/chat/completions");
+        std::printf("Touch-Test: %s\n", chat && chat->req.body.find("\"test\"") != std::string::npos ? "OK" : "FEHLER");
+        if (!chat || chat->req.body.find("\"test\"") == std::string::npos) return 1;
+    }
+    WriteIndex();
+    std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());
+    return 0;
+}

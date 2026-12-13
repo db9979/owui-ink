@@ -77,7 +77,9 @@ AppController::~AppController() {
 
 std::string AppController::NewId() {
     // UUID v4 (OpenWebUI erwartet IDs in diesem Format)
-    uint32_t r[4] = {p_.system.Random(), p_.system.Random(), p_.system.Random(), p_.system.Random()};
+    // unsigned statt uint32_t: auf dem ESP32 ist uint32_t ein long (passt nicht zu %x)
+    const unsigned r[4] = {unsigned(p_.system.Random()), unsigned(p_.system.Random()),
+                           unsigned(p_.system.Random()), unsigned(p_.system.Random())};
     char buf[37];
     std::snprintf(buf, sizeof buf, "%08x-%04x-4%03x-%04x-%04x%08x", r[0], r[1] >> 16, r[1] & 0xFFF,
                   (r[2] >> 16 & 0x3FFF) | 0x8000, r[2] & 0xFFFF, r[3]);
@@ -141,6 +143,15 @@ void AppController::DismissError() {
     error_.reset();
     if (fsm_.state() == ConvState::Error) fsm_.Handle(ConvEvent::Cancel);
     Notify(kDirtyError);
+}
+
+void AppController::Retry() {
+    if (messages_.empty() || messages_.back().role != "user") return;
+    std::string q = messages_.back().text;
+    messages_.pop_back();
+    error_.reset();
+    if (fsm_.state() == ConvState::Error) fsm_.Handle(ConvEvent::Cancel);
+    SubmitText(std::move(q));
 }
 
 // Ordnet einen fehlgeschlagenen Aufruf einer verständlichen Meldung zu.
@@ -468,7 +479,8 @@ void AppController::PttUp() {
 void AppController::Transcribe(std::string wav) {
     // OpenWebUI 0.14 verlangt einen audio/*-Typ und die Endung .wav/.ogg (siehe docs/api-compat.md)
     char boundary[40];
-    std::snprintf(boundary, sizeof boundary, "owuiink%08x%08x", p_.system.Random(), p_.system.Random());
+    std::snprintf(boundary, sizeof boundary, "owuiink%08x%08x", unsigned(p_.system.Random()),
+                  unsigned(p_.system.Random()));
     std::string body = BuildMultipartFile(boundary, "file", "speech.wav", "audio/wav", wav);
     wav.clear();
     auto req = MakeRequest("POST", "/api/v1/audio/transcriptions", std::move(body),
@@ -553,6 +565,38 @@ void AppController::SetLinkState(const LinkState& s) {
     if (link_ != before) urls_.OnLinkChanged();
     policy_ = MakeTransferPolicy(link_, cfg_.data_saver);
     Notify(kDirtyNet);
+}
+
+void AppController::SetNetMode(NetMode m) {
+    cfg_.net_mode = m;
+    p_.storage.Set("net_mode", std::to_string(static_cast<int>(m)));
+    SetLinkState(link_state_);
+}
+
+void AppController::SetDataSaver(DataSaver d) {
+    cfg_.data_saver = d;
+    p_.storage.Set("data_saver", std::to_string(static_cast<int>(d)));
+    SetLinkState(link_state_);
+}
+
+void AppController::SetSpeech(bool on) {
+    cfg_.speech = on;
+    p_.storage.Set("speech", on ? "1" : "0");
+    if (!on && fsm_.speaking()) {  // laufende Sprachausgabe sofort beenden, Text läuft weiter
+        for (auto& t : tts_)
+            if (t.req && !t.done) p_.http.Cancel(t.req);
+        tts_.clear();
+        next_play_ = 0;
+        speech_this_turn_ = false;
+        p_.audio_out.Stop();
+        MaybeSpeechDone();
+    }
+    Notify(kDirtyState);
+}
+
+void AppController::SetWebSearch(bool on) {
+    cfg_.web_search = on;
+    p_.storage.Set("web_search", on ? "1" : "0");
 }
 
 }  // namespace owui

@@ -8,6 +8,8 @@ set(OWUI_CORE_SRCS
     src/owui_protocol.cc
     src/net_policy.cc
     src/app_controller.cc
+    src/markdown_blocks.cc
+    src/eink_refresh.cc
     third_party/cjson/cJSON.c)
 
 if(ESP_PLATFORM)

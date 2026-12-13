@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+// Assistenten, Netzwerk, Dock und Einrichtung.
+#include <cstdio>
+
+#include "owui/sentence_splitter.h"
+#include "ui_impl.h"
+
+namespace owui::ui {
+namespace {
+
+lv_obj_t* ListBox(lv_obj_t* root, int y) {
+    lv_obj_t* l = Box(root);
+    lv_obj_set_pos(l, 0, y);
+    lv_obj_set_size(l, kW, kH - y);
+    lv_obj_set_style_pad_hor(l, kPadX, 0);
+    lv_obj_set_style_pad_bottom(l, 24, 0);
+    SetFlexCol(l, 0);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(l, LV_DIR_NONE);
+    lv_obj_set_scrollbar_mode(l, LV_SCROLLBAR_MODE_OFF);
+    return l;
+}
+
+lv_obj_t* Section(lv_obj_t* parent, const char* title) {
+    lv_obj_t* l = Label(parent, title, F().small_b, Muted());
+    lv_obj_set_style_pad_top(l, 22, 0);
+    lv_obj_set_style_pad_bottom(l, 6, 0);
+    return l;
+}
+
+lv_obj_t* Row(lv_obj_t* parent) {
+    lv_obj_t* r = Box(parent);
+    lv_obj_set_size(r, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(r, 18, 0);
+    lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(r, 2, 0);
+    lv_obj_set_style_border_color(r, Line(), 0);
+    lv_obj_set_style_bg_color(r, Wash(), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
+    return r;
+}
+
+std::string FormatBytes(uint64_t b) {
+    char buf[32];
+    if (b >= (1ull << 30)) std::snprintf(buf, sizeof buf, "%.1f GB", static_cast<double>(b) / (1ull << 30));
+    else std::snprintf(buf, sizeof buf, "%.0f MB", static_cast<double>(b) / (1ull << 20));
+    return buf;
+}
+
+}  // namespace
+
+void Ui::Impl::BuildAssistants() {
+    BuildStatusBar(root);
+    Header(root, Tr(StrId::ChooseAssistant));
+    list.obj = ListBox(root, kStatusH + 96);
+    bool any_assist = false, any_model = false;
+    for (const auto& m : app.models()) (m.is_assistant ? any_assist : any_model) = true;
+    for (int pass = 0; pass < 2; ++pass) {
+        bool assist = pass == 0;
+        if (assist ? !any_assist : !any_model) continue;
+        Section(list.obj, Tr(assist ? StrId::Assistants : StrId::Models));
+        for (const auto& m : app.models()) {
+            if (m.is_assistant != assist) continue;
+            lv_obj_t* r = Row(list.obj);
+            lv_obj_t* name = Label(r, m.name, F().body_b, Ink());
+            lv_obj_set_width(name, kW - 2 * kPadX - 70);
+            lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+            if (!m.description.empty()) {
+                lv_obj_t* d = Label(r, m.description, F().small, Muted());
+                lv_obj_set_width(d, kW - 2 * kPadX - 70);
+                lv_obj_set_pos(d, 0, 38);
+                lv_label_set_long_mode(d, LV_LABEL_LONG_MODE_DOTS);
+            }
+            if (m.id == app.config().model) {
+                lv_obj_t* check = Label(r, "✓", F().h1, Ink());
+                lv_obj_align(check, LV_ALIGN_RIGHT_MID, 0, 0);
+            }
+            std::string id = m.id;
+            OnClick(r, [this, id] {
+                app.SelectModel(id);
+                screen = Screen::Conversation;
+                Build();
+            });
+        }
+    }
+    if (app.models().empty()) Label(list.obj, Tr(StrId::InstanceUnreachable), F().body, Muted());
+}
+
+void Ui::Impl::BuildNetwork() {
+    BuildStatusBar(root);
+    Header(root, Tr(StrId::Network));
+    list.obj = ListBox(root, kStatusH + 96);
+    const AppConfig& cfg = app.config();
+
+    Section(list.obj, Tr(StrId::Connection));
+    struct Opt { NetMode mode; StrId label; };
+    for (Opt o : {Opt{NetMode::Auto, StrId::NetworkAuto}, Opt{NetMode::WifiOnly, StrId::WifiOnly},
+                  Opt{NetMode::CellularOnly, StrId::CellularOnly}}) {
+        if (o.mode == NetMode::CellularOnly && !dev.cellular_present) continue;
+        lv_obj_t* r = Row(list.obj);
+        lv_obj_t* radio = Label(r, cfg.net_mode == o.mode ? "●" : "○", F().h2, Ink());
+        lv_obj_align(radio, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_t* l = Label(r, Tr(o.label), F().body, Ink());
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 50, 0);
+        NetMode mode = o.mode;
+        OnClick(r, [this, mode] { app.SetNetMode(mode); });
+    }
+
+    auto card = [&](const char* title, const std::string& name, bool up, bool active, int bars) {
+        lv_obj_t* r = Row(list.obj);
+        lv_obj_t* t = Label(r, title, F().body_b, Ink());
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, 0, 0);
+        std::string sub = name.empty() ? "" : name + "  ·  ";
+        sub += up ? (active ? Tr(StrId::Connected) : Tr(StrId::Standby)) : Tr(StrId::NotConnected);
+        lv_obj_t* s = Label(r, sub, F().small, Muted());
+        lv_obj_set_pos(s, 0, 40);
+        lv_obj_t* b = SignalBars(r, up ? bars : 0);
+        lv_obj_align(b, LV_ALIGN_RIGHT_MID, 0, 0);
+    };
+    Section(list.obj, Tr(StrId::Network));
+    NetLink link = app.link();
+    card(Tr(StrId::WifiNetwork), dev.ssid, !dev.ssid.empty(), link == NetLink::Wifi, dev.wifi_bars);
+    if (dev.cellular_present)
+        card(Tr(StrId::Cellular), dev.operator_name, dev.cell_bars > 0, link == NetLink::Cellular, dev.cell_bars);
+
+    Section(list.obj, Tr(StrId::DataSaver));
+    {
+        lv_obj_t* r = Row(list.obj);
+        const char* state = cfg.data_saver == DataSaver::Auto ? Tr(StrId::NetworkAuto)
+                            : cfg.data_saver == DataSaver::On ? "An"
+                                                              : "Aus";
+        if (GetUiLang() == UiLang::En && cfg.data_saver != DataSaver::Auto)
+            state = cfg.data_saver == DataSaver::On ? "On" : "Off";
+        lv_obj_t* l = Label(r, Tr(StrId::DataSaver), F().body, Ink());
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_t* v = Label(r, state, F().body_b, Ink());
+        lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
+        OnClick(r, [this] {
+            DataSaver next = app.config().data_saver == DataSaver::Auto ? DataSaver::On
+                             : app.config().data_saver == DataSaver::On ? DataSaver::Off
+                                                                        : DataSaver::Auto;
+            app.SetDataSaver(next);
+        });
+    }
+    if (dev.cellular_present) {
+        lv_obj_t* r = Row(list.obj);
+        lv_obj_t* l = Label(r, Tr(StrId::DataUsedThisMonth), F().body, Ink());
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+        const DataUsage& u = app.data_usage();
+        lv_obj_t* v = Label(r, FormatBytes(u.used(u.month())), F().body_b, Ink());
+        lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+}
+
+void Ui::Impl::BuildDock() {
+    // Oben rechts: Angedockt · Akku
+    lv_obj_t* top = Box(root);
+    lv_obj_set_size(top, kW, kStatusH);
+    lv_obj_set_style_pad_hor(top, 24, 0);
+    std::string st = Tr(StrId::Docked);
+    if (dev.battery >= 0) st += "  ·  " + std::to_string(dev.battery) + " %" + (dev.charging ? std::string(" ") + Tr(StrId::Charging) : "");
+    lv_obj_t* s = Label(top, st, F().status, Muted());
+    lv_obj_align(s, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_t* m = Label(top, "◆  " + ModelName(), F().status, Text());
+    lv_obj_align(m, LV_ALIGN_LEFT_MID, 0, 0);
+
+    lv_obj_t* clock = Label(root, dev.time, F().clock, Ink());
+    lv_obj_align(clock, LV_ALIGN_TOP_MID, 0, 150);
+    lv_obj_t* date = Label(root, dev.date, F().h2, Muted());
+    lv_obj_align(date, LV_ALIGN_TOP_MID, 0, 340);
+
+    // Letzte Antwort (Kurzfassung)
+    const auto& msgs = app.messages();
+    std::string last;
+    for (auto it = msgs.rbegin(); it != msgs.rend(); ++it)
+        if (it->role == "assistant" && !it->text.empty()) { last = it->text; break; }
+    if (!last.empty()) {
+        lv_obj_t* box = Box(root);
+        lv_obj_set_size(box, kW - 2 * kPadX, LV_SIZE_CONTENT);
+        lv_obj_align(box, LV_ALIGN_TOP_MID, 0, 450);
+        lv_obj_set_style_border_side(box, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_width(box, 2, 0);
+        lv_obj_set_style_border_color(box, Line(), 0);
+        lv_obj_set_style_pad_top(box, 22, 0);
+        SetFlexCol(box, 10);
+        Label(box, Tr(StrId::LastAnswer), F().small_b, Muted());
+        std::string clean;
+        for (char c : StripMarkdownForSpeech(last)) {
+            if (c == '\n') c = ' ';
+            if (c == ' ' && (clean.empty() || clean.back() == ' ')) continue;
+            clean += c;
+        }
+        lv_obj_t* t = Label(box, clean, F().body, Text());
+        lv_obj_set_width(t, lv_pct(100));
+        lv_obj_set_height(t, 3 * 34);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    }
+
+    // Großer Sprechknopf; Tippen irgendwo startet bzw. beendet das Zuhören
+    bool listening = app.state() == ConvState::Listening;
+    lv_obj_t* btn = Box(root);
+    lv_obj_set_size(btn, 220, 220);
+    lv_obj_align(btn, LV_ALIGN_BOTTOM_MID, 0, -150);
+    lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(btn, listening ? Paper() : Ink(), 0);
+    lv_obj_set_style_border_width(btn, 6, 0);
+    lv_obj_set_style_border_color(btn, Ink(), 0);
+    lv_obj_t* dot = Box(btn);
+    lv_obj_set_size(dot, 70, 70);
+    lv_obj_center(dot);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(dot, listening ? Ink() : Paper(), 0);
+    lv_obj_t* hint = Label(root, listening ? Tr(StrId::Listening) : Tr(StrId::TapAndSpeak), F().h2, Ink());
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -80);
+
+}
+
+void Ui::Impl::BuildSetup() {
+    lv_obj_t* title = Label(root, "OWUI Ink", F().big, Ink());
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 90);
+    lv_obj_t* sub = Label(root, Tr(StrId::SetupScanQr), F().h2, Text());
+    lv_obj_align(sub, LV_ALIGN_TOP_MID, 0, 160);
+
+    // QR-Code verbindet das Handy mit dem Einrichtungs-WLAN des Geräts
+    std::string wifi = "WIFI:T:WPA;S:" + dev.setup_ssid + ";P:" + dev.setup_password + ";;";
+    lv_obj_t* qr = lv_qrcode_create(root);
+    lv_qrcode_set_size(qr, 380);
+    lv_qrcode_set_dark_color(qr, Ink());
+    lv_qrcode_set_light_color(qr, Paper());
+    lv_qrcode_update(qr, wifi.data(), static_cast<uint32_t>(wifi.size()));
+    lv_obj_align(qr, LV_ALIGN_TOP_MID, 0, 240);
+
+    lv_obj_t* creds = Box(root);
+    lv_obj_set_size(creds, kW - 2 * kPadX, LV_SIZE_CONTENT);
+    lv_obj_align(creds, LV_ALIGN_TOP_MID, 0, 650);
+    SetFlexCol(creds, 6);
+    lv_obj_set_flex_align(creds, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    Label(creds, std::string(Tr(StrId::WifiNetwork)) + ":  " + dev.setup_ssid, F().body_b, Ink());
+    Label(creds, std::string(Tr(StrId::Password)) + ":  " + dev.setup_password, F().body_b, Ink());
+
+    lv_obj_t* steps = Box(root);
+    lv_obj_set_size(steps, kW - 2 * kPadX, LV_SIZE_CONTENT);
+    lv_obj_align(steps, LV_ALIGN_TOP_MID, 0, 780);
+    lv_obj_set_style_border_side(steps, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(steps, 2, 0);
+    lv_obj_set_style_border_color(steps, Line(), 0);
+    lv_obj_set_style_pad_top(steps, 28, 0);
+    SetFlexCol(steps, 22);
+    int n = 1;
+    for (StrId id : {StrId::SetupStep1, StrId::SetupStep2, StrId::SetupStep3}) {
+        lv_obj_t* r = Box(steps);
+        lv_obj_set_size(r, lv_pct(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_t* num = Label(r, std::to_string(n++), F().h2, Ink());
+        lv_obj_set_width(num, 50);
+        lv_obj_t* t = Label(r, Tr(id), F().body, Text());
+        lv_obj_set_flex_grow(t, 1);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+    }
+}
+
+}  // namespace owui::ui

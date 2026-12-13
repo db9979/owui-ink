@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: MIT
+#include "owui/markdown_blocks.h"
+#include "ui_impl.h"
+
+namespace owui::ui {
+namespace {
+
+// Feste Span-Stile (Spangroups übernehmen die Werte)
+struct SpanStyles {
+    lv_style_t body, bold, code, muted, heading1, heading2;
+    SpanStyles() {
+        auto init = [](lv_style_t& s, const lv_font_t* f, lv_color_t c) {
+            lv_style_init(&s);
+            lv_style_set_text_font(&s, f);
+            lv_style_set_text_color(&s, c);
+        };
+        init(body, F().body, Text());
+        init(bold, F().body_b, Ink());
+        init(code, F().body_b, Muted());
+        init(muted, F().body, Muted());
+        init(heading1, F().h1, Ink());
+        init(heading2, F().h2, Ink());
+    }
+};
+const SpanStyles& S() {
+    static SpanStyles s;
+    return s;
+}
+
+lv_obj_t* Spans(lv_obj_t* parent, const std::vector<MdSpan>& spans, const lv_style_t* base) {
+    lv_obj_t* sg = lv_spangroup_create(parent);
+    lv_obj_set_width(sg, lv_pct(100));
+    lv_obj_set_height(sg, LV_SIZE_CONTENT);
+    lv_obj_set_style_text_line_space(sg, 8, 0);
+    for (const auto& sp : spans) {
+        lv_span_t* s = lv_spangroup_add_span(sg);
+        lv_span_set_text(s, sp.text.c_str());
+        const lv_style_t* st = base;
+        if (base == &S().body) {
+            if (sp.code) st = &S().code;
+            else if (sp.bold) st = &S().bold;
+        }
+        lv_spangroup_set_span_style(sg, s, st);
+    }
+    lv_spangroup_refresh(sg);
+    return sg;
+}
+
+std::string Host(const std::string& url) {
+    size_t s = url.find("://");
+    if (s == std::string::npos) return url;
+    size_t e = url.find('/', s + 3);
+    std::string h = url.substr(s + 3, e == std::string::npos ? std::string::npos : e - s - 3);
+    if (h.rfind("www.", 0) == 0) h = h.substr(4);
+    return h;
+}
+
+}  // namespace
+
+lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md) {
+    lv_obj_t* col = Box(parent);
+    lv_obj_set_size(col, lv_pct(100), LV_SIZE_CONTENT);
+    SetFlexCol(col, 14);
+    for (const MdBlock& b : ParseMarkdownBlocks(md)) {
+        switch (b.type) {
+            case MdBlockType::Paragraph:
+            case MdBlockType::TableRow:
+                Spans(col, b.spans, &S().body);
+                break;
+            case MdBlockType::Heading: {
+                lv_obj_t* h = Spans(col, b.spans, b.level <= 1 ? &S().heading1 : b.level == 2 ? &S().heading2 : &S().bold);
+                lv_obj_set_style_pad_top(h, 6, 0);
+                break;
+            }
+            case MdBlockType::ListItem: {
+                lv_obj_t* row = Box(col);
+                lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+                lv_obj_set_style_pad_left(row, b.level * 28, 0);
+                lv_obj_t* mk = Label(row, b.marker, b.marker == "•" ? F().body_b : F().body, Text());
+                lv_obj_set_width(mk, b.marker == "•" ? 30 : 42);
+                lv_obj_t* sg = Spans(row, b.spans, &S().body);
+                lv_obj_set_width(sg, 1);
+                lv_obj_set_flex_grow(sg, 1);
+                break;
+            }
+            case MdBlockType::Quote: {
+                lv_obj_t* q = Box(col);
+                lv_obj_set_size(q, lv_pct(100), LV_SIZE_CONTENT);
+                lv_obj_set_style_border_side(q, LV_BORDER_SIDE_LEFT, 0);
+                lv_obj_set_style_border_width(q, 4, 0);
+                lv_obj_set_style_border_color(q, Muted(), 0);
+                lv_obj_set_style_pad_left(q, 18, 0);
+                Spans(q, b.spans, &S().muted);
+                break;
+            }
+            case MdBlockType::Code: {
+                lv_obj_t* c = Box(col);
+                lv_obj_set_size(c, lv_pct(100), LV_SIZE_CONTENT);
+                lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+                lv_obj_set_style_bg_color(c, Wash(), 0);
+                lv_obj_set_style_radius(c, 8, 0);
+                lv_obj_set_style_pad_all(c, 16, 0);
+                lv_obj_t* l = Label(c, b.code.empty() ? " " : b.code, F().small, Text());
+                lv_obj_set_width(l, lv_pct(100));
+                lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+                break;
+            }
+            case MdBlockType::Rule:
+                Hr(col);
+                break;
+            case MdBlockType::Image: {
+                // Platzhalter; das Bild lädt die Bild-Pipeline (folgt) in diesen Bereich
+                lv_obj_t* img = Box(col);
+                lv_obj_set_size(img, lv_pct(100), 240);
+                lv_obj_set_style_border_width(img, 2, 0);
+                lv_obj_set_style_border_color(img, Line(), 0);
+                lv_obj_set_style_radius(img, 8, 0);
+                lv_obj_set_style_bg_opa(img, LV_OPA_COVER, 0);
+                lv_obj_set_style_bg_color(img, Wash(), 0);
+                lv_obj_t* l = Label(img, b.alt.empty() ? "Bild" : b.alt, F().body_b, Muted());
+                lv_obj_align(l, LV_ALIGN_CENTER, 0, -14);
+                lv_obj_t* hint = Label(img, Tr(StrId::TapForFullscreen), F().small, Muted());
+                lv_obj_align(hint, LV_ALIGN_CENTER, 0, 22);
+                break;
+            }
+        }
+    }
+    return col;
+}
+
+void Ui::Impl::BuildConversation() {
+    BuildStatusBar(root);
+
+    content = Box(root);
+    lv_obj_set_pos(content, 0, kContentY);
+    lv_obj_set_size(content, kW, kContentH);
+    lv_obj_set_style_pad_hor(content, kPadX, 0);
+    lv_obj_set_style_pad_top(content, 28, 0);
+    lv_obj_set_style_pad_bottom(content, 72, 0);  // Platz für Zustandszeile/Seitenzahl
+    SetFlexCol(content, 30);
+    lv_obj_add_flag(content, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(content, LV_DIR_NONE);     // nur seitenweise blättern
+    lv_obj_set_scrollbar_mode(content, LV_SCROLLBAR_MODE_OFF);
+    pager.obj = content;
+    // Wischen = blättern
+    OnEvent(content, LV_EVENT_GESTURE, [this](lv_event_t*) {
+        lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+        int before = pager.Page();
+        if (d == LV_DIR_TOP) pager.Next();
+        else if (d == LV_DIR_BOTTOM) pager.Prev();
+        if (pager.Page() != before) RequestFull();
+        UpdatePage();
+    });
+
+    // Zustandszeile (unten im Inhaltsbereich)
+    strip = Box(root);
+    lv_obj_set_size(strip, kW, 64);
+    lv_obj_set_pos(strip, 0, kH - kBottomH - 64);
+    lv_obj_set_style_pad_hor(strip, kPadX, 0);
+    lv_obj_set_style_bg_opa(strip, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(strip, Paper(), 0);
+    strip_label = Label(strip, "", F().body_b, Ink());
+    lv_obj_align(strip_label, LV_ALIGN_LEFT_MID, 0, 0);
+    strip_stop = Button(strip, Tr(StrId::Stop), false, 130, 52);
+    lv_obj_align(strip_stop, LV_ALIGN_RIGHT_MID, 0, 0);
+    OnClick(strip_stop, [this] { app.Cancel(); });
+    page_label = Label(strip, "", F().small_b, Muted());
+    lv_obj_align(page_label, LV_ALIGN_RIGHT_MID, 0, 0);
+
+    // Untere Leiste
+    lv_obj_t* bottom = Box(root);
+    lv_obj_set_size(bottom, kW, kBottomH);
+    lv_obj_set_pos(bottom, 0, kH - kBottomH);
+    lv_obj_set_style_border_side(bottom, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(bottom, 2, 0);
+    lv_obj_set_style_border_color(bottom, Line(), 0);
+    lv_obj_set_style_pad_hor(bottom, 24, 0);
+    lv_obj_t* kbd = Button(bottom, Tr(StrId::Keyboard), false, 150, 72);
+    lv_obj_align(kbd, LV_ALIGN_LEFT_MID, 0, 0);
+    OnClick(kbd, [this] { screen = Screen::Keyboard; Build(); });
+    lv_obj_t* talk = Button(bottom, Tr(StrId::HoldToTalk), true, 318, 88);
+    lv_obj_align(talk, LV_ALIGN_CENTER, 0, 0);
+    talk_label = lv_obj_get_child(talk, 0);
+    OnEvent(talk, LV_EVENT_PRESSED, [this](lv_event_t*) { app.PttDown(); });
+    OnEvent(talk, LV_EVENT_RELEASED, [this](lv_event_t*) { app.PttUp(); });
+    OnEvent(talk, LV_EVENT_PRESS_LOST, [this](lv_event_t*) { app.PttUp(); });
+    lv_obj_t* nw = Button(bottom, Tr(StrId::NewChat), false, 150, 72);
+    lv_obj_align(nw, LV_ALIGN_RIGHT_MID, 0, 0);
+    OnClick(nw, [this] { app.NewChat(); });
+
+    RenderMessages();
+    RenderFollowUps();
+    RenderState();
+    RenderError();
+    pager.Last();
+    UpdatePage();
+}
+
+static std::string MsgKey(const UiMessage& m) {
+    return m.id + "|" + std::to_string(m.text.size()) + "|" + (m.streaming ? "s" : "") + (m.interrupted ? "i" : "") +
+           std::to_string(m.sources.size());
+}
+
+void Ui::Impl::RenderMessages() {
+    if (!content) return;
+    const auto& msgs = app.messages();
+    bool was_on_last = pager.Page() == pager.Count();
+
+    // Nicht mehr passende Ansichten ab der ersten Abweichung entfernen
+    size_t keep = 0;
+    while (keep < msg_views.size() && keep < msgs.size() && msg_views[keep].key == MsgKey(msgs[keep])) ++keep;
+    for (size_t i = keep; i < msg_views.size(); ++i) lv_obj_delete(msg_views[i].obj);
+    msg_views.resize(keep);
+    if (followups) { lv_obj_delete(followups); followups = nullptr; followups_key.clear(); }
+
+    std::string new_user_id;
+    for (size_t i = keep; i < msgs.size(); ++i) {
+        const UiMessage& m = msgs[i];
+        lv_obj_t* box = Box(content);
+        lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
+        SetFlexCol(box, 10);
+        if (m.role == "user") {
+            Label(box, Tr(StrId::You), F().small_b, Muted());
+            lv_obj_t* t = Label(box, m.text, F().body_b, Ink());
+            lv_obj_set_width(t, lv_pct(100));
+            lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+            new_user_id = m.id;
+        } else {
+            Label(box, ModelName(), F().small_b, Muted());
+            if (!m.text.empty()) RenderMarkdown(box, m.text);
+            if (m.interrupted) Label(box, std::string("(") + Tr(StrId::Interrupted) + ")", F().small, Muted());
+            if (!m.sources.empty()) {
+                lv_obj_t* src = Box(box);
+                lv_obj_set_size(src, lv_pct(100), LV_SIZE_CONTENT);
+                SetFlexCol(src, 4);
+                lv_obj_set_style_pad_top(src, 8, 0);
+                Label(src, Tr(StrId::Sources), F().small_b, Muted());
+                size_t n = m.sources.size() < 5 ? m.sources.size() : 5;
+                for (size_t k = 0; k < n; ++k) {
+                    const Source& s = m.sources[k];
+                    std::string line = "[" + std::to_string(k + 1) + "]  " + s.title;
+                    std::string host = Host(s.url);
+                    if (!host.empty() && host != s.title) line += "  ·  " + host;
+                    lv_obj_t* l = Label(src, line, F().small, Text());
+                    lv_obj_set_width(l, lv_pct(100));
+                    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+                }
+                if (m.sources.size() > n)
+                    Label(src, "+" + std::to_string(m.sources.size() - n), F().small, Muted());
+            }
+        }
+        msg_views.push_back({MsgKey(m), box});
+    }
+
+    lv_obj_update_layout(content);
+    if (!new_user_id.empty() && new_user_id != last_user_id) {
+        // Neue Frage beginnt oben auf einer frischen Seite (wie ein Buch, kein Scrollen)
+        last_user_id = new_user_id;
+        for (size_t i = 0; i < msgs.size(); ++i)
+            if (msgs[i].id == new_user_id && i < msg_views.size()) {
+                pager.ScrollTo(lv_obj_get_y(msg_views[i].obj) - 28);
+                RequestFull();
+                break;
+            }
+    }
+    // Läuft die Antwort über die Seite hinaus, bleibt die Seite stehen (wie ein Buch); die Seitenzahl
+    // zeigt, dass es weitergeht, und die Sprachausgabe liest ohnehin alles vor.
+    (void)was_on_last;
+}
+
+void Ui::Impl::RenderFollowUps() {
+    if (!content) return;
+    const auto& fu = app.follow_ups();
+    bool show = app.state() == ConvState::Idle && !fu.empty();
+    std::string key;
+    if (show)
+        for (auto& f : fu) key += f + "\n";
+    if (key == followups_key) return;
+    followups_key = key;
+    if (followups) { lv_obj_delete(followups); followups = nullptr; }
+    if (!show) return;
+    followups = Box(content);
+    lv_obj_set_size(followups, lv_pct(100), LV_SIZE_CONTENT);
+    SetFlexCol(followups, 12);
+    Label(followups, Tr(StrId::Suggestions), F().small_b, Muted());
+    for (size_t i = 0; i < fu.size(); ++i) {
+        lv_obj_t* chip = Box(followups);
+        lv_obj_set_size(chip, lv_pct(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_border_width(chip, 2, 0);
+        lv_obj_set_style_border_color(chip, Ink(), 0);
+        lv_obj_set_style_radius(chip, 14, 0);
+        lv_obj_set_style_pad_hor(chip, 20, 0);
+        lv_obj_set_style_pad_ver(chip, 14, 0);
+        lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(chip, Paper(), 0);
+        lv_obj_set_style_bg_color(chip, Wash(), LV_STATE_PRESSED);
+        lv_obj_t* l = Label(chip, "→  " + fu[i], F().body, Ink());
+        lv_obj_set_width(l, lv_pct(100));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+        OnClick(chip, [this, i] { app.ChooseFollowUp(i); });
+    }
+}
+
+void Ui::Impl::RenderState() {
+    if (!strip) return;
+    ConvState s = app.state();
+    const char* txt = "";
+    bool stop = false;
+    switch (s) {
+        case ConvState::Transcribing: txt = Tr(StrId::Transcribing); stop = true; break;
+        case ConvState::Thinking: txt = Tr(StrId::Thinking); stop = true; break;
+        case ConvState::Answering: txt = app.config().speech ? Tr(StrId::Speaking) : ""; stop = true; break;
+        default: break;
+    }
+    lv_label_set_text(strip_label, txt);
+    if (stop) lv_obj_remove_flag(strip_stop, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(strip_stop, LV_OBJ_FLAG_HIDDEN);
+    if (stop) lv_obj_add_flag(page_label, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(page_label, LV_OBJ_FLAG_HIDDEN);
+
+    // Zuhören: große, eindeutige Anzeige über dem Inhalt
+    if (s == ConvState::Listening && !listen) {
+        listen = Box(root);
+        lv_obj_set_pos(listen, 0, kContentY);
+        lv_obj_set_size(listen, kW, kContentH);
+        lv_obj_set_style_bg_opa(listen, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(listen, Paper(), 0);
+        lv_obj_t* ring = Box(listen);
+        lv_obj_set_size(ring, 260, 260);
+        lv_obj_align(ring, LV_ALIGN_CENTER, 0, -120);
+        lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(ring, 6, 0);
+        lv_obj_set_style_border_color(ring, Ink(), 0);
+        lv_obj_t* dot = Box(ring);
+        lv_obj_set_size(dot, 150, 150);
+        lv_obj_center(dot);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(dot, Ink(), 0);
+        lv_obj_t* t = Label(listen, Tr(StrId::Listening), F().big, Ink());
+        lv_obj_align(t, LV_ALIGN_CENTER, 0, 70);
+        lv_obj_t* h = Label(listen, Tr(StrId::ReleaseToSend), F().body, Muted());
+        lv_obj_align(h, LV_ALIGN_CENTER, 0, 130);
+        if (talk_label) lv_label_set_text(talk_label, Tr(StrId::ReleaseToSend));
+        hint = RefreshMode::Fast;  // sofortige Reaktion wichtiger als perfekte Graustufen
+    } else if (s != ConvState::Listening && listen) {
+        lv_obj_delete(listen);
+        listen = nullptr;
+        if (talk_label) lv_label_set_text(talk_label, Tr(StrId::HoldToTalk));
+    }
+}
+
+void Ui::Impl::RenderError() {
+    if (error_box) { lv_obj_delete(error_box); error_box = nullptr; }
+    const auto& err = app.error();
+    if (!err || !content) return;
+    error_box = Box(root);
+    lv_obj_set_width(error_box, kW - 48);
+    lv_obj_set_height(error_box, LV_SIZE_CONTENT);
+    lv_obj_align(error_box, LV_ALIGN_BOTTOM_MID, 0, -(kBottomH + 16));  // die eigene Frage bleibt sichtbar
+    lv_obj_set_style_bg_opa(error_box, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(error_box, Paper(), 0);
+    lv_obj_set_style_border_width(error_box, 3, 0);
+    lv_obj_set_style_border_color(error_box, Ink(), 0);
+    lv_obj_set_style_radius(error_box, 14, 0);
+    lv_obj_set_style_pad_all(error_box, 22, 0);
+    SetFlexCol(error_box, 12);
+    lv_obj_t* t = Label(error_box, Tr(err->id), F().body_b, Ink());
+    lv_obj_set_width(t, lv_pct(100));
+    lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+    StrId hint_id = StrId::Count;
+    switch (err->id) {
+        case StrId::InvalidApiKey: hint_id = StrId::HintInvalidKey; break;
+        case StrId::InstanceUnreachable: hint_id = StrId::HintUnreachable; break;
+        case StrId::NotOpenWebUi: hint_id = StrId::HintNotOpenWebUi; break;
+        case StrId::SttMissing:
+        case StrId::TtsMissing: hint_id = StrId::HintAudioSetup; break;
+        case StrId::NoNetwork: hint_id = StrId::HintNoNetwork; break;
+        default: break;
+    }
+    if (hint_id != StrId::Count) {
+        lv_obj_t* h = Label(error_box, Tr(hint_id), F().body, Text());
+        lv_obj_set_width(h, lv_pct(100));
+        lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
+    }
+    if (!err->detail.empty()) {
+        lv_obj_t* d = Label(error_box, err->detail, F().small, Muted());
+        lv_obj_set_width(d, lv_pct(100));
+        lv_label_set_long_mode(d, LV_LABEL_LONG_MODE_WRAP);
+    }
+    if (!err->fatal) {
+        toast_until = now + 4000;  // Hinweis verschwindet von selbst
+        return;
+    }
+    lv_obj_t* row = Box(error_box);
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    SetFlexRow(row, 14);
+    lv_obj_set_style_pad_top(row, 6, 0);
+    bool transient = err->id == StrId::InstanceUnreachable || err->id == StrId::RequestFailed || err->id == StrId::NoNetwork;
+    bool can_retry = transient && !app.messages().empty() && app.messages().back().role == "user";
+    if (can_retry) {
+        lv_obj_t* r = Button(row, Tr(StrId::Retry), true, 260, 60);
+        OnClick(r, [this] { app.Retry(); });
+    }
+    lv_obj_t* c = Button(row, Tr(StrId::Close), false, 170, 60);
+    OnClick(c, [this] { app.DismissError(); });
+}
+
+void Ui::Impl::UpdatePage() {
+    if (!page_label || !content) return;
+    int n = pager.Count();
+    if (n <= 1) {
+        lv_label_set_text(page_label, "");
+        return;
+    }
+    std::string s = std::to_string(pager.Page()) + " / " + std::to_string(n);
+    lv_label_set_text(page_label, s.c_str());
+}
+
+}  // namespace owui::ui

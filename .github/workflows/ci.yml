@@ -13,6 +13,14 @@ jobs:
           cmake -S host -B build/host -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"
           cmake --build build/host -j
           ctest --test-dir build/host --output-on-failure
+      - name: Simulator – alle Bildschirme als PNG
+        run: |
+          mkdir -p build/shots
+          ./build/host/owui_sim build/shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bildschirme
+          path: build/shots
 
   firmware:
     runs-on: ubuntu-latest

@@ -71,7 +71,12 @@ public:
     void SelectModel(const std::string& id);
     void ChooseFollowUp(size_t index);
     void SetLinkState(const LinkState& s);
+    void SetNetMode(NetMode m);
+    void SetDataSaver(DataSaver d);
+    void SetSpeech(bool on);
+    void SetWebSearch(bool on);
     void DismissError();
+    void Retry();                         // letzte Frage nach einem Fehler erneut senden
 
     // Zustand
     ConvState state() const { return fsm_.state(); }

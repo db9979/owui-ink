@@ -4,9 +4,11 @@
             ┌──────────── Gerät (ESP32-S31) ────────────┐
  Tasten ──► │ ui (LVGL, E-Ink-Refresh-Planer, Tastatur)  │
  Touch  ──► │        ▲ Zustandswechsel                   │
-            │ core: ConversationFsm · SentenceSplitter   │
-            │       SseParser · markdown_media · i18n    │
+            │ core: AppController ◄► Platform-Interface  │
+            │       ConversationFsm · SentenceSplitter   │
+            │       SseParser · markdown_blocks · i18n   │
             │       owui_protocol · net_policy (cJSON)   │
+            │       RefreshPlanner (E-Ink)               │
             │        ▼                                    │
  Mikro ──►  │ audio: I2S ◄► BT-Audio-Chip, Opus, MP3      │
             │ net:   WLAN + 4G (lwIP-Netifs), HTTPS/SSE  │──► OpenWebUI (direkt)
@@ -26,5 +28,11 @@
 3. `PttUp` → `Transcribing` → Transkript → `Thinking` → `/api/chat/completions` (SSE).
 4. `SseParser` → Text-Deltas → Renderer (zeilenweise) **und** `SentenceSplitter` → TTS je Satz → Wiedergabe-Warteschlange.
 5. `StreamDone` + `SpeechDone` → `Idle`. Erneutes `PttDown` jederzeit = Barge-in.
+
+## Schichten
+- **`core/platform.h`**: die einzige Stelle, an der der Kern die Außenwelt sieht (`Http`, `AudioIn`, `AudioOut`, `Storage`, `System`). Das Gerät (Phase 2), das virtuelle Gerät im Hub (WebAssembly) und die Host-Tests liefern je eine Umsetzung. Alle Callbacks kommen im UI-Thread an.
+- **`core/app_controller`**: die ganze Gesprächslogik ohne Bildschirm: Modelle laden, Text/Sprache senden, Stream, satzweise TTS, Barge-in, Verlauf speichern, Follow-ups, Fehler mit Lösungshinweis, Netzwahl (WLAN/4G, zwei URLs), Datenzähler. Getestet mit `host/fakes/fake_platform.h`.
+- **`ui/`** (LVGL 9.5, 8-bit Graustufen, Inter als TrueType): liest nur Getter des AppControllers und ruft dessen Aktionen. Keine Scroll-Ansichten, sondern Seiten; Streaming-Text wird alle 300 ms gebündelt. Zu jeder Zeichnung liefert `Ui::refresh_hint()` den passenden Panel-Refresh (schnell / Qualität / voll) für den `RefreshPlanner`.
+- **`host/sim/owui_sim`**: rendert alle Bildschirme in DE/EN als PNG (684×1216, 16 Graustufen) und prüft eine Touch-Eingabe. Läuft in CI, die Bilder liegen als Artefakt „bildschirme“ bereit.
 
 Details und Entscheidungen: `docs/konzept.md`, API-Details: `docs/api-compat.md`.

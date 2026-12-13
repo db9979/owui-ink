@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+// Bedienoberfläche von OWUI Ink (LVGL 9, Hochformat 684×1216, 16 Graustufen).
+// Liest den Zustand aus dem AppController und ruft dessen Aktionen; kennt keine Hardware.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "lvgl.h"
+#include "owui/app_controller.h"
+#include "owui/eink_refresh.h"
+
+namespace owui::ui {
+
+enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
+
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup };
+
+// Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
+struct DeviceStatus {
+    std::string time = "--:--";
+    std::string date;
+    int battery = -1;          // Prozent, -1 = unbekannt
+    bool charging = false;
+    bool docked = false;
+    int wifi_bars = 0;         // 0–4
+    int cell_bars = 0;         // 0–4
+    bool cellular_present = true;
+    std::string ssid;
+    std::string operator_name;
+    std::string setup_ssid = "OWUI-Ink";
+    std::string setup_password;
+};
+
+class Ui {
+public:
+    // planner darf nullptr sein (dann bestimmt der Display-Treiber den Refresh selbst)
+    Ui(AppController& app, lv_display_t* disp, RefreshPlanner* planner = nullptr);
+    ~Ui();
+
+    void Show(Screen s);
+    Screen screen() const;
+    void SetDeviceStatus(const DeviceStatus& s);
+    void OnKey(Key k, bool pressed);
+    void OnAppChange(uint32_t dirty);  // an AppController::on_change hängen
+    void Tick(int64_t now_ms);         // regelmäßig aus der UI-Schleife (bündelt Streaming-Updates)
+    void Relayout();                   // nach Sprachwechsel
+    // Für den Display-Treiber: wie die gerade gezeichneten Bereiche auf das Panel sollen
+    RefreshMode refresh_hint() const;
+
+    // Für Simulator und Tests
+    int page() const;
+    int page_count() const;
+    void SetKeyboardText(const std::string& text);
+
+    struct Impl;
+
+private:
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace owui::ui

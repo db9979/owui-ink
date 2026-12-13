@@ -2,6 +2,30 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.2.0] – 2026-12-13
+
+### Hinzugefügt
+- Kern: Platform-Interface (`platform.h`) – Http mit Streaming, Audio ein/aus, Speicher, System.
+  Gerät, virtuelles Gerät im Hub und Tests liefern je eine Umsetzung.
+- Kern: `AppController` – kompletter Gesprächsablauf ohne Bildschirm: Text oder Sprache senden, Stream,
+  satzweise Vorlesen (höchstens 2 TTS-Anfragen gleichzeitig), Unterbrechen per Taste, Verlauf in OpenWebUI
+  speichern, Antwortvorschläge, Assistentenwahl, WLAN/4G mit zweiter URL, Datensparmodus, Datenzähler,
+  Fehler mit Lösungshinweis (Schlüssel ungültig, Instanz nicht erreichbar, keine OpenWebUI, STT/TTS fehlt).
+- Kern: Markdown in Blöcke zerlegen (`markdown_blocks`, auch während des Streamens) und E-Ink-Refresh-Planer
+  (`eink_refresh`: schnell / Qualität / voll, Bereiche zusammenfassen, Vollrefresh gegen Geisterbilder).
+- Oberfläche (`firmware/components/ui`, LVGL 9.5, Look „Papier Klassisch“, Inter): Gespräch mit Seiten,
+  Hört-zu-Anzeige, Quellen und Vorschläge, Bildschirmtastatur QWERTZ/QWERTY mit Umlauten und Zahlenebene,
+  Assistenten, Netzwerk (WLAN/4G, Datensparen, Verbrauch), Dock mit großer Uhr, Einrichtung mit QR-Code,
+  Fehlerhinweise. Deutsch und Englisch.
+- PC-Simulator `host/sim/owui_sim`: rendert 18 Bildschirme als PNG (16 Graustufen) und prüft eine
+  Touch-Eingabe; CI lädt die Bilder als Artefakt „bildschirme“ hoch.
+- Firmware startet Kern und Oberfläche (Platzhalter für Display, Netz und Audio bis zum Hardware-Start).
+
+### Behoben
+- Formatierung der Chat-IDs auf dem ESP32 (`uint32_t` ist dort `long`).
+- Absturz, wenn ein Klick den Bildschirm neu aufbaut (Handler wurde während des Aufrufs freigegeben;
+  vom AddressSanitizer im Simulator gefunden).
+
 ## [0.1.2] – 2026-12-13
 
 ### Geändert
