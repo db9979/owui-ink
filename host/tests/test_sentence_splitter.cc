@@ -54,5 +54,20 @@ int main() {
     std::string t = "Erster Satz ist hier. Zweiter Satz folgt jetzt. Dritter.";
     CHECK(Run(Lang::De, t, 1) == Run(Lang::De, t, 1000));
 
+    // Langer erster Satz: Anfang schon am Komma vorlesen (nicht bei "3,5"), danach wieder ganze Sätze
+    auto f = Run(Lang::De, "Der Himmel ist blau wegen der Rayleigh-Streuung des Sonnenlichts, die kurze Wellen "
+                           "mit 3,5-facher Stärke streut, sodass Blau überwiegt. Abends ist der Weg länger, "
+                           "deshalb wird er rot.");
+    CHECK_EQ(f.size(), size_t(3));
+    CHECK_EQ(f[0], std::string("Der Himmel ist blau wegen der Rayleigh-Streuung des Sonnenlichts,"));
+    CHECK_EQ(f[1], std::string("die kurze Wellen mit 3,5-facher Stärke streut, sodass Blau überwiegt."));
+    CHECK_EQ(f[2], std::string("Abends ist der Weg länger, deshalb wird er rot."));
+    auto g = Run(Lang::De, "Kurz und knapp, gut. Danach geht es weiter mit einem langen Satz.");
+    CHECK_EQ(g[0], std::string("Kurz und knapp, gut."));  // Komma vor 40 Zeichen: nicht trennen
+    auto h = Run(Lang::De, "Das ist eine längere Einleitung ohne Komma \xE2\x80\x93 und dann der Rest des Satzes.");
+    CHECK_EQ(h.size(), size_t(2));
+    std::string t2 = "Das hier ist ein ziemlich langer Anfang eines Satzes, der weitergeht. Und noch einer.";
+    CHECK(Run(Lang::De, t2, 1) == Run(Lang::De, t2, 1000));
+
     TEST_MAIN_END();
 }

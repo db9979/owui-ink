@@ -428,7 +428,7 @@ void Ui::Impl::Build() {
     if (screen != Screen::Keyboard) kb_search = kb_note_search = false;
     switch (screen) {
         case Screen::Conversation: BuildConversation(); break;
-        case Screen::Keyboard: BuildKeyboard(); break;
+        case Screen::Keyboard: BuildKeyboard(); app.WarmUp(); break;
         case Screen::Assistants: BuildAssistants(); break;
         case Screen::Network: BuildNetwork(); break;
         case Screen::Dock: BuildDock(); break;

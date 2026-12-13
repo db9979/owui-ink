@@ -14,7 +14,7 @@ App-Skelett `plus-app-base` (`tools/firmware-pocket-skill/…/assets/plus-app-ba
 | Anbindung an LVGL und App | `firmware/main/board_plus.cc` | LVGL-Graustufen → natives 4-Bit-Bild, gedreht auf hochkant 684×1216; voll oder schnell nach `RefreshPlanner`; Touch als Zeiger |
 | Tasten | `board_plus.cc` | AI/BOOT (GPIO61) → sprechen; Lautstärke-Wippe → ±; Power 5 s → Ausschalten-Menü |
 | WLAN, Einrichtungs-WLAN, DNS-Umleitung | `firmware/main/wifi_net.cc` | fertig |
-| HTTP(S) mit Zertifikatsbündel, Streaming | `firmware/main/esp_http.cc` | fertig |
+| HTTP(S) mit Zertifikatsbündel, Streaming, Verbindungs-Vorrat, TLS-Session-Tickets, Vorab-Aufbau | `firmware/main/esp_http.cc` | fertig; Wiederverwendung im Log prüfen (`EspHttp::Stats`) |
 | Speicher (NVS-Partition `appdata`) | `firmware/main/nvs_storage.cc` | fertig |
 | PSRAM Octal 200 MHz, Flash DIO 80 MHz, Konsole über USB | `firmware/sdkconfig.defaults` | wie im Herstellerskelett |
 
@@ -33,6 +33,8 @@ App-Skelett `plus-app-base` (`tools/firmware-pocket-skill/…/assets/plus-app-ba
 8. **Standby:** Power kurz drücken → Bereitschafts-Bild, erneut drücken → zurück. Ausschalten → Aus-Bild bleibt stehen.
 9. Akku-Anzeige in der Statusleiste plausibel.
 10. Mit dem Hub-**Selbsttest** Schlüssel und Modelle prüfen, dann eine getippte Frage stellen.
+11. **Latenz messen:** Loslassen → Transkript, erstes Wort, erster Ton (stehen im Log und in `latency()`). Mit und ohne
+    Hub-Relay vergleichen; die zweite Frage sollte über die offene Verbindung spürbar schneller starten.
 
 ## Noch offen (braucht das Gerät)
 

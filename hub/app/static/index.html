@@ -97,6 +97,11 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 <p>Praxistest mit deiner OpenWebUI: Erreichbarkeit, API-Schlüssel, Modelle, Bildfähigkeit, Spracherkennung, Sprachausgabe, Verlauf und Notizen – genau das, was das Gerät braucht.</p>
 <div class="bar"><button class="primary" id="stgo">Jetzt prüfen</button><label style="font-size:14px"><input type="checkbox" id="stask"> mit Testfrage an ein Modell</label><span class="msg" id="stmsg" aria-live="polite"></span></div>
 <div id="stlist"></div>
+<div id="stspeed" hidden><h3 style="margin:16px 0 4px;font-size:15px">Geschwindigkeit vergleichen</h3>
+<p class="msg" style="margin:0">Stellt jedem gewählten Modell dieselbe Frage („Warum ist der Himmel blau?“) und misst die Zeit bis zum ersten Wort und bis zur fertigen Antwort. Am Gerät kommen Netz und Anzeige dazu.</p>
+<div id="spmodels" class="bar"></div>
+<div class="bar"><button id="spgo">Vergleichen</button><span class="msg" id="spmsg" aria-live="polite"></span></div>
+<div id="splist"></div></div>
 </div>
 <div class="card" id="pair"><h2>Gerät koppeln</h2>
 <p>Für die Ersteinrichtung: Adressen eintragen, unter denen das Gerät deine OpenWebUI erreicht (nicht die interne Docker-Adresse), dann einen Code erzeugen. Am Gerät auf der Einrichtungsseite „Mit Hub koppeln“ wählen und Hub-Adresse und Code eingeben. Das Gerät bekommt Adressen, API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p>
@@ -320,8 +325,38 @@ $('stgo').onclick = async () => {
       row.append(info); $('stlist').append(row);
     }
     $('stmsg').textContent = d.ok ? 'Alles bereit für das Gerät.' : 'Es fehlt noch etwas – siehe ✗.';
+    $('spmodels').textContent = '';
+    (d.models || []).forEach((m, i) => {
+      const l = document.createElement('label'); l.style.fontSize = '14px';
+      const cb = Object.assign(document.createElement('input'), {type: 'checkbox', value: m.id, checked: i < 2});
+      l.append(cb, ' ' + m.name); $('spmodels').append(l);
+    });
+    $('stspeed').hidden = !(d.models || []).length;
   } catch (e) { $('stmsg').textContent = 'Hub nicht erreichbar.'; }
   finally { $('stgo').disabled = false; }
+};
+$('spgo').onclick = async () => {
+  const ids = [...$('spmodels').querySelectorAll('input:checked')].map((c) => c.value).slice(0, 4);
+  if (!ids.length) { $('spmsg').textContent = 'Bitte mindestens ein Modell wählen.'; return; }
+  $('spmsg').textContent = 'Messe ' + ids.length + (ids.length > 1 ? ' Modelle nacheinander …' : ' Modell …'); $('splist').textContent = ''; $('spgo').disabled = true;
+  try {
+    const r = await fetch('/api/selftest/speed', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({models: ids})});
+    const d = await r.json();
+    if (!r.ok) { $('spmsg').textContent = d.detail || 'Messung fehlgeschlagen.'; return; }
+    const s = (ms) => ms == null ? '–' : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+    const names = Object.fromEntries([...$('spmodels').querySelectorAll('label')].map((l) => [l.firstChild.value, l.textContent.trim()]));
+    const best = Math.min(...d.results.filter((x) => x.first_ms != null).map((x) => x.first_ms));
+    for (const x of d.results) {
+      const row = document.createElement('div'); row.className = 'row';
+      const info = document.createElement('div');
+      info.append(Object.assign(document.createElement('b'), {textContent: (x.ok ? '' : '✗ ') + (names[x.model] || x.model) + (x.first_ms === best && d.results.length > 1 ? ' – am schnellsten' : '')}),
+                  Object.assign(document.createElement('small'), {textContent: x.detail}));
+      const t = Object.assign(document.createElement('small'), {textContent: 'erstes Wort ' + s(x.first_ms) + ' · fertig ' + s(x.total_ms)});
+      row.append(info, t); $('splist').append(row);
+    }
+    $('spmsg').textContent = '';
+  } catch (e) { $('spmsg').textContent = 'Hub nicht erreichbar.'; }
+  finally { $('spgo').disabled = false; }
 };
 $('bup').onclick = () => $('bfile').click();
 $('bfile').onchange = async () => {

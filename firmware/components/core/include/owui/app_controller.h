@@ -40,6 +40,9 @@ struct AppConfig {
     // Nativer Ablauf wie die Weboberfläche: OpenWebUI verwaltet den Chat und führt Werkzeuge, MCP-Server,
     // Filter und eingebaute Werkzeuge selbst aus. false = älterer Weg (Stream direkt, Gerät speichert).
     bool native = true;
+    // Laufende Antwort über den Hub mitlesen (eine Verbindung statt Abfrage alle 400 ms); fällt bei
+    // Problemen von selbst auf die direkte Abfrage zurück.
+    bool hub_relay = true;
     NetMode net_mode = NetMode::Auto;
     DataSaver data_saver = DataSaver::Auto;
     // Nach dem Loslassen noch kurz weiter aufnehmen, damit die letzte Silbe nicht abgeschnitten wird
@@ -119,6 +122,8 @@ public:
     // Aktionen
     void Start();                         // Modelle laden
     void SubmitText(std::string text);    // Tastatur / Antwortvorschlag
+    // Verbindungen zu OpenWebUI (und Hub) vorab aufbauen; z. B. beim Öffnen der Tastatur
+    void WarmUp();
     void PttDown(bool dictate = false);   // Sprechtaste (unterbricht laufende Antwort); dictate: Text nur ins Textfeld
     bool dictating() const { return dictate_; }
     std::string TakeDictation() { std::string t; t.swap(dictation_); return t; }
@@ -312,6 +317,13 @@ private:
 
     // laufender Durchlauf
     SseParser sse_;
+    // Relay über den Hub: laufende Nachricht als SSE statt eigener Abfrage
+    SseParser relay_sse_{[this](const SseEvent& e) { OnRelayEvent(e); }};
+    uint32_t relay_req_ = 0;
+    HttpHead relay_head_;
+    int64_t relay_off_until_ = 0;  // Hub ohne Relay (ältere Version): eine Weile nicht versuchen
+    void StartRelay();
+    void OnRelayEvent(const SseEvent& e);
     ChatStreamDecoder decoder_;
     SentenceSplitter splitter_;
     uint32_t chat_req_ = 0, stt_req_ = 0, followup_req_ = 0, save_req_ = 0;

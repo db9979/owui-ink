@@ -206,6 +206,31 @@ cd hub && OWUI_API_KEY=sk-… python -m app.selftest https://openwebui.example -
 Der Hub nimmt dafür `OWUI_INK_DEVICE_API_KEY`, falls gesetzt, sonst `OWUI_API_KEY`. So kann das Gerät einen eigenen
 Schlüssel mit weniger Rechten bekommen.
 
+**Geschwindigkeit vergleichen:** Nach der Prüfung lassen sich bis zu 4 Modelle oder Assistenten wählen. Der Hub stellt
+jedem dieselbe Frage und zeigt die Zeit bis zum ersten Wort und bis zur fertigen Antwort. Von der Kommandozeile:
+```bash
+cd hub && OWUI_API_KEY=sk-… python -m app.selftest https://openwebui.example --speed=modell-a,modell-b
+```
+
+## Schnelle Antworten
+
+Am meisten bringt ein **eigener Assistent fürs Gerät** in OpenWebUI (*Arbeitsbereich → Modelle → Neu*):
+- Basismodell ohne Denkmodus (Denkmodelle brauchen oft Sekunden bis zum ersten Wort).
+- Kurzer Systemprompt fürs Vorlesen, z. B. „Antworte knapp in höchstens 3–4 Sätzen, die Antwort steht im ersten Satz.
+  Keine Tabellen, Überschriften oder Links.“
+- Werkzeuge, Websuche und Wissen aus; für solche Fragen einen zweiten Assistenten nehmen und am Gerät wechseln.
+- In OpenWebUI unter *Admin → Einstellungen → Oberfläche* ein schnelles **Aufgabenmodell** für Titel und
+  Antwortvorschläge.
+
+Das Gerät selbst hilft so mit:
+- **Relay über den Hub:** Ist ein Hub gekoppelt, liest der Hub die laufende Antwort direkt neben OpenWebUI mit
+  (alle 0,15 s) und schickt dem Gerät über **eine** Verbindung nur die laufende Nachricht. Ohne Hub fragt das Gerät
+  selbst alle 0,4 s den ganzen Chat ab. Fällt das Relay aus, fragt das Gerät nahtlos selbst weiter.
+- **Verbindungen bleiben offen:** HTTPS-Verbindungen werden wiederverwendet; nach einer Pause geht der Aufbau dank
+  TLS-Session-Ticket schneller. Beim Drücken der Sprechtaste und beim Öffnen der Tastatur baut das Gerät die
+  Verbindung schon auf.
+- **Früher Ton:** Ist der erste Satz lang, beginnt das Vorlesen schon am ersten Komma (ab 40 Zeichen).
+
 ## Bluetooth-Tastatur
 
 *(Bedienlogik fertig und getestet, der Bluetooth-Treiber kommt mit der Hardware, siehe `hardware.md`.)*

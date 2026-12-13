@@ -385,7 +385,8 @@ void AppController::StartTurn(std::string text) {
                      chat_error_body_.clear();
                      chat_id_ = *id;
                      poll_due_ = now_;
-                     PollLive();
+                     if (has_hub() && cfg_.hub_relay && now_ >= relay_off_until_) StartRelay();
+                     else PollLive();
                      return;
                  }
              }
@@ -609,9 +610,20 @@ void AppController::PttDown(bool dictate) {
     error_.reset();
     p_.system.Haptic(20);
     p_.audio_in.Start();
+    WarmUp();  // Verbindungen aufbauen, während noch gesprochen wird
     turn_start_ = p_.system.NowMs();
     latency_ = {};
     fsm_.Handle(ConvEvent::PttDown);
+}
+
+void AppController::WarmUp() {
+    if (link_ == NetLink::None || cfg_.url_primary.empty()) return;
+    p_.http.Warm(urls_.Current(link_) + "/health");
+    if (has_hub() && cfg_.hub_relay && cfg_.native) {
+        std::string base = cfg_.hub_url;
+        while (!base.empty() && base.back() == '/') base.pop_back();
+        p_.http.Warm(base + "/health");
+    }
 }
 
 void AppController::HandsFree() {
@@ -778,6 +790,7 @@ void AppController::Tick(int64_t now_ms) {
 
 void AppController::StopNative(bool cancel_on_server) {
     if (poll_req_) { p_.http.Cancel(poll_req_); poll_req_ = 0; }
+    if (relay_req_) { p_.http.Cancel(relay_req_); relay_req_ = 0; }
     if (cancel_on_server && !chat_id_.empty()) {
         // Lauf in OpenWebUI beenden (speichert den bisherigen Text)
         Send(MakeRequest("POST", "/api/v1/chats/" + chat_id_ + "/runs/cancel", "{}"), {[](const HttpHead&) {}, nullptr, nullptr});
@@ -876,9 +889,51 @@ void AppController::OnLive(const LiveMessage& lm) {
         Notify(kDirtyFollowUps);
     }
     bool still_streaming = !messages_.empty() && messages_.back().id == live_msg_id_ && messages_.back().streaming;
-    if (still_streaming) poll_due_ = now_ + interval;
+    if (relay_req_ && (still_streaming || (followups_until_ > now_ && policy_.follow_ups))) poll_due_ = -1;  // Hub liefert
+    else if (still_streaming) poll_due_ = now_ + interval;
     else if (followups_until_ > now_ && policy_.follow_ups) poll_due_ = now_ + 1000;
     else StopNative(false);
+}
+
+void AppController::StartRelay() {
+    if (relay_req_) { p_.http.Cancel(relay_req_); relay_req_ = 0; }
+    HttpRequest req = HubRequest("GET", "/api/device/live?chat=" + chat_id_ + "&msg=" + live_msg_id_);
+    req.headers.emplace_back("Accept", "text/event-stream");
+    if (!cfg_.api_key.empty()) req.headers.emplace_back("X-OWUI-Key", cfg_.api_key);  // Chat gehört diesem Konto
+    poll_due_ = -1;
+    relay_sse_.Reset();
+    relay_head_ = {};
+    uint32_t gen = chat_gen_;
+    std::string mid = live_msg_id_;
+    auto finished = std::make_shared<bool>(false);
+    uint32_t id = Send(std::move(req),
+        {[this](const HttpHead& h) { relay_head_ = h; },
+         [this, gen, mid](std::string_view d) {
+             if (gen != chat_gen_ || mid != live_msg_id_) return;
+             if (relay_head_.status == 200 && StartsWith(relay_head_.content_type, "text/event-stream")) relay_sse_.Feed(d);
+         },
+         [this, gen, mid, finished](HttpError e) {
+             *finished = true;
+             relay_req_ = 0;
+             if (gen != chat_gen_ || mid != live_msg_id_ || !native_turn_) return;
+             if (relay_head_.status == 404 || relay_head_.status == 405)
+                 relay_off_until_ = now_ + 10 * 60 * 1000;  // Hub kennt das Relay nicht
+             // Relay zu Ende oder abgebrochen: selbst weiter abfragen, solange noch etwas fehlt
+             bool streaming = !messages_.empty() && messages_.back().id == live_msg_id_ && messages_.back().streaming;
+             if (streaming || (followups_until_ > now_ && follow_ups_.empty() && policy_.follow_ups)) {
+                 if (!poll_req_) poll_due_ = now_ + (e == HttpError::None && relay_head_.status == 200 ? 0 : 200);
+             } else {
+                 StopNative(false);
+             }
+         }});
+    if (!*finished) relay_req_ = id;
+}
+
+void AppController::OnRelayEvent(const SseEvent& e) {
+    if (!native_turn_) return;
+    if (e.event == "poll") { PollLive(); return; }  // Nachricht zu groß fürs Relay (Bilder): einmal selbst holen
+    if (e.event == "end" || e.data.empty()) return;
+    OnLive(ParseLiveMessage(e.data, live_msg_id_));
 }
 
 void AppController::FinishNativeTurn() {

@@ -2,6 +2,23 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.14.0] – 2026-12-13
+
+### Hinzugefügt
+- **Relay über den Hub** (`GET /api/device/live`): Der Hub liest einen laufenden OpenWebUI-Lauf alle 0,15 s aus
+  der Nähe mit und schickt dem Gerät nur die laufende Nachricht als SSE, bis die Antwortvorschläge da sind. Das Gerät
+  spart die Abfrage des ganzen Chats alle 0,4 s. Abbruch, alter Hub (404) oder zu große Nachrichten (Bilder) →
+  das Gerät fragt nahtlos selbst ab. Der Chat bleibt im Konto des Geräteschlüssels.
+- **Geschwindigkeit vergleichen** im Hub und als `python -m app.selftest URL --speed=a,b`: Zeit bis zum ersten Wort
+  und bis zur fertigen Antwort für bis zu 4 Modelle.
+- **Früher Ton:** Ein langer erster Satz wird schon am ersten Komma bzw. Gedankenstrich (ab 40 Zeichen) vorgelesen.
+- Doku: „Schnelle Antworten“ in `bedienung.md` (eigener Assistent fürs Gerät, Aufgabenmodell, was das Gerät tut).
+
+### Geändert
+- **Firmware-HTTP:** Verbindungen werden wiederverwendet (Vorrat je Host, Keep-Alive), TLS-Session-Tickets
+  beschleunigen den Wiederaufbau, beim Drücken der Sprechtaste und beim Öffnen der Tastatur wird die Verbindung
+  vorab aufgebaut (`Http::Warm`). TLS-Puffer liegen im PSRAM.
+
 ## [0.13.0] – 2026-12-13
 
 ### Hinzugefügt

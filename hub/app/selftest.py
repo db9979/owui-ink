@@ -2,7 +2,8 @@
 
 Im Hub über „Verbindung prüfen“ (nutzt OWUI_URL und den API-Schlüssel des Hubs) oder am PC:
 
-    OWUI_API_KEY=sk-… python -m app.selftest https://owui.example.org [--ask]
+    OWUI_API_KEY=sk-… python -m app.selftest https://owui.example.org [--ask] [--model=ID]
+    OWUI_API_KEY=sk-… python -m app.selftest https://owui.example.org --speed=ink,sprachassistent
 
 Jede Prüfung liefert ok (True/False/None = übersprungen) und einen kurzen Hinweis auf Deutsch.
 Der Schlüssel wird nie ausgegeben.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json as _json
 import os
 import struct
 import sys
@@ -143,12 +145,75 @@ async def run_checks(base_url: str, api_key: str, ask: bool = False, model: str 
     return {"ok": ok, "checks": checks, "models": models}
 
 
+SPEED_QUESTION = "Warum ist der Himmel blau?"
+
+
+async def measure_speed(base_url: str, api_key: str, model_ids: list[str],
+                        question: str = SPEED_QUESTION, client: httpx.AsyncClient | None = None) -> list[dict]:
+    """Misst je Modell die Zeit bis zum ersten Wort und bis zur fertigen Antwort (Streaming).
+
+    Das ist die Geschwindigkeit des Modells selbst; am Gerät kommen Netz und Anzeige dazu.
+    """
+    base = base_url.rstrip("/")
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=httpx.Timeout(120, connect=8))
+    auth = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    out = []
+    try:
+        for mid in model_ids:
+            row = {"model": mid, "ok": False, "first_ms": None, "total_ms": None, "chars": 0, "detail": ""}
+            t0 = time.monotonic()
+            try:
+                async with client.stream("POST", base + "/api/chat/completions", headers=auth, json={
+                        "model": mid, "stream": True,
+                        "messages": [{"role": "user", "content": question}]}) as r:
+                    if r.status_code != 200:
+                        row["detail"] = f"Antwort {r.status_code}"
+                        out.append(row)
+                        continue
+                    text = []
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            ev = _json.loads(data)
+                        except ValueError:
+                            continue
+                        delta = ((ev.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                        if delta and row["first_ms"] is None:
+                            row["first_ms"] = int((time.monotonic() - t0) * 1000)
+                        text.append(delta)
+                row["total_ms"] = int((time.monotonic() - t0) * 1000)
+                answer = " ".join("".join(text).split())
+                row["chars"] = len(answer)
+                row["ok"] = bool(answer)
+                row["detail"] = answer[:80] + ("…" if len(answer) > 80 else "") if answer else "keine Antwort"
+            except httpx.HTTPError as e:
+                row["detail"] = f"Fehler ({type(e).__name__})"
+            out.append(row)
+    finally:
+        if own:
+            await client.aclose()
+    return out
+
+
 def _main(argv: list[str]) -> int:
     args = [a for a in argv if not a.startswith("--")]
     if not args:
         print(__doc__)
         return 2
     model = next((a.split("=", 1)[1] for a in argv if a.startswith("--model=")), None)
+    speed = next((a.split("=", 1)[1] for a in argv if a.startswith("--speed=")), None)
+    if speed:  # --speed=ink,sprachassistent: nur Geschwindigkeit vergleichen
+        rows = asyncio.run(measure_speed(args[0], os.environ.get("OWUI_API_KEY", ""), speed.split(",")))
+        for r in rows:
+            first = f"{r['first_ms']} ms" if r["first_ms"] is not None else "–"
+            total = f"{r['total_ms']} ms" if r["total_ms"] is not None else "–"
+            print(f"{r['model']:<30} erstes Wort {first:>9}  fertig {total:>9}  {r['chars']} Zeichen  {r['detail']}")
+        return 0 if all(r["ok"] for r in rows) else 1
     res = asyncio.run(run_checks(args[0], os.environ.get("OWUI_API_KEY", ""), ask="--ask" in argv, model=model))
     for c in res["checks"]:
         mark = {True: "OK  ", False: "FEHL", None: " –  "}[c["ok"]]

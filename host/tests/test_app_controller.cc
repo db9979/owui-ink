@@ -879,6 +879,100 @@ static void TestChatSearchPinDelete() {
     CHECK(f.http.Find("/api/v1/chats/?page=1") != nullptr);
 }
 
+
+static std::string RelaySse(const std::string& data, const char* event = nullptr) {
+    std::string s;
+    if (event) s += std::string("event: ") + event + "\n";
+    return s + "data: " + data + "\n\n";
+}
+
+static void TestNativeRelay() {
+    FakePlatform f;
+    AppConfig c = NativeCfg();
+    c.hub_url = "http://hub.lan:8800";
+    c.hub_auth = "Bearer hubtok";
+    AppController app(f.platform, c);
+    LoadModels(f, app);
+    app.Tick(1000);
+    app.SubmitText("Warum ist der Himmel blau?");
+    std::string mid = app.messages().back().id;
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "application/json",
+                   {R"({"status":true,"run_ids":["r1"],"chat_id":"c-1"})"});
+    // statt eigener Abfrage: eine Verbindung zum Hub
+    CHECK(f.http.Find("/api/v1/chats/c-1") == nullptr);
+    auto* live = f.http.Find("/api/device/live?chat=c-1&msg=" + mid);
+    CHECK(live != nullptr);
+    if (!live) return;
+    CHECK(live->req.url.rfind("http://hub.lan:8800/", 0) == 0);
+    bool key = false, auth = false;
+    for (auto& h : live->req.headers) {
+        key |= h.first == "X-OWUI-Key" && h.second == "sk-test";
+        auth |= h.first == "Authorization" && h.second == "Bearer hubtok";
+    }
+    CHECK(key);
+    CHECK(auth);
+    // Teile kommen nacheinander, ohne dass das Gerät nachfragt
+    PendingRequest r = *live;
+    r.h.on_head({200, "text/event-stream"});
+    r.h.on_data(RelaySse(LiveChat(mid, "Wegen der", false)));
+    CHECK_EQ(app.messages().back().text, std::string("Wegen der"));
+    CHECK(app.latency().first_token >= 0);
+    app.Tick(5000);
+    CHECK(f.http.Find("/api/v1/chats/c-1") == nullptr);  // keine Abfrage, solange das Relay läuft
+    std::string ev = RelaySse(LiveChat(mid, "Wegen der Streuung des Lichts.", true));
+    r.h.on_data(ev.substr(0, 20));  // beliebig geteilt
+    r.h.on_data(ev.substr(20));
+    CHECK(!app.messages().back().streaming);
+    CHECK_EQ(app.messages().back().text, std::string("Wegen der Streuung des Lichts."));
+    r.h.on_data(RelaySse(LiveChat(mid, "Wegen der Streuung des Lichts.", true, R"(,"followUps":["Und abends?"])")));
+    CHECK_EQ(app.follow_ups().size(), size_t{1});
+    r.h.on_data(RelaySse("{}", "end"));
+    f.http.reqs.at(r.id - 1).finished = true;
+    r.h.on_done(HttpError::None);
+    app.Tick(7000);
+    CHECK(f.http.Find("/api/v1/chats/c-1") == nullptr);  // alles da: kein Nachfragen
+
+    // Relay bricht mitten in der Antwort ab: Gerät fragt selbst weiter
+    app.SubmitText("Und abends?");
+    mid = app.messages().back().id;
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "application/json",
+                   {R"({"status":true,"run_ids":["r2"],"chat_id":"c-1"})"});
+    live = f.http.Find("/api/device/live?chat=c-1&msg=" + mid);
+    CHECK(live != nullptr);
+    if (!live) return;
+    f.http.Respond(live->id, 200, "text/event-stream", {RelaySse(LiveChat(mid, "Abends", false))}, HttpError::None);
+    CHECK_EQ(app.messages().back().text, std::string("Abends"));
+    app.Tick(7100);
+    auto* get = f.http.Find("/api/v1/chats/c-1");
+    CHECK(get != nullptr);
+    if (get) f.http.Respond(get->id, 200, "application/json", {LiveChat(mid, "Abends ist er rot.", true)});
+    CHECK_EQ(app.messages().back().text, std::string("Abends ist er rot."));
+
+    // älterer Hub ohne Relay (404): direkt abfragen und eine Weile nicht mehr versuchen
+    app.Tick(30000);
+    app.SubmitText("Danke");
+    mid = app.messages().back().id;
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "application/json",
+                   {R"({"status":true,"run_ids":["r3"],"chat_id":"c-1"})"});
+    live = f.http.Find("/api/device/live?chat=c-1&msg=" + mid);
+    CHECK(live != nullptr);
+    if (live) f.http.Respond(live->id, 404, "application/json", {R"({"detail":"Not Found"})"});
+    app.Tick(30300);
+    get = f.http.Find("/api/v1/chats/c-1");
+    CHECK(get != nullptr);
+    if (get) f.http.Respond(get->id, 200, "application/json", {LiveChat(mid, "Gern.", true)});
+    app.Tick(60000);
+    size_t before = f.http.CountPath("/api/device/live?chat=c-1&msg=" + mid);
+    app.SubmitText("Noch was");
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "application/json",
+                   {R"({"status":true,"run_ids":["r4"],"chat_id":"c-1"})"});
+    size_t lives = 0;
+    for (auto& q : f.http.reqs) lives += Contains(q.req.url, "/api/device/live");
+    CHECK_EQ(lives, size_t{3});  // kein vierter Versuch
+    CHECK(f.http.Find("/api/v1/chats/c-1") != nullptr);
+    (void)before;
+}
+
 static void TestHandsFree() {
     FakePlatform f;
     AppController app(f.platform, Cfg());
@@ -945,6 +1039,7 @@ int main() {
     TestMeeting();
     TestNativeEmbedGallery();
     TestNativeCancel();
+    TestNativeRelay();
     TestNativeErrorAndFallback();
     TEST_MAIN_END();
 }

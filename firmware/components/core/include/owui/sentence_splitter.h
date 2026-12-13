@@ -23,10 +23,14 @@ public:
     size_t min_chars = 24;
     // Der erste Satz wird schon ab dieser Länge ausgegeben (schnelle erste Silbe).
     size_t first_min_chars = 8;
+    // Bis zum ersten Satzende kann es dauern: Der Anfang wird schon an einem Komma oder Gedankenstrich
+    // vorgelesen, sobald er so lang ist (0 = aus). Spart beim ersten Ton oft eine ganze Satzlänge.
+    size_t first_clause_chars = 40;
 
 private:
     void Process(bool final);
     bool IsBoundary(size_t i) const;
+    bool IsClauseBreak(size_t i) const;
     void Emit(std::string text);
 
     Lang lang_;

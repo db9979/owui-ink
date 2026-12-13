@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.selftest import run_checks  # noqa: E402
+from app.selftest import measure_speed, run_checks  # noqa: E402
 
 MOCK = Path(__file__).resolve().parents[2] / "tools" / "mock_owui" / "mock_owui.py"
 
@@ -46,6 +46,18 @@ class SelftestTest(unittest.TestCase):
             self.assertTrue(by[k]["ok"], (k, by[k]))
         self.assertIn("OK", by["ask"]["detail"] + "OK")
         self.assertTrue(res["models"])
+
+    def test_speed(self):
+        models = asyncio.run(run_checks(self.url, "sk-richtig"))["models"]
+        rows = asyncio.run(measure_speed(self.url, "sk-richtig", [models[0]["id"], "gibt-es-nicht"]))
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0]["ok"], rows[0])
+        self.assertIsNotNone(rows[0]["first_ms"])
+        self.assertGreaterEqual(rows[0]["total_ms"], rows[0]["first_ms"])
+        self.assertGreater(rows[0]["chars"], 0)
+        bad = asyncio.run(measure_speed(self.url, "sk-falsch", [models[0]["id"]]))
+        self.assertFalse(bad[0]["ok"])
+        self.assertIn("401", bad[0]["detail"])
 
     def test_wrong_key(self):
         res = asyncio.run(run_checks(self.url, "sk-falsch"))

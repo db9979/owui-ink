@@ -25,7 +25,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .selftest import run_checks
+from .selftest import measure_speed, run_checks
 
 def _read_version() -> str:
     for candidate in (Path(__file__).parent / "VERSION", Path(__file__).parents[2] / "VERSION"):
@@ -663,6 +663,97 @@ async def device_proxy(path: str, request: Request):
                              media_type=upstream.headers.get("content-type"), headers=out)
 
 
+# ------------------------------------------------------------------ Relay: Antwort live an das Gerät
+
+LIVE_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+LIVE_POLL_S = 0.15          # so oft fragt der Hub OpenWebUI (nah dran, kein TLS zum Gerät je Abfrage)
+LIVE_FOLLOWUP_WAIT_S = 15   # nach dem Ende noch auf Antwortvorschläge warten
+LIVE_MAX_S = 600            # Obergrenze für einen Lauf
+LIVE_MAX_EVENT = 60000      # größere Nachrichten (Bilder als data:-URL) holt das Gerät selbst
+
+
+def _live_event(chat: dict, msg_id: str) -> tuple[str | None, dict | None]:
+    """Nur die laufende Nachricht in der Form, die das Gerät auch beim direkten Abfragen liest."""
+    msg = (((chat.get("chat") or {}).get("history") or {}).get("messages") or {}).get(msg_id)
+    if not isinstance(msg, dict):
+        return None, None
+    slim = {"title": chat.get("title", ""), "chat": {"history": {"messages": {msg_id: msg}}}}
+    return json.dumps(slim, ensure_ascii=False, separators=(",", ":")), msg
+
+
+@app.get("/api/device/live")
+async def device_live(request: Request, chat: str, msg: str):
+    """Liest einen laufenden OpenWebUI-Lauf aus der Nähe mit und schickt dem Gerät jede Änderung als SSE.
+
+    Das Gerät spart so die Abfrage alle 400 ms (jede mit vollem Chat, über TLS und ggf. 4G). Bricht die
+    Verbindung ab, fragt das Gerät selbst weiter ab – das Relay ist nur eine Abkürzung.
+    """
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    if not (LIVE_ID.fullmatch(chat) and LIVE_ID.fullmatch(msg)):
+        raise HTTPException(400, "Ungültige Kennung")
+    dev_key = request.headers.get("x-owui-key", "").strip()
+    if not (dev_key.startswith("sk-") or dev_key.count(".") == 2):  # API-Schlüssel oder JWT, sonst Platzhalter
+        dev_key = ""
+    key = dev_key or DEVICE_API_KEY or OWUI_API_KEY
+    if not (OWUI_URL and key):
+        return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet.", 503)
+    client = _owui_client()
+    headers = {"Authorization": f"Bearer {key}"}
+    url = f"{OWUI_URL}/api/v1/chats/{chat}"
+
+    async def fetch():
+        r = await client.get(url, headers=headers, timeout=httpx.Timeout(20, connect=5))
+        if r.status_code != 200:
+            return r.status_code, None
+        return 200, r.json()
+
+    try:
+        status, first = await fetch()
+    except (httpx.HTTPError, ValueError) as e:
+        return _device_error("connect", f"OpenWebUI nicht erreichbar: {type(e).__name__}")
+    if status != 200:
+        return JSONResponse({"detail": "Chat nicht lesbar"}, status_code=status if status in (401, 403, 404) else 502)
+
+    async def stream():
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        done_at = None
+        last = None
+        data = first
+        failures = 0
+        while True:
+            if data is not None:
+                ev, m = _live_event(data, msg)
+                if ev is not None and ev != last:
+                    last = ev
+                    if len(ev.encode()) > LIVE_MAX_EVENT:
+                        yield "event: poll\ndata: {}\n\n"   # zu groß: Gerät holt selbst
+                    else:
+                        yield f"data: {ev}\n\n"
+                if m is not None and m.get("done") and done_at is None:
+                    done_at = loop.time()
+                if m is not None and m.get("followUps") and done_at is not None:
+                    break
+            now = loop.time()
+            if done_at is not None and now - done_at > LIVE_FOLLOWUP_WAIT_S:
+                break
+            if now - start > LIVE_MAX_S or await request.is_disconnected():
+                break
+            await asyncio.sleep(LIVE_POLL_S if done_at is None else 0.5)
+            try:
+                st, data = await fetch()
+                failures = 0 if st == 200 else failures + 1
+            except (httpx.HTTPError, ValueError):
+                data, failures = None, failures + 1
+            if failures > 20:
+                break   # Gerät übernimmt mit eigener Abfrage
+        yield "event: end\ndata: {}\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
 # ------------------------------------------------------------------ Bücher (EPUB → Kapitel als Markdown)
 
 BOOKS_DIR = DATA_DIR / "books"
@@ -924,6 +1015,19 @@ async def selftest(request: Request):
         raise HTTPException(503, "OWUI_URL ist nicht gesetzt")
     ask = bool(body.get("ask")) if isinstance(body, dict) else False
     return await run_checks(OWUI_URL, DEVICE_API_KEY or OWUI_API_KEY, ask=ask)
+
+
+@app.post("/api/selftest/speed")
+async def selftest_speed(request: Request):
+    """Zeit bis zum ersten Wort und bis zur fertigen Antwort für bis zu 4 Modelle nacheinander."""
+    _require_header(request)
+    body = await _json_body(request)
+    if not OWUI_URL:
+        raise HTTPException(503, "OWUI_URL ist nicht gesetzt")
+    ids = body.get("models") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in ids):
+        raise HTTPException(400, "Bitte 1 bis 4 Modelle wählen")
+    return {"results": await measure_speed(OWUI_URL, DEVICE_API_KEY or OWUI_API_KEY, list(dict.fromkeys(ids))[:4])}
 
 @app.on_event("shutdown")
 async def _close_clients():

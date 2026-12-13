@@ -40,6 +40,8 @@ public:
     virtual ~Http() = default;
     virtual uint32_t Send(HttpRequest req, HttpHandlers h) = 0;  // Rückgabe != 0
     virtual void Cancel(uint32_t id) = 0;
+    // Verbindung zu diesem Host vorab aufbauen (TLS), Antwort wird verworfen. Optional.
+    virtual void Warm(const std::string& url) { (void)url; }
 };
 
 class AudioOut {

@@ -20,8 +20,14 @@ DEV = {"X-OWUI-Ink": "1"}
 
 class PairingTest(unittest.TestCase):
     def setUp(self):
+        # andere Testdateien können main schon mit anderer Umgebung geladen haben
+        self.saved = (main.HUB_PASSWORD, main.OWUI_URL, main.OWUI_API_KEY)
+        main.HUB_PASSWORD, main.OWUI_URL, main.OWUI_API_KEY = "geheim", "http://open-webui:8080", "sk-test"
         self.c = TestClient(main.app)
         main._pair.update(code=None, expires=0, fails=0)
+
+    def tearDown(self):
+        main.HUB_PASSWORD, main.OWUI_URL, main.OWUI_API_KEY = self.saved
 
     def code(self):
         r = self.c.post("/api/pair/code", headers=ADMIN,

@@ -132,6 +132,21 @@ bool SentenceSplitter::IsBoundary(size_t i) const {
     return lang_ == Lang::De ? check(kAbbrevDe) : check(kAbbrevEn);
 }
 
+bool SentenceSplitter::IsClauseBreak(size_t i) const {
+    // ", " (nicht "3,5"), " – " / " — " und " - " als Pause im Satz
+    if (i + 1 >= raw_.size()) return false;
+    if (raw_[i] == ',') return raw_[i + 1] == ' ';
+    if (raw_[i] == ' ' && i + 2 < raw_.size() && raw_[i + 2] == ' ') {
+        char d = raw_[i + 1];
+        return d == '-';
+    }
+    // Gedankenstriche (UTF-8 E2 80 93 / E2 80 94), davor ein Leerzeichen
+    if (static_cast<unsigned char>(raw_[i]) == 0x93 || static_cast<unsigned char>(raw_[i]) == 0x94)
+        return i >= 3 && static_cast<unsigned char>(raw_[i - 1]) == 0x80 &&
+               static_cast<unsigned char>(raw_[i - 2]) == 0xE2 && raw_[i - 3] == ' ' && raw_[i + 1] == ' ';
+    return false;
+}
+
 void SentenceSplitter::Process(bool final) {
     size_t start = 0;
     size_t i = 0;
@@ -155,6 +170,10 @@ void SentenceSplitter::Process(bool final) {
         if (in_code_) { ++i; start = i; continue; }
         if (IsBoundary(i)) {
             Emit(raw_.substr(start, i + 1 - start));
+            start = i + 1;
+        } else if (!emitted_any_ && carry_.empty() && first_clause_chars > 0 && i + 1 - start >= first_clause_chars &&
+                   IsClauseBreak(i)) {
+            Emit(raw_.substr(start, i + 1 - start));  // erster Teilsatz: früher Ton
             start = i + 1;
         }
         ++i;
