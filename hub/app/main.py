@@ -301,6 +301,7 @@ DEVICE_PATHS = re.compile(
     r"^api/(models|version|chat/completions"
     r"|v1/audio/(speech|transcriptions)"
     r"|v1/chats/(new|[A-Za-z0-9-]{1,64})?"
+    r"|v1/chats/[A-Za-z0-9-]{1,64}/runs/cancel"
     r"|v1/system_model/follow_up/completions"
     r"|v1/files/[A-Za-z0-9-]{1,64}/content)$")
 _device_client: httpx.AsyncClient | None = None

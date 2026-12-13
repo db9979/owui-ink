@@ -32,6 +32,9 @@ struct AppConfig {
     bool speech = true;             // Antworten vorlesen
     bool web_search = false;
     bool voice_optimized = true;
+    // Nativer Ablauf wie die Weboberfläche: OpenWebUI verwaltet den Chat und führt Werkzeuge, MCP-Server,
+    // Filter und eingebaute Werkzeuge selbst aus. false = älterer Weg (Stream direkt, Gerät speichert).
+    bool native = true;
     NetMode net_mode = NetMode::Auto;
     DataSaver data_saver = DataSaver::Auto;
 };
@@ -82,6 +85,7 @@ public:
     // Verlauf aus OpenWebUI
     void LoadChats(bool more = false);    // erste bzw. nächste Seite der Chat-Liste
     void OpenChat(const std::string& id); // alten Chat laden und dort weitermachen
+    void Tick(int64_t now_ms);            // regelmäßig aus der UI-Schleife (liest laufende Antworten mit)
     void Ask(std::string text, bool force_web);  // Schnellstart: Frage senden, Websuche wahlweise erzwingen
     void SetQuickActions(std::string_view json); // Kacheln aus dem Hub ({"actions":[…]}); leer = Vorgaben
 
@@ -102,7 +106,9 @@ public:
     const std::vector<ChatSummary>& chats() const { return chats_; }
     bool chats_loading() const { return chats_req_ != 0; }
     bool chats_more() const { return chats_more_; }
-    bool tool_running() const { return filter_.inside(); }  // Modell schreibt gerade einen verborgenen Block
+    // Werkzeug läuft (nativ vom Server gemeldet) oder das Modell schreibt gerade einen verborgenen Block
+    bool tool_running() const { return !native_tool_.empty() || filter_.inside(); }
+    const std::string& tool_name() const { return native_tool_; }
 
     // Messpunkte für das Latenz-Budget (ms seit Start des Durchlaufs, -1 = noch nicht)
     struct Latency { int64_t transcript = -1, first_token = -1, first_audio = -1; };
@@ -138,6 +144,10 @@ private:
     void SaveChat();
     void FetchFollowUps();
     void Transcribe(std::string wav);
+    void PollLive();
+    void OnLive(const LiveMessage& lm);
+    void FinishNativeTurn();
+    void StopNative(bool cancel_on_server);
     int MonthKey() const;
 
     Platform& p_;
@@ -178,6 +188,16 @@ private:
     std::vector<QuickAction> quick_, quick_default_;
     std::string base_parent_;           // geladener Chat: letzte Nachricht des Zweigs (neue hängen dort an)
     StreamTagFilter filter_;
+
+    // nativer Ablauf
+    std::string session_id_;            // kennzeichnet das Gerät gegenüber OpenWebUI
+    std::string native_parent_;         // letzte Antwort im Zweig: dort hängt die nächste Frage an
+    std::string live_msg_id_;           // Antwort, die gerade mitgelesen wird
+    std::string native_tool_;
+    bool native_turn_ = false;
+    uint32_t poll_req_ = 0;
+    int64_t poll_due_ = -1, followups_until_ = 0, now_ = 0;
+    int poll_failures_ = 0;
 
     // Chat-Liste
     std::vector<ChatSummary> chats_;

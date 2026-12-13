@@ -63,6 +63,7 @@ AppController::AppController(Platform& p, AppConfig cfg)
     };
     decoder_.on_error = [this](std::string_view m) { chat_error_body_ = std::string(m); };
     p_.audio_out.on_idle = [this] { MaybeSpeechDone(); };
+    session_id_ = "owui-ink-" + NewId();
     quick_default_ = DefaultQuickActions();
     std::string q = p_.storage.Get("quick", "");
     if (!q.empty()) quick_ = ParseQuickActions(q);
@@ -265,8 +266,32 @@ void AppController::StartTurn(std::string text) {
         if (!m.text.empty()) opt.messages.push_back({m.role, m.text});
     opt.messages.push_back({"user", text});
 
-    messages_.push_back({NewId(), "user", std::move(text), {}, false, false});
-    messages_.push_back({NewId(), "assistant", "", {}, true, false});
+    std::string user_id = NewId(), assistant_id = NewId();
+    std::string body;
+    if (cfg_.native) {
+        NativeTurn t;
+        t.model = cfg_.model;
+        t.chat_id = chat_id_;
+        t.parent_id = chat_id_.empty() ? std::string() : native_parent_;
+        t.user_id = user_id;
+        t.assistant_id = assistant_id;
+        t.session_id = session_id_;
+        t.content = text;
+        t.tool_ids = opt.tool_ids;
+        t.timestamp = p_.system.UnixSeconds();
+        if (const ModelInfo* m = current_model()) t.features = m->default_features;
+        if (opt.web_search && std::find(t.features.begin(), t.features.end(), "web_search") == t.features.end())
+            t.features.push_back("web_search");
+        body = BuildNativeChatRequest(t);
+    } else {
+        body = BuildChatRequest(opt);
+    }
+    StopNative(false);
+    native_turn_ = cfg_.native;
+    live_msg_id_ = assistant_id;
+    poll_failures_ = 0;
+    messages_.push_back({user_id, "user", std::move(text), {}, false, false});
+    messages_.push_back({assistant_id, "assistant", "", {}, true, false});
     Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
 
     sse_.Reset();
@@ -281,7 +306,7 @@ void AppController::StartTurn(std::string text) {
     chat_head_ = {};
     chat_error_body_.clear();
 
-    auto req = MakeRequest("POST", "/api/chat/completions", BuildChatRequest(opt));
+    auto req = MakeRequest("POST", "/api/chat/completions", std::move(body));
     req.headers.emplace_back("Accept", "text/event-stream");
     chat_req_ = Send(std::move(req),
         {[this](const HttpHead& h) { chat_head_ = h; },
@@ -293,10 +318,23 @@ void AppController::StartTurn(std::string text) {
              chat_req_ = 0;
              if (e == HttpError::None && chat_head_.status == 200 &&
                  StartsWith(chat_head_.content_type, "text/event-stream")) {
+                 native_turn_ = false;  // ältere Instanz ohne Chat-Verwaltung: Gerät speichert selbst
                  sse_.Finish();
                  OnStreamEnd(chat_error_body_.empty());
                  return;
              }
+             if (e == HttpError::None && chat_head_.status == 200 && IsJsonContentType(chat_head_.content_type) &&
+                 native_turn_) {
+                 // Nativ: OpenWebUI hat den Lauf gestartet → Antwort im Chat mitlesen
+                 if (auto id = ParseNativeStart(chat_error_body_)) {
+                     chat_error_body_.clear();
+                     chat_id_ = *id;
+                     poll_due_ = now_;
+                     PollLive();
+                     return;
+                 }
+             }
+             native_turn_ = false;  // ältere Instanz: normaler Stream bzw. Antwort ohne Lauf
              if (e == HttpError::None && chat_head_.status == 200 && IsJsonContentType(chat_head_.content_type)) {
                  // Fallback: Server antwortet ohne Streaming
                  if (auto t = ParseCompletionText(chat_error_body_)) {
@@ -368,6 +406,8 @@ void AppController::OnStreamEnd(bool ok) {
 }
 
 void AppController::AbortTurn() {
+    bool native_running = native_turn_ && !messages_.empty() && messages_.back().streaming;
+    StopNative(native_running);
     if (chat_req_) { p_.http.Cancel(chat_req_); chat_req_ = 0; }
     for (auto& t : tts_)
         if (t.req && !t.done) p_.http.Cancel(t.req);
@@ -381,7 +421,10 @@ void AppController::AbortTurn() {
         UiMessage& a = messages_.back();
         a.streaming = false;
         a.interrupted = true;
-        if (a.text.empty()) {
+        if (native_running) {
+            if (!a.text.empty()) native_parent_ = a.id;  // OpenWebUI speichert den Teil beim Abbruch
+            else messages_.pop_back();
+        } else if (a.text.empty()) {
             messages_.pop_back();  // leere Antwort nicht anzeigen
         } else {
             const UiMessage& u = messages_[messages_.size() - 2];
@@ -406,6 +449,8 @@ void AppController::NewChat() {
     turns_.clear();
     chat_id_.clear();
     base_parent_.clear();
+    native_parent_.clear();
+    StopNative(false);
     save_pending_ = false;
     ++chat_gen_;
     error_.reset();
@@ -575,6 +620,120 @@ void AppController::SaveChat() {
          }});
 }
 
+// ---------------------------------------------------------------- nativer Ablauf
+
+void AppController::Tick(int64_t now_ms) {
+    now_ = now_ms;
+    if (native_turn_ && !poll_req_ && poll_due_ >= 0 && now_ms >= poll_due_ && !chat_id_.empty()) PollLive();
+}
+
+void AppController::StopNative(bool cancel_on_server) {
+    if (poll_req_) { p_.http.Cancel(poll_req_); poll_req_ = 0; }
+    if (cancel_on_server && !chat_id_.empty()) {
+        // Lauf in OpenWebUI beenden (speichert den bisherigen Text)
+        Send(MakeRequest("POST", "/api/v1/chats/" + chat_id_ + "/runs/cancel", "{}"), {[](const HttpHead&) {}, nullptr, nullptr});
+    }
+    bool had_tool = !native_tool_.empty();
+    native_turn_ = false;
+    native_tool_.clear();
+    poll_due_ = -1;
+    followups_until_ = 0;
+    if (had_tool) Notify(kDirtyState);
+}
+
+void AppController::PollLive() {
+    if (poll_req_ || chat_id_.empty()) return;
+    poll_due_ = -1;
+    uint32_t gen = chat_gen_;
+    std::string mid = live_msg_id_;
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    poll_req_ = Send(MakeRequest("GET", "/api/v1/chats/" + chat_id_),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < (4u << 20)) resp->append(d); },
+         [this, head, resp, gen, mid](HttpError e) {
+             poll_req_ = 0;
+             if (gen != chat_gen_ || mid != live_msg_id_ || !native_turn_) return;  // veraltet
+             if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) {
+                 // kurze Aussetzer (z. B. WLAN → 4G) abwarten, dann Fehler zeigen
+                 if (++poll_failures_ > 8) {
+                     std::string body = *resp;
+                     int status = head->status;
+                     AbortTurn();
+                     HandleHttpFailure(status, e, body, StrId::RequestFailed);
+                     fsm_.Handle(ConvEvent::Failure);
+                     return;
+                 }
+                 poll_due_ = now_ + 1000;
+                 return;
+             }
+             poll_failures_ = 0;
+             OnLive(ParseLiveMessage(*resp, mid));
+         }});
+}
+
+void AppController::OnLive(const LiveMessage& lm) {
+    int interval = policy_.follow_ups ? 400 : 1000;  // Datensparmodus: seltener nachsehen
+    bool streaming = !messages_.empty() && messages_.back().id == live_msg_id_ && messages_.back().streaming;
+    if (streaming && lm.found) {
+        UiMessage& a = messages_.back();
+        if (lm.tool_running != native_tool_) {
+            native_tool_ = lm.tool_running;
+            Notify(kDirtyState);
+        }
+        std::string vis = lm.done ? StripHiddenBlocks(lm.content) : VisiblePrefix(lm.content);
+        if (vis.size() > a.text.size() && vis.compare(0, a.text.size(), a.text) == 0) {
+            std::string delta = vis.substr(a.text.size());
+            if (a.text.empty() && latency_.first_token < 0) {
+                latency_.first_token = p_.system.NowMs() - turn_start_;
+                fsm_.Handle(ConvEvent::FirstToken);
+            }
+            a.text = std::move(vis);
+            if (speech_this_turn_) splitter_.Feed(delta);
+            Notify(kDirtyMessages);
+        } else if (vis != a.text) {
+            a.text = std::move(vis);  // Text wurde umgeschrieben (selten): nur anzeigen
+            Notify(kDirtyMessages);
+        }
+        if (lm.sources.size() != a.sources.size()) {
+            a.sources = lm.sources;
+            Notify(kDirtyMessages);
+        }
+        if (lm.done) {
+            if (!lm.error.empty() && a.text.empty()) {
+                std::string err = lm.error;
+                AbortTurn();
+                SetError(StrId::RequestFailed, err);
+                fsm_.Handle(ConvEvent::Failure);
+                return;
+            }
+            FinishNativeTurn();
+            followups_until_ = now_ + 15000;  // Vorschläge erzeugt OpenWebUI kurz danach
+        }
+    }
+    if (!lm.follow_ups.empty() && lm.follow_ups != follow_ups_ && policy_.follow_ups) {
+        follow_ups_ = lm.follow_ups;
+        followups_until_ = 0;
+        Notify(kDirtyFollowUps);
+    }
+    bool still_streaming = !messages_.empty() && messages_.back().id == live_msg_id_ && messages_.back().streaming;
+    if (still_streaming) poll_due_ = now_ + interval;
+    else if (followups_until_ > now_ && policy_.follow_ups) poll_due_ = now_ + 1000;
+    else StopNative(false);
+}
+
+void AppController::FinishNativeTurn() {
+    UiMessage& a = messages_.back();
+    a.streaming = false;
+    if (!native_tool_.empty()) native_tool_.clear();
+    if (speech_this_turn_) splitter_.Flush();
+    stream_done_ = true;
+    native_parent_ = a.id;
+    Notify(kDirtyMessages | kDirtyState);
+    fsm_.Handle(ConvEvent::StreamDone);
+    MaybeSpeechDone();
+}
+
 void AppController::LoadChats(bool more) {
     if (chats_req_) return;
     if (!more) chats_page_ = 0;
@@ -624,6 +783,7 @@ void AppController::OpenChat(const std::string& id) {
                  messages_.push_back({m.id, m.role, std::move(text), {}, false, false});
              }
              if (!chat->path.empty()) base_parent_ = chat->path.back().id;
+             native_parent_ = base_parent_;
              // Assistent des Chats übernehmen, wenn es ihn auf der Instanz (noch) gibt
              for (const auto& mi : models_)
                  if (mi.id == chat->model && cfg_.model != mi.id) {

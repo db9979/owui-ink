@@ -2,6 +2,28 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.6.0] – 2026-12-13
+
+### Geändert
+- **Nativer OpenWebUI-Ablauf (wie die Weboberfläche):** Das Gerät startet die Antwort als Lauf in OpenWebUI
+  (`chat_id`/`parent_id`/`session_id`, `user_message`) und liest den Chat live mit (`GET /api/v1/chats/{id}`, alle
+  400 ms, im Datensparmodus 1 s). Damit führt OpenWebUI alles so aus, wie es am Modell eingestellt ist:
+  natives Function Calling, MCP-Server (z. B. Home Assistant), eigene Tools, Filter, Wissen, eingebaute Werkzeuge
+  und Standard-Features (`defaultFeatureIds`). Den Chat speichert OpenWebUI selbst, inklusive Titel und
+  Antwortvorschlägen.
+- Statuszeile zeigt das laufende Werkzeug mit Namen („Nutzt Werkzeug: wetter“).
+- Stopp bricht den Lauf auch auf dem Server ab (`POST /api/v1/chats/{id}/runs/cancel`); der bisherige Text bleibt.
+- In OpenWebUI versteckte Modelle (`meta.hidden`) erscheinen nicht mehr in der Assistentenliste.
+- Ältere Instanzen, die direkt streamen, laufen automatisch weiter wie bisher (Gerät speichert selbst).
+
+### Behoben
+- Assistenten mit nativem Function Calling (z. B. „Agent“) blieben bei „Denkt nach …“ stehen, weil das Werkzeug nie
+  lief und das Modell den Aufruf nur als Text schrieb.
+
+### Hub / Mock
+- Proxy erlaubt `v1/chats/{id}/runs/cancel`.
+- Mock-Server spielt den nativen Ablauf nach (Lauf im Hintergrund, Werkzeugaufruf, Quellen, Vorschläge, Abbruch).
+
 ## [0.5.1] – 2026-12-13
 
 ### Behoben

@@ -98,22 +98,8 @@ std::string BuildFollowUpRequest(std::string_view model, const std::vector<ChatM
     return Print(root.get());
 }
 
-bool ChatStreamDecoder::HandleData(std::string_view data) {
-    if (data == "[DONE]") {
-        if (!done_ && on_done) on_done("stop");
-        done_ = true;
-        return true;
-    }
-    Json j = Parse(data);
-    if (!j) return false;
-    if (const cJSON* err = cJSON_GetObjectItemCaseSensitive(j.get(), "error")) {
-        std::string msg = cJSON_IsString(err) ? err->valuestring : Str(err, "message");
-        if (msg.empty()) msg = Str(j.get(), "detail");
-        if (on_error) on_error(msg.empty() ? "unbekannter Fehler" : msg);
-        done_ = true;
-        return true;
-    }
-    if (const cJSON* src = cJSON_GetObjectItemCaseSensitive(j.get(), "sources"); cJSON_IsArray(src)) {
+namespace {
+std::vector<Source> ParseSources(const cJSON* src) {
         std::vector<Source> out;
         const cJSON* s;
         cJSON_ArrayForEach(s, src) {
@@ -144,7 +130,27 @@ bool ChatStreamDecoder::HandleData(std::string_view data) {
                 if (!item.title.empty()) out.push_back(std::move(item));
             }
         }
-        if (on_sources) on_sources(out);
+        return out;
+}
+}  // namespace
+
+bool ChatStreamDecoder::HandleData(std::string_view data) {
+    if (data == "[DONE]") {
+        if (!done_ && on_done) on_done("stop");
+        done_ = true;
+        return true;
+    }
+    Json j = Parse(data);
+    if (!j) return false;
+    if (const cJSON* err = cJSON_GetObjectItemCaseSensitive(j.get(), "error")) {
+        std::string msg = cJSON_IsString(err) ? err->valuestring : Str(err, "message");
+        if (msg.empty()) msg = Str(j.get(), "detail");
+        if (on_error) on_error(msg.empty() ? "unbekannter Fehler" : msg);
+        done_ = true;
+        return true;
+    }
+    if (const cJSON* src = cJSON_GetObjectItemCaseSensitive(j.get(), "sources"); cJSON_IsArray(src)) {
+        if (on_sources) on_sources(ParseSources(src));
     }
     const cJSON* choice = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(j.get(), "choices"), 0);
     if (choice) {
@@ -158,6 +164,7 @@ bool ChatStreamDecoder::HandleData(std::string_view data) {
     }
     return true;
 }
+
 
 std::optional<std::string> ParseCompletionText(std::string_view json, std::string* error) {
     Json j = Parse(json);
@@ -189,8 +196,11 @@ std::vector<ModelInfo> ParseModels(std::string_view json) {
         cJSON_ArrayForEach(t, Path(meta, {"toolIds"})) {
             if (cJSON_IsString(t) && t->valuestring[0]) info.tool_ids.emplace_back(t->valuestring);
         }
-        // Interne Hilfsmodelle (z. B. Arena) überspringen
-        if (Str(m, "owned_by") == "arena") continue;
+        cJSON_ArrayForEach(t, Path(meta, {"defaultFeatureIds"})) {
+            if (cJSON_IsString(t) && t->valuestring[0]) info.default_features.emplace_back(t->valuestring);
+        }
+        // Interne Hilfsmodelle (z. B. Arena) und in OpenWebUI ausgeblendete Modelle überspringen
+        if (Str(m, "owned_by") == "arena" || cJSON_IsTrue(Path(meta, {"hidden"}))) continue;
         out.push_back(std::move(info));
     }
     std::stable_sort(out.begin(), out.end(), [](const ModelInfo& a, const ModelInfo& b) {
@@ -334,6 +344,95 @@ std::optional<std::string> ParseChatId(std::string_view json) {
 bool IsJsonContentType(std::string_view ct) {
     std::string l = Lower(std::string(ct));
     return l.rfind("application/json", 0) == 0;
+}
+
+std::string BuildNativeChatRequest(const NativeTurn& t) {
+    Json root(cJSON_CreateObject());
+    cJSON_AddStringToObject(root.get(), "model", t.model.c_str());
+    cJSON_AddBoolToObject(root.get(), "stream", true);
+    // parent_id vorhanden = OpenWebUI verwaltet den Chat (null = neuer Chat)
+    if (t.chat_id.empty()) cJSON_AddNullToObject(root.get(), "parent_id");
+    else {
+        cJSON_AddStringToObject(root.get(), "chat_id", t.chat_id.c_str());
+        if (t.parent_id.empty()) cJSON_AddNullToObject(root.get(), "parent_id");
+        else cJSON_AddStringToObject(root.get(), "parent_id", t.parent_id.c_str());
+    }
+    cJSON_AddStringToObject(root.get(), "id", t.assistant_id.c_str());
+    cJSON_AddStringToObject(root.get(), "session_id", t.session_id.c_str());
+    cJSON* um = cJSON_AddObjectToObject(root.get(), "user_message");
+    cJSON_AddStringToObject(um, "id", t.user_id.c_str());
+    if (t.parent_id.empty()) cJSON_AddNullToObject(um, "parentId");
+    else cJSON_AddStringToObject(um, "parentId", t.parent_id.c_str());
+    cJSON_AddArrayToObject(um, "childrenIds");
+    cJSON_AddStringToObject(um, "role", "user");
+    cJSON_AddStringToObject(um, "content", t.content.c_str());
+    cJSON* models = cJSON_AddArrayToObject(um, "models");
+    cJSON_AddItemToArray(models, cJSON_CreateString(t.model.c_str()));
+    cJSON_AddNumberToObject(um, "timestamp", static_cast<double>(t.timestamp));
+    // Bei gespeicherten Chats lädt OpenWebUI den Verlauf selbst; für neue reicht die Frage
+    cJSON* msgs = cJSON_AddArrayToObject(root.get(), "messages");
+    cJSON* m = cJSON_CreateObject();
+    cJSON_AddStringToObject(m, "role", "user");
+    cJSON_AddStringToObject(m, "content", t.content.c_str());
+    cJSON_AddItemToArray(msgs, m);
+    if (!t.tool_ids.empty()) {
+        cJSON* ids = cJSON_AddArrayToObject(root.get(), "tool_ids");
+        for (const auto& id : t.tool_ids) cJSON_AddItemToArray(ids, cJSON_CreateString(id.c_str()));
+    }
+    if (!t.features.empty()) {
+        cJSON* f = cJSON_AddObjectToObject(root.get(), "features");
+        for (const auto& name : t.features) cJSON_AddBoolToObject(f, name.c_str(), true);
+    }
+    cJSON* bg = cJSON_AddObjectToObject(root.get(), "background_tasks");
+    cJSON_AddBoolToObject(bg, "title_generation", true);
+    cJSON_AddBoolToObject(bg, "tags_generation", true);
+    cJSON_AddBoolToObject(bg, "follow_up_generation", true);
+    return Print(root.get());
+}
+
+std::optional<std::string> ParseNativeStart(std::string_view json) {
+    Json j = Parse(json);
+    if (!cJSON_IsObject(j.get()) || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "status"))) return std::nullopt;
+    std::string id = Str(j.get(), "chat_id");
+    if (id.empty()) return std::nullopt;
+    return id;
+}
+
+LiveMessage ParseLiveMessage(std::string_view chat_json, std::string_view message_id) {
+    LiveMessage out;
+    Json j = Parse(chat_json);
+    out.title = Str(j.get(), "title");
+    const cJSON* m = cJSON_GetObjectItemCaseSensitive(Path(j.get(), {"chat", "history", "messages"}),
+                                                      std::string(message_id).c_str());
+    if (!cJSON_IsObject(m)) return out;
+    out.found = true;
+    out.done = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "done"));
+    out.content = Str(m, "content");
+    const cJSON* fu = cJSON_GetObjectItemCaseSensitive(m, "followUps");
+    const cJSON* f;
+    cJSON_ArrayForEach(f, fu) {
+        if (cJSON_IsString(f) && f->valuestring[0] && out.follow_ups.size() < 3) out.follow_ups.emplace_back(f->valuestring);
+    }
+    if (const cJSON* src = cJSON_GetObjectItemCaseSensitive(m, "sources"); cJSON_IsArray(src)) out.sources = ParseSources(src);
+    const cJSON* err = cJSON_GetObjectItemCaseSensitive(m, "error");
+    if (cJSON_IsString(err)) out.error = err->valuestring;
+    else if (cJSON_IsObject(err)) out.error = Str(err, "content");
+    // Werkzeug läuft: Aufruf ohne Ergebnis in output (OpenResponses-Format von OpenWebUI 0.14)
+    const cJSON* output = cJSON_GetObjectItemCaseSensitive(m, "output");
+    std::vector<std::string> results;
+    const cJSON* it;
+    cJSON_ArrayForEach(it, output) {
+        if (Str(it, "type") == "function_call_output") results.push_back(Str(it, "call_id"));
+    }
+    cJSON_ArrayForEach(it, output) {
+        if (Str(it, "type") != "function_call") continue;
+        std::string call = Str(it, "call_id");
+        if (call.empty()) call = Str(it, "id");
+        if (Str(it, "status") == "failed" || Str(it, "status") == "incomplete") continue;
+        if (std::find(results.begin(), results.end(), call) == results.end()) out.tool_running = Str(it, "name");
+    }
+    if (out.done) out.tool_running.clear();
+    return out;
 }
 
 }  // namespace owui

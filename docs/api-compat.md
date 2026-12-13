@@ -288,3 +288,22 @@ Der Basis-Flow aus 3.1 liefert keine Token-Streams; das widerspricht dem oberste
 Noch zu prüfen (Phase 1, Testbed): ob `POST /api/v1/chats/{id}` mit API-Key Nachrichten-Bäume so schreibt, dass Titel und Verlauf in der Web-UI korrekt erscheinen; Zitate im Async-Modus.
 
 Konsequenzen für die Firmware: STT-Upload als `audio/ogg` mit Dateiendung `.ogg` (nicht `.opus`); Stimme immer selbst mitsenden; Content-Type jeder Antwort prüfen (unbekannte Pfade liefern HTML mit 200); Modell-Liste über `/api/models`.
+
+
+## Umsetzung ab 0.6.0: Modus C mit Polling
+
+Das Gerät nutzt Modus C (wie die Weboberfläche), damit alle Einstellungen am Modell greifen: natives Function
+Calling, MCP-Server, eigene Tools, Filter (`filterIds`), Standard-Features (`defaultFeatureIds`) und Wissen.
+
+1. `POST /api/chat/completions` mit `model`, `id` (ID der Antwort), `session_id` (`owui-ink-<uuid>`),
+   `parent_id` (`null` = neuer Chat, sonst ID der letzten Antwort) und bei Fortsetzung `chat_id`, dazu
+   `user_message`, `messages`, `tool_ids`, `features`, `background_tasks`. Antwort:
+   `{"status":true,"run_ids":[…],"chat_id":"…"}`.
+2. `GET /api/v1/chats/{chat_id}` alle 400 ms (Datensparmodus 1 s): `chat.history.messages[id]` liefert `content`,
+   `done`, `output[]` (`function_call` ohne passendes `function_call_output` = Werkzeug läuft), `sources`, `error`
+   und kurz nach `done` die `followUps`. Nach `done` wird höchstens 15 s auf Vorschläge gewartet.
+3. Stopp: `POST /api/v1/chats/{chat_id}/runs/cancel`.
+
+Socket.IO braucht ein JWT; mit API-Key bleibt nur das Polling. Antwortet eine ältere Instanz mit SSE statt mit dem
+Start-JSON, fällt das Gerät auf den bisherigen Ablauf zurück (Legacy-Werkzeuge, Gerät speichert den Chat selbst).
+Geprüft gegen OpenWebUI 0.14.0.

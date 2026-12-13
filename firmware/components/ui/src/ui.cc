@@ -72,6 +72,7 @@ void Ui::OnAppChange(uint32_t dirty) {
 void Ui::Tick(int64_t now_ms) {
     Impl& m = *impl_;
     m.now = now_ms;
+    m.app.Tick(now_ms);  // laufende Antwort in OpenWebUI mitlesen
     if (m.pending) {
         bool streaming = !m.app.messages().empty() && m.app.messages().back().streaming;
         if (!streaming || now_ms - m.last_render >= 300) {

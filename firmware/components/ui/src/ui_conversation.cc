@@ -383,14 +383,20 @@ void Ui::Impl::RenderState() {
     ConvState s = app.state();
     const char* txt = "";
     bool stop = false;
+    static std::string tool_txt;
+    const char* tool = Tr(StrId::ToolRunning);
+    if (!app.tool_name().empty()) {
+        tool_txt = std::string(Tr(StrId::ToolNamed)) + app.tool_name();
+        tool = tool_txt.c_str();
+    }
     switch (s) {
         case ConvState::Transcribing: txt = Tr(StrId::Transcribing); stop = true; break;
         case ConvState::Thinking:
-            txt = Tr(app.tool_running() ? StrId::ToolRunning : StrId::Thinking);
+            txt = app.tool_running() ? tool : Tr(StrId::Thinking);
             stop = true;
             break;
         case ConvState::Answering:
-            txt = app.tool_running() ? Tr(StrId::ToolRunning) : app.config().speech ? Tr(StrId::Speaking) : "";
+            txt = app.tool_running() ? tool : app.config().speech ? Tr(StrId::Speaking) : "";
             stop = true;
             break;
         default: break;

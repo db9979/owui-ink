@@ -15,6 +15,7 @@ import io
 import json
 import math
 import struct
+import threading
 import time
 import uuid
 import wave
@@ -69,6 +70,51 @@ MOCK_CHATS = [
 ]
 
 
+# Nativer Ablauf wie OpenWebUI 0.14: der Server führt den Chat, das Gerät liest per GET mit.
+LIVE: dict[str, dict] = {}
+LIVE_LOCK = threading.Lock()
+
+
+def _native_run(chat: dict, mid: str, question: str, web: bool, delay: float):
+    msg = chat["chat"]["history"]["messages"][mid]
+    if "wetter" in question.lower():
+        with LIVE_LOCK:
+            msg["output"] = [{"type": "function_call", "call_id": "call-1", "name": "wetter",
+                              "arguments": "{}", "status": "in_progress"}]
+        time.sleep(max(0.6, delay * 10))
+        with LIVE_LOCK:
+            msg["output"].append({"type": "function_call_output", "call_id": "call-1", "output": "14 °C"})
+            msg["output"][0]["status"] = "completed"
+    if web:
+        with LIVE_LOCK:
+            msg["sources"] = SOURCES["sources"]
+    words = ANSWER.split(" ")
+    for i, w in enumerate(words):
+        with LIVE_LOCK:
+            if msg.get("done"):
+                return  # abgebrochen
+            msg["content"] += w + (" " if i < len(words) - 1 else "")
+        time.sleep(delay)
+    with LIVE_LOCK:
+        msg["done"] = True
+        if not chat["title"]:
+            chat["title"] = "Wetter morgen" if "wetter" in question.lower() else question[:40]
+    time.sleep(0.3)
+    with LIVE_LOCK:
+        msg["followUps"] = FOLLOW_UPS["follow_ups"]
+
+
+def _stored_chat(cid: str) -> dict | None:
+    for c in MOCK_CHATS:
+        if c["id"] == cid:
+            return {"id": cid, "title": c["title"], "chat": {
+                "models": ["ink-assistant"], "history": {"currentId": cid + "-a", "messages": {
+                    cid + "-u": {"id": cid + "-u", "parentId": None, "role": "user", "content": c["q"]},
+                    cid + "-a": {"id": cid + "-a", "parentId": cid + "-u", "role": "assistant",
+                                 "content": c["a"], "done": True}}}}}
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "mock-owui/0.1"
     token_delay = 0.02
@@ -105,18 +151,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, MOCK_CHATS if page == 1 else [])
         if self.path.startswith("/api/v1/chats/"):
             cid = self.path.rsplit("/", 1)[1]
-            for c in MOCK_CHATS:
-                if c["id"] == cid:
-                    return self._json(200, {"id": cid, "title": c["title"], "chat": {
-                        "models": ["ink-assistant"], "history": {"currentId": cid + "-a", "messages": {
-                            cid + "-u": {"id": cid + "-u", "parentId": None, "role": "user", "content": c["q"]},
-                            cid + "-a": {"id": cid + "-a", "parentId": cid + "-u", "role": "assistant",
-                                         "content": c["a"]}}}}})
+            with LIVE_LOCK:
+                live = json.loads(json.dumps(LIVE[cid])) if cid in LIVE else None
+            if live:
+                return self._json(200, live)
+            if stored := _stored_chat(cid):
+                return self._json(200, stored)
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
         path = self.path.rstrip("/")
         raw = self._body()
+        if path.startswith("/api/v1/chats/") and path.endswith("/runs/cancel"):
+            cid = path.split("/")[4]
+            with LIVE_LOCK:
+                for m in (LIVE.get(cid) or {}).get("chat", {}).get("history", {}).get("messages", {}).values():
+                    if m.get("role") == "assistant" and not m.get("done"):
+                        m["done"] = True
+            return self._json(200, {"status": True})
         if path == "/api/v1/chats/new":
             return self._json(200, {"id": str(uuid.uuid4())})
         if path.startswith("/api/v1/chats/"):
@@ -126,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
                                                              "content": json.dumps(FOLLOW_UPS, ensure_ascii=False)}}]})
         if path.endswith("/chat/completions"):
             req = json.loads(raw or b"{}")
+            if path == "/api/chat/completions" and req.get("session_id") and "parent_id" in req:
+                return self._native(req)
             if req.get("stream"):
                 web = bool((req.get("features") or {}).get("web_search"))
                 return self._stream(req.get("model", "mock-llm"), sources=web and path.startswith("/api/"))
@@ -151,6 +205,25 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(FAKE_MP3)
             return
         self._json(404, {"error": "not found"})
+
+    def _native(self, req):
+        um = req.get("user_message") or {}
+        mid = req.get("id") or str(uuid.uuid4())
+        web = bool((req.get("features") or {}).get("web_search"))
+        with LIVE_LOCK:
+            cid = req.get("chat_id") or str(uuid.uuid4())
+            if cid not in LIVE:
+                LIVE[cid] = _stored_chat(cid) or {"id": cid, "title": "", "chat": {"history": {"messages": {}}}}
+            chat = LIVE[cid]
+            msgs = chat["chat"]["history"]["messages"]
+            msgs[um.get("id", mid + "-u")] = {"id": um.get("id"), "parentId": req.get("parent_id"),
+                                              "role": "user", "content": um.get("content", "")}
+            msgs[mid] = {"id": mid, "parentId": um.get("id"), "role": "assistant", "content": "", "done": False,
+                         "model": req.get("model")}
+            chat["chat"]["history"]["currentId"] = mid
+        threading.Thread(target=_native_run, args=(chat, mid, um.get("content", ""), web, self.token_delay),
+                         daemon=True).start()
+        return self._json(200, {"status": True, "run_ids": [str(uuid.uuid4())], "chat_id": cid})
 
     def _stream(self, model, sources=False):
         self.send_response(200)

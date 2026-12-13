@@ -68,9 +68,42 @@ struct ModelInfo {
     std::string voice;      // info.meta.voice.voice (TTS-Stimme des Assistenten)
     bool is_assistant = false;  // Workspace-Modell (preset / base_model_id)
     std::vector<std::string> tool_ids;  // info.meta.toolIds – müssen bei API-Aufrufen mitgeschickt werden
+    std::vector<std::string> default_features;  // info.meta.defaultFeatureIds (z. B. web_search, code_interpreter)
 };
 // GET /api/models → Liste (Assistenten zuerst, danach Basismodelle, jeweils nach Name).
 std::vector<ModelInfo> ParseModels(std::string_view json);
+
+// ---- Nativer Ablauf (wie die Weboberfläche von OpenWebUI 0.14) ----
+// Die Instanz legt Chat und Nachrichten selbst an, führt Werkzeuge, MCP-Server, Filter und eingebaute
+// Werkzeuge serverseitig aus und erzeugt Titel und Antwortvorschläge. Das Gerät liest die Antwort live mit
+// (GET /api/v1/chats/{id}).
+struct NativeTurn {
+    std::string model;
+    std::string chat_id;        // leer = neuer Chat
+    std::string parent_id;      // letzte Nachricht des Zweigs (leer bei neuem Chat)
+    std::string user_id, assistant_id, session_id;
+    std::string content;
+    std::vector<std::string> tool_ids;
+    std::vector<std::string> features;  // eingeschaltete Funktionen (web_search, code_interpreter, …)
+    int64_t timestamp = 0;
+};
+std::string BuildNativeChatRequest(const NativeTurn& t);
+
+// Antwort auf den Start: {"status":true,"run_ids":[…],"chat_id":"…"} → chat_id
+std::optional<std::string> ParseNativeStart(std::string_view json);
+
+// Stand einer Antwort im Chat (GET /api/v1/chats/{id})
+struct LiveMessage {
+    bool found = false;
+    bool done = false;
+    std::string content;            // unverändert (kann <details>-Blöcke enthalten)
+    std::string tool_running;       // Name des Werkzeugs, das gerade läuft
+    std::vector<std::string> follow_ups;
+    std::vector<Source> sources;
+    std::string error;
+    std::string title;              // Titel des Chats
+};
+LiveMessage ParseLiveMessage(std::string_view chat_json, std::string_view message_id);
 
 // POST /api/v1/audio/transcriptions → Text.
 std::optional<std::string> ParseTranscription(std::string_view json);

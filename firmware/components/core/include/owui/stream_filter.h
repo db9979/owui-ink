@@ -28,5 +28,7 @@ private:
 
 // Für fertige Texte (z. B. aus dem Verlauf geladen)
 std::string StripHiddenBlocks(std::string_view text);
+// Für Zwischenstände (Antwort läuft noch): ein möglicher Tag-Anfang am Ende bleibt verborgen
+std::string VisiblePrefix(std::string_view text);
 
 }  // namespace owui

@@ -61,6 +61,8 @@ function check(cond, what) {
   // Text senden (Websuche an → Quellen)
   await page.check('#websearch');
   await page.evaluate(() => window.owuiDevice.submit('Wie wird das Wetter morgen?'));
+  await waitFor((s) => s.tool === 'wetter', 'OpenWebUI meldet laufendes Werkzeug „wetter“', 5000);
+  await shot('e2e_03a_werkzeug');
   s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 2 && s.follow_ups.length > 0 && s.chat_id,
                     'Antwort fertig, Vorschläge da, Chat gespeichert', 20000);
   const answer = s.messages[1] || {};
@@ -105,10 +107,13 @@ function check(cond, what) {
   await page.waitForTimeout(400);
   await shot('e2e_07_chats');
   await tap(342, 277);
-  s = await waitFor((s) => s.chat_id === 'chat-dresden' && s.messages.length === 2, 'Alten Chat geöffnet');
+  // Der Mock merkt sich Fortsetzungen (wie OpenWebUI) – bei wiederholtem Lauf ist der Chat länger.
+  s = await waitFor((s) => s.chat_id === 'chat-dresden' && s.messages.length >= 2 && s.messages.length % 2 === 0,
+                    'Alten Chat geöffnet');
+  const opened = s.messages.length;
   check(/1994/.test((s.messages[1] || {}).text || ''), 'Alte Antwort angezeigt');
   await page.evaluate(() => window.owuiDevice.submit('Und wer hat das bezahlt?'));
-  s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 4, 'Im alten Chat weitergeredet', 20000);
+  s = await waitFor((s) => s.state === 'Idle' && s.messages.length === opened + 2, 'Im alten Chat weitergeredet', 20000);
   check(s.chat_id === 'chat-dresden', 'Antwort im selben Chat gespeichert');
   await shot('e2e_08_chat_weiter');
 

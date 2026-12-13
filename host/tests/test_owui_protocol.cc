@@ -190,7 +190,43 @@ static void TestToolIdsAndHistory() {
     CHECK(!Contains(ext, "\"u1\""));
 }
 
+
+static void TestNative() {
+    NativeTurn t;
+    t.model = "agent"; t.user_id = "u1"; t.assistant_id = "a1"; t.session_id = "owui-ink-x";
+    t.content = "Wetter?"; t.tool_ids = {"wetter"}; t.features = {"web_search"}; t.timestamp = 1797164500;
+    std::string b = BuildNativeChatRequest(t);
+    CHECK(b.find("\"parent_id\":null") != std::string::npos);
+    CHECK(b.find("\"chat_id\"") == std::string::npos);
+    CHECK(b.find("\"session_id\":\"owui-ink-x\"") != std::string::npos);
+    CHECK(b.find("\"id\":\"a1\"") != std::string::npos);
+    CHECK(b.find("legacy") == std::string::npos);
+    t.chat_id = "c1"; t.parent_id = "a0";
+    b = BuildNativeChatRequest(t);
+    CHECK(b.find("\"chat_id\":\"c1\"") != std::string::npos && b.find("\"parent_id\":\"a0\"") != std::string::npos);
+
+    CHECK_EQ(ParseNativeStart(R"({"status":true,"run_ids":["r"],"chat_id":"c9"})").value_or(""), std::string("c9"));
+    CHECK(!ParseNativeStart("null").has_value());
+    CHECK(!ParseNativeStart(R"({"status":false,"chat_id":"c9"})").has_value());
+
+    const char* chat = R"({"title":"Wetter","chat":{"history":{"messages":{"a1":{"content":"Moment","done":false,
+      "output":[{"type":"function_call","call_id":"k1","name":"wetter"},
+                {"type":"function_call","call_id":"k2","name":"kiwix","status":"failed"}]}}}}})";
+    LiveMessage lm = ParseLiveMessage(chat, "a1");
+    CHECK(lm.found && !lm.done);
+    CHECK_EQ(lm.tool_running, std::string("wetter"));
+    CHECK_EQ(lm.title, std::string("Wetter"));
+    CHECK(!ParseLiveMessage(chat, "zz").found);
+    lm = ParseLiveMessage(R"({"chat":{"history":{"messages":{"a1":{"content":"Fertig","done":true,
+      "output":[{"type":"function_call","call_id":"k1","name":"wetter"}],
+      "followUps":["a","b","c","d"],"error":{"content":"x"}}}}}})", "a1");
+    CHECK(lm.done && lm.tool_running.empty());
+    CHECK_EQ(lm.follow_ups.size(), size_t{3});
+    CHECK_EQ(lm.error, std::string("x"));
+}
+
 int main() {
+    TestNative();
     TestToolIdsAndHistory();
     TestBuildChatRequest();
     TestStreamDecoder();

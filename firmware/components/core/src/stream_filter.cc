@@ -103,6 +103,16 @@ void StreamTagFilter::Reset() {
     depth_ = 0;
 }
 
+static std::string TrimLeading(std::string out) {
+    size_t b = out.find_first_not_of(" \n\r\t");
+    return b == std::string::npos ? std::string() : out.substr(b);
+}
+
+std::string VisiblePrefix(std::string_view text) {
+    StreamTagFilter f;
+    return TrimLeading(f.Feed(text));
+}
+
 std::string StripHiddenBlocks(std::string_view text) {
     StreamTagFilter f;
     std::string out = f.Feed(text);

@@ -14,6 +14,7 @@ static AppConfig Cfg() {
     c.url_primary = "http://owui.lan:8080";
     c.url_secondary = "https://owui.example.org";
     c.api_key = "sk-test";
+    c.native = false;  // Legacy-SSE-Ablauf; nativ siehe TestNative*
     return c;
 }
 
@@ -388,6 +389,139 @@ static void TestQuickActions() {
     }
 }
 
+
+// ---------------------------------------------------------------- nativer Ablauf (OpenWebUI führt den Chat)
+
+static AppConfig NativeCfg() { AppConfig c = Cfg(); c.native = true; return c; }
+
+static std::string LiveChat(const std::string& mid, const std::string& content, bool done,
+                            const std::string& extra = {}) {
+    std::string esc;
+    for (char c : content) { if (c == '"' || c == '\\') esc += '\\'; esc += c; }
+    return R"({"id":"c-1","title":"Wetter","chat":{"history":{"messages":{")" + mid + R"(":{"id":")" + mid +
+           R"(","role":"assistant","content":")" + esc + R"(","done":)" + (done ? "true" : "false") + extra + "}}}}}";
+}
+
+static void TestNativeTurn() {
+    FakePlatform f;
+    AppController app(f.platform, NativeCfg());
+    LoadModels(f, app);
+    app.Tick(1000);
+    app.SubmitText("Wetter?");
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat != nullptr);
+    if (!chat) return;
+    CHECK(Contains(chat->req.body, "\"session_id\":\"owui-ink-"));
+    CHECK(Contains(chat->req.body, "\"parent_id\":null"));
+    CHECK(Contains(chat->req.body, "\"user_message\""));
+    CHECK(!Contains(chat->req.body, "legacy"));
+    std::string mid = app.messages().back().id;
+    f.http.Respond(chat->id, 200, "application/json", {R"({"status":true,"run_ids":["r1"],"chat_id":"c-1"})"});
+    CHECK_EQ(app.chat_id(), std::string("c-1"));
+
+    // 1. Abruf: Werkzeug läuft, erster Text
+    auto* get = f.http.Find("/api/v1/chats/c-1");
+    CHECK(get != nullptr);
+    if (!get) return;
+    f.http.Respond(get->id, 200, "application/json",
+                   {LiveChat(mid, "Ich hole die Wetterdaten.", false,
+                             R"(,"output":[{"type":"function_call","call_id":"x1","name":"wetter","status":"in_progress"}])")});
+    CHECK(app.tool_running());
+    CHECK_EQ(app.tool_name(), std::string("wetter"));
+    CHECK_EQ(app.messages().back().text, std::string("Ich hole die Wetterdaten."));
+    CHECK(app.messages().back().streaming);
+    CHECK(app.latency().first_token >= 0);
+    CHECK(f.http.Find("/api/v1/chats/c-1") == nullptr);  // erst nach der Pause wieder
+    app.Tick(1200);
+    CHECK(f.http.Find("/api/v1/chats/c-1") == nullptr);
+    app.Tick(1400);
+    get = f.http.Find("/api/v1/chats/c-1");
+    CHECK(get != nullptr);
+    if (!get) return;
+
+    // 2. Abruf: fertig, Werkzeug hat geantwortet
+    f.http.Respond(get->id, 200, "application/json",
+                   {LiveChat(mid, "Ich hole die Wetterdaten. Heute sonnig bei 5 Grad.", true,
+                             R"(,"output":[{"type":"function_call","call_id":"x1","name":"wetter"},)"
+                             R"({"type":"function_call_output","call_id":"x1"}],"sources":[{"source":{"name":"wetter"}}])")});
+    CHECK(!app.tool_running());
+    CHECK(!app.messages().back().streaming);
+    CHECK_EQ(app.messages().back().text, std::string("Ich hole die Wetterdaten. Heute sonnig bei 5 Grad."));
+    CHECK_EQ(f.http.CountPath("/api/v1/chats/new"), size_t{0});           // speichert OpenWebUI selbst
+    CHECK_EQ(f.http.CountPath("/api/chat/completed"), size_t{0});
+    for (auto& r : f.http.reqs) CHECK(!(r.req.method == "POST" && Contains(r.req.url, "/api/v1/chats/")));
+    CHECK(f.http.CountPath("/api/v1/audio/speech") >= 1);                  // vorgelesen
+
+    // Antwortvorschläge kommen kurz danach
+    app.Tick(2400);
+    get = f.http.Find("/api/v1/chats/c-1");
+    CHECK(get != nullptr);
+    if (!get) return;
+    f.http.Respond(get->id, 200, "application/json",
+                   {LiveChat(mid, "Ich hole die Wetterdaten. Heute sonnig bei 5 Grad.", true,
+                             R"(,"followUps":["Und morgen?","Regnet es?"])")});
+    CHECK_EQ(app.follow_ups().size(), size_t{2});
+    app.Tick(9000);
+    CHECK(f.http.Find("/api/v1/chats/c-1") == nullptr);  // fertig, kein weiteres Nachsehen
+
+    // nächste Frage hängt am selben Chat
+    app.SubmitText("Und morgen?");
+    chat = f.http.Find("/api/chat/completions");
+    CHECK(chat != nullptr);
+    if (chat) {
+        CHECK(Contains(chat->req.body, "\"chat_id\":\"c-1\""));
+        CHECK(Contains(chat->req.body, ("\"parent_id\":\"" + mid + "\"").c_str()));
+    }
+}
+
+static void TestNativeCancel() {
+    FakePlatform f;
+    AppController app(f.platform, NativeCfg());
+    LoadModels(f, app);
+    app.Tick(1000);
+    app.SubmitText("Erzähl was Langes");
+    std::string mid = app.messages().back().id;
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "application/json",
+                   {R"({"status":true,"run_ids":["r1"],"chat_id":"c-1"})"});
+    f.http.Respond(f.http.Find("/api/v1/chats/c-1")->id, 200, "application/json", {LiveChat(mid, "Es war einmal", false)});
+    app.Cancel();
+    CHECK_EQ(f.http.CountPath("/api/v1/chats/c-1/runs/cancel"), size_t{1});
+    CHECK_EQ(app.messages().back().text, std::string("Es war einmal"));
+    CHECK(!app.messages().back().streaming);
+    app.Tick(5000);
+    CHECK(f.http.Find("/api/v1/chats/c-1") == nullptr);
+    // weiter im selben Chat, an der abgebrochenen Antwort
+    app.SubmitText("Weiter");
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat && Contains(chat->req.body, ("\"parent_id\":\"" + mid + "\"").c_str()));
+}
+
+static void TestNativeErrorAndFallback() {
+    {   // Fehler von OpenWebUI im Lauf
+        FakePlatform f;
+        AppController app(f.platform, NativeCfg());
+        LoadModels(f, app);
+        app.SubmitText("Hallo");
+        std::string mid = app.messages().back().id;
+        f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "application/json",
+                       {R"({"status":true,"chat_id":"c-1"})"});
+        f.http.Respond(f.http.Find("/api/v1/chats/c-1")->id, 200, "application/json",
+                       {LiveChat(mid, "", true, R"(,"error":{"content":"Modell nicht erreichbar"})")});
+        CHECK(app.error().has_value());
+        CHECK(app.error() && Contains(app.error()->detail, "Modell nicht erreichbar"));
+    }
+    {   // ältere Instanz streamt direkt: Gerät speichert wie bisher selbst
+        FakePlatform f;
+        AppController app(f.platform, NativeCfg());
+        LoadModels(f, app);
+        app.SubmitText("Hallo");
+        f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "text/event-stream", {Sse("Hi!"), kSseEnd});
+        CHECK_EQ(app.messages().back().text, std::string("Hi!"));
+        CHECK(!app.messages().back().streaming);
+        CHECK_EQ(f.http.CountPath("/api/v1/chats/new"), size_t{1});
+    }
+}
+
 int main() {
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();
@@ -403,5 +537,8 @@ int main() {
     TestHistoryOpenAndContinue();
     TestLateSaveAfterNewChat();
     TestQuickActions();
+    TestNativeTurn();
+    TestNativeCancel();
+    TestNativeErrorAndFallback();
     TEST_MAIN_END();
 }

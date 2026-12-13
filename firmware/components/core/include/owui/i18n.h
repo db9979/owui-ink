@@ -88,6 +88,7 @@ enum class StrId : unsigned {
     QuickExplainPrompt,
     WebSearchShort,
     EditFirst,
+    ToolNamed,
     Count  // muss letzter Eintrag bleiben
 };
 

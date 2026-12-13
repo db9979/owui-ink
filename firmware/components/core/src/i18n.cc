@@ -88,6 +88,7 @@ constexpr const char* kDe[kN] = {
     "Erkläre mir einfach und kurz: ",
     "mit Websuche",
     "erst bearbeiten",
+    "Nutzt Werkzeug: ",
 };
 
 constexpr const char* kEn[kN] = {
@@ -170,6 +171,7 @@ constexpr const char* kEn[kN] = {
     "Explain simply and briefly: ",
     "with web search",
     "edit first",
+    "Using tool: ",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

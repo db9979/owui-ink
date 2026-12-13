@@ -363,6 +363,8 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += ",\"models\":" + std::to_string(g_app->models().size());
     out += ",\"chat_id\":";
     Esc(out, g_app->chat_id());
+    out += ",\"tool\":";
+    Esc(out, g_app->tool_name());
     out += ",\"error\":";
     if (g_app->error()) {
         out += "{\"text\":";
