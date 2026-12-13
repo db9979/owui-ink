@@ -2,6 +2,12 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.3.1] – 2026-12-13
+
+### Behoben
+- Virtuelles Gerät: Gehäuse war in Safari viel breiter als das Display (Breite des Displays wird jetzt fest berechnet);
+  Gerät etwas kleiner, damit die Sprechtaste ohne Scrollen sichtbar bleibt.
+
 ## [0.3.0] – 2026-12-13
 
 ### Hinzugefügt
