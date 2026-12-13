@@ -125,8 +125,11 @@ def _native_run(chat: dict, mid: str, question: str, web: bool, delay: float):
         with LIVE_LOCK:
             msg["output"] = [{"type": "function_call", "call_id": "call-1", "name": "wetter",
                               "arguments": "{}", "status": "in_progress"}]
+            # wie die Werkzeuge im Homelab: Statusmeldung über __event_emitter__
+            msg["statusHistory"] = [{"description": "Hole Wetter für Freiburg …", "done": False}]
         time.sleep(max(0.6, delay * 10))
         with LIVE_LOCK:
+            msg["statusHistory"].append({"description": "Wetter für Freiburg geladen", "done": True})
             msg["output"].append({"type": "function_call_output", "call_id": "call-1", "output": "14 °C"})
             msg["output"][0]["status"] = "completed"
     if web:

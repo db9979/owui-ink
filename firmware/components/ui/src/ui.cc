@@ -246,6 +246,10 @@ void Ui::OnKey(Key k, bool pressed) {
         }
         if (pressed) {
             m.CloseQuick();
+            if (m.screen == Screen::Keyboard) {  // auf der Tastatur: diktieren statt senden
+                m.app.PttDown(true);
+                return;
+            }
             if (m.screen != Screen::Conversation && m.screen != Screen::Dock) Show(Screen::Conversation);
             m.app.PttDown();
         } else {
@@ -394,7 +398,14 @@ void Ui::Impl::Apply(uint32_t dirty) {
         if (dirty & (kDirtyMeeting | kDirtyNet)) RefreshMeeting();
         return;
     }
-    if (screen == Screen::Keyboard && (dirty & kDirtyFollowUps)) RefreshSuggestions();
+    if (screen == Screen::Keyboard) {
+        if (dirty & kDirtyDictation) InsertDictation(app.TakeDictation());
+        if (dirty & (kDirtyFollowUps | kDirtyState)) RefreshSuggestions();
+        if ((dirty & kDirtyError) && app.error()) {  // z. B. nichts verstanden: kurz zeigen, Tastatur bleibt
+            ShowToast(Tr(app.error()->id));
+            app.DismissError();
+        }
+    }
     if (screen == Screen::Assistants && (dirty & kDirtyModels)) { Build(); return; }
     if (screen == Screen::Chats && (dirty & kDirtyChats)) {
         int page = list.obj ? list.Page() : 1;  // „Weitere laden“: auf der Seite bleiben

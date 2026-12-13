@@ -169,6 +169,8 @@ void Ui::Impl::BuildConversation() {
     lv_obj_set_style_bg_opa(strip, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(strip, Paper(), 0);
     strip_label = Label(strip, "", F().body_b, Ink());
+    lv_obj_set_size(strip_label, kW - 2 * kPadX - 150, lv_font_get_line_height(F().body_b));
+    lv_label_set_long_mode(strip_label, LV_LABEL_LONG_MODE_DOTS);  // lange Statusmeldungen kürzen
     lv_obj_align(strip_label, LV_ALIGN_LEFT_MID, 0, 0);
     strip_stop = Button(strip, Tr(StrId::Stop), false, 130, 52);
     lv_obj_align(strip_stop, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -428,14 +430,17 @@ void Ui::Impl::RenderState() {
         tool_txt = std::string(Tr(StrId::ToolNamed)) + app.tool_name();
         tool = tool_txt.c_str();
     }
+    // Statusmeldung von OpenWebUI (z. B. „Kiwix: suche …“) hat Vorrang vor dem allgemeinen Text
+    const std::string& live = app.live_status();
+    bool live_open = !live.empty() && !app.live_status_done();
     switch (s) {
         case ConvState::Transcribing: txt = Tr(StrId::Transcribing); stop = true; break;
         case ConvState::Thinking:
-            txt = app.tool_running() ? tool : Tr(StrId::Thinking);
+            txt = !live.empty() ? live.c_str() : app.tool_running() ? tool : Tr(StrId::Thinking);
             stop = true;
             break;
         case ConvState::Answering:
-            txt = app.tool_running() ? tool : app.config().speech ? Tr(StrId::Speaking) : "";
+            txt = live_open ? live.c_str() : app.tool_running() ? tool : app.config().speech ? Tr(StrId::Speaking) : "";
             stop = true;
             break;
         default: break;

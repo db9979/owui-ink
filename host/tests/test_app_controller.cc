@@ -205,6 +205,33 @@ static void TestShortPressAndEmptyTranscript() {
     CHECK(app.error() && app.error()->id == StrId::NothingUnderstood && !app.error()->fatal);
 }
 
+static void TestDictation() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    uint32_t seen = 0;
+    app.on_change = [&seen](uint32_t d) { seen |= d; };
+    app.PttDown(true);
+    CHECK(app.dictating());
+    app.PttUp();
+    auto* stt = f.http.Find("/api/v1/audio/transcriptions");
+    CHECK(stt != nullptr);
+    if (!stt) return;
+    f.http.Respond(stt->id, 200, "application/json", {R"({"text":" Termin am Montag "})"});
+    CHECK(app.state() == ConvState::Idle);  // nichts gesendet
+    CHECK_EQ(f.http.CountPath("/api/chat/completions"), size_t{0});
+    CHECK(seen & kDirtyDictation);
+    CHECK(!app.dictating());
+    CHECK_EQ(app.TakeDictation(), std::string("Termin am Montag"));
+    CHECK_EQ(app.TakeDictation(), std::string(""));
+    // normale Sprechtaste danach sendet wieder
+    app.PttDown();
+    app.PttUp();
+    stt = f.http.Find("/api/v1/audio/transcriptions");
+    f.http.Respond(stt->id, 200, "application/json", {R"({"text":"Hallo"})"});
+    CHECK_EQ(f.http.CountPath("/api/chat/completions"), size_t{1});
+}
+
 static void TestErrors() {
     FakePlatform f;
     AppController app(f.platform, Cfg());
@@ -673,6 +700,7 @@ static void TestMeeting() {
 }
 
 int main() {
+    TestDictation();
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();
     TestTextTurnWithSpeech();

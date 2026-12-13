@@ -100,6 +100,7 @@ constexpr int64_t kMeetingSegmentMs = 30000;  // Abschnittslänge: kurze Warteze
 enum Dirty : uint32_t {
     kDirtyState = 1, kDirtyMessages = 2, kDirtyFollowUps = 4, kDirtyModels = 8,
     kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64, kDirtyQuick = 128, kDirtyImages = 256, kDirtyMeeting = 512,
+    kDirtyDictation = 1024,  // Diktat fertig: Text liegt für die Tastatur bereit
 };
 
 class AppController {
@@ -112,7 +113,9 @@ public:
     // Aktionen
     void Start();                         // Modelle laden
     void SubmitText(std::string text);    // Tastatur / Antwortvorschlag
-    void PttDown();                       // Sprechtaste (unterbricht laufende Antwort)
+    void PttDown(bool dictate = false);   // Sprechtaste (unterbricht laufende Antwort); dictate: Text nur ins Textfeld
+    bool dictating() const { return dictate_; }
+    std::string TakeDictation() { std::string t; t.swap(dictation_); return t; }
     void PttUp();
     bool stt_tail_pending() const { return stt_tail_due_ >= 0; }
     void Cancel();                        // HOME
@@ -172,6 +175,9 @@ public:
     // Werkzeug läuft (nativ vom Server gemeldet) oder das Modell schreibt gerade einen verborgenen Block
     bool tool_running() const { return !native_tool_.empty() || filter_.inside(); }
     const std::string& tool_name() const { return native_tool_; }
+    // Letzte Statusmeldung des laufenden Durchlaufs (Werkzeug/Websuche), übersetzt; leer = keine
+    const std::string& live_status() const { return live_status_; }
+    bool live_status_done() const { return live_status_done_; }
 
     // Messpunkte für das Latenz-Budget (ms seit Start des Durchlaufs, -1 = noch nicht)
     struct Latency { int64_t transcript = -1, first_token = -1, first_audio = -1; };
@@ -253,7 +259,11 @@ private:
     ChatStreamDecoder decoder_;
     SentenceSplitter splitter_;
     uint32_t chat_req_ = 0, stt_req_ = 0, followup_req_ = 0, save_req_ = 0;
-    int64_t stt_tail_due_ = -1;  // Nachlauf der Aufnahme nach dem Loslassen
+    int64_t stt_tail_due_ = -1;
+    std::string live_status_;
+    bool live_status_done_ = true;
+    bool dictate_ = false;       // laufende Aufnahme ist ein Diktat für die Tastatur
+    std::string dictation_;      // fertiges Diktat, bis die Tastatur es abholt  // Nachlauf der Aufnahme nach dem Loslassen
     HttpHead chat_head_;
     std::string chat_error_body_;
     bool stream_done_ = true;

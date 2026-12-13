@@ -386,6 +386,8 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += std::string(",\"speech\":") + (g_app->config().speech ? "true" : "false");
     out += std::string(",\"web_search\":") + (g_app->config().web_search ? "true" : "false");
     out += ",\"images\":" + std::to_string(g_app->images_ready());
+    out += ",\"status\":";
+    Esc(out, g_app->live_status());
     out += ",\"kb_text\":";
     Esc(out, g_ui->keyboard_text());
     out += ",\"suggestions\":[";

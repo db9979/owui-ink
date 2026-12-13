@@ -530,7 +530,61 @@ LiveMessage ParseLiveMessage(std::string_view chat_json, std::string_view messag
         if (std::find(results.begin(), results.end(), call) == results.end()) out.tool_running = Str(it, "name");
     }
     if (out.done) out.tool_running.clear();
+    // Statusmeldungen (Werkzeuge/Websuche über __event_emitter__): letzte sichtbare zählt
+    const cJSON* hist = cJSON_GetObjectItemCaseSensitive(m, "statusHistory");
+    const cJSON* st;
+    cJSON_ArrayForEach(st, hist) {
+        if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(st, "hidden"))) continue;
+        std::string d = Str(st, "description");
+        std::string action = Str(st, "action");
+        const cJSON* q = cJSON_GetObjectItemCaseSensitive(st, "queries");
+        if (d.empty() && cJSON_IsArray(q)) {  // web_search_queries_generated, queries_generated
+            const cJSON* qi;
+            cJSON_ArrayForEach(qi, q) {
+                if (!cJSON_IsString(qi)) continue;
+                d += d.empty() ? "Searching \"" : ", \"";
+                d += qi->valuestring;
+                d += "\"";
+            }
+        }
+        if (d.empty() && action == "knowledge_search") d = "Searching knowledge";
+        if (d.empty()) continue;
+        // {{count}} wie in der Weboberfläche ersetzen
+        size_t pos = d.find("{{count}}");
+        if (pos != std::string::npos) {
+            int n = 0;
+            const cJSON* c = cJSON_GetObjectItemCaseSensitive(st, "count");
+            if (cJSON_IsNumber(c)) n = c->valueint;
+            else n = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(st, "urls"));
+            d.replace(pos, 9, std::to_string(n));
+        }
+        out.status = d;
+        out.status_done = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(st, "done"));
+    }
     return out;
+}
+
+std::string LocalizeStatus(const std::string& text, bool german) {
+    if (!german) return text;
+    struct Map { const char* en; const char* de; };
+    static const Map kExact[] = {
+        {"Searching the web", "Durchsuche das Web …"},
+        {"No search query generated", "Keine Suchanfrage erzeugt"},
+        {"No search results found", "Keine Suchergebnisse"},
+        {"An error occurred while searching the web", "Fehler bei der Websuche"},
+        {"Creating image", "Erstelle Bild …"},
+        {"Image created", "Bild erstellt"},
+        {"An error occurred while generating an image", "Fehler beim Erstellen des Bildes"},
+        {"Image generation is disabled", "Bilderzeugung ist ausgeschaltet"},
+        {"Searching knowledge", "Durchsuche Wissen …"},
+    };
+    for (const Map& m : kExact)
+        if (text == m.en) return m.de;
+    // „Searched 5 sites“ → „5 Seiten durchsucht“
+    if (text.rfind("Searched ", 0) == 0 && text.size() > 15 && text.compare(text.size() - 6, 6, " sites") == 0)
+        return text.substr(9, text.size() - 15) + " Seiten durchsucht";
+    if (text.rfind("Searching \"", 0) == 0) return "Suche " + text.substr(10);
+    return text;
 }
 
 }  // namespace owui

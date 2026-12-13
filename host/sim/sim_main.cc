@@ -510,6 +510,19 @@ int main(int argc, char** argv) {
         Tap(12 + (W - 24 - 12) / 6, H - (4 * 84 + 3 * 10 + 24) - 74 + 10 + 28);  // erster Vorschlag
         expect(s.ui->keyboard_text() == "Und morgen in Heidelberg ", "Vorschlag ersetzt das Wort");
         Shot("43_wortvorschlag_gewaehlt", "Vorschlag angetippt");
+        // Diktieren: BOOT auf der Tastatur schreibt ins Feld statt zu senden
+        size_t chats_before = s.f.http.CountPath("/api/chat/completions");
+        s.ui->OnKey(ui::Key::Talk, true);
+        expect(s.ui->screen() == ui::Screen::Keyboard, "Tastatur bleibt beim Diktieren offen");
+        Shot("47_diktat", "Diktieren: BOOT oder „Diktieren“ halten auf der Tastatur");
+        s.ui->OnKey(ui::Key::Talk, false);
+        s.f.sys.now += 400;
+        s.app->Tick(s.f.sys.now);
+        if (auto* stt = s.f.http.Find("/api/v1/audio/transcriptions"))
+            s.f.http.Respond(stt->id, 200, "application/json", {R"({"text":"und am Dienstag auch."})"});
+        Shot("48_diktat_eingefuegt", "Diktat im Textfeld – bearbeiten, dann senden");
+        expect(s.ui->keyboard_text() == "Und morgen in Heidelberg und am Dienstag auch.", "Diktat eingefügt");
+        expect(s.f.http.CountPath("/api/chat/completions") == chats_before, "Diktat sendet nicht");
         s.ui->Show(ui::Screen::Conversation);
         Shot("44_quellen_kurz", "Antwort mit 8 Quellen – antippen zeigt alle");
         expect(s.ui->OpenSources(), "Quellen-Seite öffnet");

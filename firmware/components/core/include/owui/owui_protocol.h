@@ -112,8 +112,12 @@ struct LiveMessage {
     std::string error;
     std::string title;              // Titel des Chats
     std::vector<EmbedImage> embed_images;  // aus embeds der Nachricht bzw. der Werkzeugergebnisse
+    std::string status;             // letzte Statusmeldung (statusHistory), z. B. „Kiwix: suche …“
+    bool status_done = true;        // Schritt abgeschlossen
 };
 LiveMessage ParseLiveMessage(std::string_view chat_json, std::string_view message_id);
+// Feste englische Statustexte von OpenWebUI übersetzen (eigene Werkzeug-Texte bleiben, wie sie sind)
+std::string LocalizeStatus(const std::string& text, bool german);
 
 // POST /api/v1/audio/transcriptions → Text.
 std::optional<std::string> ParseTranscription(std::string_view json);

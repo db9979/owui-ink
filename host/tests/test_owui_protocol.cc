@@ -248,7 +248,33 @@ static void TestEmbedImages() {
     CHECK(loaded && loaded->path.size() == 1 && loaded->path[0].embed_images.size() == 1);
 }
 
+static void TestStatusHistory() {
+    // eigene Werkzeug-Meldung (deutsch) – letzte sichtbare zählt
+    LiveMessage lm = ParseLiveMessage(R"({"chat":{"history":{"messages":{"a1":{"content":"","statusHistory":[
+        {"description":"Kiwix: suche „Dresden“ …","done":false},
+        {"description":"intern","done":false,"hidden":true}]}}}}})", "a1");
+    CHECK_EQ(lm.status, std::string("Kiwix: suche „Dresden“ …"));
+    CHECK(!lm.status_done);
+    // Websuche von OpenWebUI: {{count}} ersetzen, Abfragen ohne description
+    lm = ParseLiveMessage(R"({"chat":{"history":{"messages":{"a1":{"statusHistory":[
+        {"action":"web_search","description":"Searching the web","done":false},
+        {"action":"web_search","description":"Searched {{count}} sites","urls":["a","b","c"],"done":true}]}}}}})", "a1");
+    CHECK_EQ(lm.status, std::string("Searched 3 sites"));
+    CHECK(lm.status_done);
+    CHECK_EQ(LocalizeStatus(lm.status, true), std::string("3 Seiten durchsucht"));
+    CHECK_EQ(LocalizeStatus(lm.status, false), std::string("Searched 3 sites"));
+    lm = ParseLiveMessage(R"({"chat":{"history":{"messages":{"a1":{"statusHistory":[
+        {"action":"web_search_queries_generated","queries":["wetter dresden","regen"],"done":false}]}}}}})", "a1");
+    CHECK_EQ(LocalizeStatus(lm.status, true), std::string("Suche \"wetter dresden\", \"regen\""));
+    CHECK_EQ(LocalizeStatus("Searching the web", true), std::string("Durchsuche das Web …"));
+    CHECK_EQ(LocalizeStatus("Wetter für Dresden geladen", true), std::string("Wetter für Dresden geladen"));
+    // ohne Status
+    lm = ParseLiveMessage(R"({"chat":{"history":{"messages":{"a1":{"content":"x"}}}}})", "a1");
+    CHECK(lm.status.empty());
+}
+
 int main() {
+    TestStatusHistory();
     TestEmbedImages();
     TestNative();
     TestToolIdsAndHistory();

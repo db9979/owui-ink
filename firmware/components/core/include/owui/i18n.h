@@ -158,6 +158,9 @@ enum class StrId : unsigned {
     SourcesShowAll,
     SourcesTitle,
     SourcesGone,
+    Dictate,
+    DictateListening,
+    DictateHint,
     Count  // muss letzter Eintrag bleiben
 };
 

@@ -92,6 +92,7 @@ struct Ui::Impl {
     std::string sugg_shown;             // Zustand der Leiste (gegen unnötiges Neuzeichnen)
     void RefreshSuggestions();
     void ChooseWord(const std::string& w);
+    void InsertDictation(const std::string& text);
 
     // Quellen einer Antwort
     std::string src_msg;            // id der Nachricht

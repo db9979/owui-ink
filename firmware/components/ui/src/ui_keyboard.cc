@@ -123,14 +123,26 @@ void Ui::Impl::RefreshSuggestions() {
     std::vector<std::string> words;
     if (!text.empty()) words = app.words().Suggest(text, 3);
     // Zustand vergleichen: nur neu zeichnen, wenn sich die Leiste ändert
-    std::string state = text.empty() ? std::string("F") : std::string("W");
-    for (const auto& w : text.empty() ? app.follow_ups() : words) state += "|" + w;
+    ConvState cs = app.state();
+    bool rec = app.dictating() && (cs == ConvState::Listening || cs == ConvState::Transcribing);
+    std::string state = rec ? std::string(cs == ConvState::Listening ? "L" : "T") : text.empty() ? std::string("F") : std::string("W");
+    if (!rec)
+        for (const auto& w : text.empty() ? app.follow_ups() : words) state += "|" + w;
     if (state == sugg_shown) return;
     sugg_shown = state;
     sugg_words = words;
     lv_obj_clean(sugg);
     hint = RefreshMode::Fast;
     int full = kW - 2 * 12;
+    if (rec) {  // Diktat läuft: Leiste zeigt den Zustand
+        lv_obj_t* l = Label(sugg, cs == ConvState::Listening ? Tr(StrId::DictateListening) : Tr(StrId::Transcribing),
+                            F().body_b, Ink());
+        lv_obj_set_width(l, full);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_pad_top(l, 12, 0);
+        sugg_words.clear();
+        return;
+    }
     if (text.empty()) {
         // Antwortvorschläge als Schnelleingabe
         const auto& fu = app.follow_ups();
@@ -147,6 +159,17 @@ void Ui::Impl::RefreshSuggestions() {
         std::string w = words[i];
         OnClick(Chip(sugg, w, (full - 12) / 3, i == 0), [this, w] { ChooseWord(w); });
     }
+}
+
+void Ui::Impl::InsertDictation(const std::string& d) {
+    if (!ta || d.empty()) return;
+    std::string t = lv_textarea_get_text(ta);
+    if (!t.empty() && t.back() != ' ' && t.back() != '\n') t += ' ';
+    t += d;
+    lv_textarea_set_text(ta, t.c_str());
+    lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST);
+    hint = RefreshMode::Fast;
+    RefreshSuggestions();
 }
 
 void Ui::Impl::ChooseWord(const std::string& w) {
@@ -190,6 +213,12 @@ void Ui::Impl::BuildKeyboard() {
     lv_obj_t* send = Button(head, Tr(StrId::Send), true, 190, 64);
     lv_obj_align(send, LV_ALIGN_RIGHT_MID, 0, 0);
     OnClick(send, [this] { SubmitKeyboard(); });
+    // Diktieren: halten und sprechen, der Text landet im Feld (wie BOOT auf diesem Bildschirm)
+    lv_obj_t* dict = Button(head, Tr(StrId::Dictate), false, 200, 64);
+    lv_obj_align(dict, LV_ALIGN_CENTER, 0, 0);
+    OnEvent(dict, LV_EVENT_PRESSED, [this](lv_event_t*) { app.PttDown(true); });
+    OnEvent(dict, LV_EVENT_RELEASED, [this](lv_event_t*) { app.PttUp(); });
+    OnEvent(dict, LV_EVENT_PRESS_LOST, [this](lv_event_t*) { app.PttUp(); });
 
     ta = lv_textarea_create(root);
     lv_obj_remove_style_all(ta);
@@ -211,6 +240,7 @@ void Ui::Impl::BuildKeyboard() {
     lv_textarea_set_placeholder_text(ta, Tr(StrId::TypeMessage));
     lv_textarea_set_text(ta, kb_draft.c_str());
     lv_obj_add_state(ta, LV_STATE_FOCUSED);
+    if (std::string d = app.TakeDictation(); !d.empty()) InsertDictation(d);  // Diktat kam, während die Tastatur zu war
 
     // Leiste direkt auf der Tastatur: Antwortvorschläge (leeres Feld) oder Wortvorschläge (beim Tippen)
     sugg = Box(root);

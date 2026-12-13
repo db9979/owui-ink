@@ -273,6 +273,8 @@ void AppController::StartTurn(std::string text) {
     if (text.size() <= 400 && turn_display_.empty()) words_.Learn(text);
     SaveWords(false);
     follow_ups_.clear();
+    live_status_.clear();
+    live_status_done_ = true;
     if (followup_req_) { p_.http.Cancel(followup_req_); followup_req_ = 0; }
 
     ChatRequestOptions opt;
@@ -548,8 +550,9 @@ void AppController::MaybeSpeechDone() {
 
 // ---------------------------------------------------------------- Spracheingabe
 
-void AppController::PttDown() {
+void AppController::PttDown(bool dictate) {
     if (fsm_.state() == ConvState::Listening) return;
+    dictate_ = dictate;
     if (stt_tail_due_ >= 0) {  // im Nachlauf erneut gedrückt: Aufnahme läuft einfach weiter
         stt_tail_due_ = -1;
         fsm_.Handle(ConvEvent::PttDown);
@@ -608,8 +611,10 @@ void AppController::Transcribe(std::string wav) {
          [resp](std::string_view d) { if (resp->size() < kMaxErrorBody * 4) resp->append(d); },
          [this, head, resp](HttpError e) {
              stt_req_ = 0;
+             bool dictate = dictate_;
              if (e != HttpError::None || head->status != 200) {
                  HandleHttpFailure(head->status, e, *resp, StrId::SttMissing);
+                 dictate_ = false;
                  fsm_.Handle(ConvEvent::Failure);
                  return;
              }
@@ -619,8 +624,16 @@ void AppController::Transcribe(std::string wav) {
              while (!t.empty() && t.front() == ' ') t.erase(0, 1);
              latency_.transcript = p_.system.NowMs() - turn_start_;
              if (t.empty()) {
+                 dictate_ = false;
                  fsm_.Handle(ConvEvent::TranscriptEmpty);
                  SetError(StrId::NothingUnderstood, {}, false);
+                 return;
+             }
+             if (dictate) {  // Diktat: nichts senden, Text geht ins Textfeld der Tastatur
+                 dictate_ = false;
+                 fsm_.Handle(ConvEvent::TranscriptEmpty);  // zurück nach Bereit
+                 dictation_ = std::move(t);
+                 Notify(kDirtyDictation);
                  return;
              }
              fsm_.Handle(ConvEvent::TranscriptReady);
@@ -732,6 +745,12 @@ void AppController::OnLive(const LiveMessage& lm) {
         UiMessage& a = messages_.back();
         if (lm.tool_running != native_tool_) {
             native_tool_ = lm.tool_running;
+            Notify(kDirtyState);
+        }
+        std::string st = LocalizeStatus(lm.status, cfg_.lang == UiLang::De);
+        if (st != live_status_ || lm.status_done != live_status_done_) {
+            live_status_ = std::move(st);
+            live_status_done_ = lm.status_done;
             Notify(kDirtyState);
         }
         std::string vis = lm.done ? StripHiddenBlocks(lm.content) : VisiblePrefix(lm.content);

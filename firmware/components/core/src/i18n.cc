@@ -158,6 +158,9 @@ constexpr const char* kDe[kN] = {
     "Alle %d  ›",
     "Quellen der Antwort",
     "Diese Antwort ist nicht mehr geladen.",
+    "Diktieren",
+    "Hört zu … loslassen fügt den Text ein",
+    "Halten und sprechen: Text landet im Feld",
 };
 
 constexpr const char* kEn[kN] = {
@@ -310,6 +313,9 @@ constexpr const char* kEn[kN] = {
     "All %d  ›",
     "Sources of the answer",
     "This answer is no longer loaded.",
+    "Dictate",
+    "Listening … release to insert the text",
+    "Hold and speak: the text goes into the field",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

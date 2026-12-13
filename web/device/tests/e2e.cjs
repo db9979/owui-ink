@@ -62,6 +62,7 @@ function check(cond, what) {
   await page.check('#websearch');
   await page.evaluate(() => window.owuiDevice.submit('Wie wird das Wetter morgen?'));
   await waitFor((s) => s.tool === 'wetter', 'OpenWebUI meldet laufendes Werkzeug „wetter“', 5000);
+  await waitFor((s) => s.status === 'Hole Wetter für Freiburg …', 'Statusmeldung des Werkzeugs angezeigt', 5000);
   await shot('e2e_03a_werkzeug');
   s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 2 && s.follow_ups.length > 0 && s.chat_id,
                     'Antwort fertig, Vorschläge da, Chat gespeichert', 20000);
