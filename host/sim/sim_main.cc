@@ -198,6 +198,8 @@ int main(int argc, char** argv) {
         Shot("03_zuhoeren", "Sprechtaste gehalten – hört zu");
         s.ui->OnKey(ui::Key::Talk, false);
         Shot("04_verstehe", "Loslassen – Spracherkennung läuft");
+        s.f.sys.now += 400;  // Nachlauf der Aufnahme (stt_tail_ms)
+        s.app->Tick(s.f.sys.now);
         auto* stt = s.f.http.Find("/api/v1/audio/transcriptions");
         s.f.http.Respond(stt->id, 200, "application/json", {R"({"text":"Was steht heute an?"})"});
         Shot("05_denkt_nach", "Frage gesendet – denkt nach");
