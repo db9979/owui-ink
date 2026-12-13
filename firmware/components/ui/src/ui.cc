@@ -63,8 +63,11 @@ RefreshMode Ui::refresh_hint() const { return impl_->hint; }
 Screen Ui::screen() const { return impl_->screen; }
 
 void Ui::Show(Screen s) {
-    if (s == Screen::Keyboard && impl_->ta && !impl_->kb_search) impl_->kb_draft = lv_textarea_get_text(impl_->ta);
+    if (s == Screen::Keyboard && impl_->ta && !impl_->kb_search && !impl_->kb_note_search && impl_->screen == Screen::Keyboard)
+        impl_->kb_draft = lv_textarea_get_text(impl_->ta);
     if (s == Screen::Chats) { impl_->OpenChats(); return; }  // Liste frisch laden
+    if (s == Screen::Notes) { impl_->OpenNotes(); return; }
+    if (s == Screen::Library) { impl_->OpenLibrary(); return; }
     impl_->screen = s;
     impl_->Build();
 }
@@ -92,7 +95,8 @@ void Ui::SetDeviceStatus(const DeviceStatus& s) {
 void Ui::OnAppChange(uint32_t dirty) {
     impl_->pending |= dirty;
     // Zustandswechsel und Fehler sofort zeigen (Reaktionszeit); Streaming-Text gebündelt in Tick()
-    if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet | kDirtyChats | kDirtyMeeting)) {
+    if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet | kDirtyChats | kDirtyMeeting | kDirtyNotes |
+                 kDirtyBooks | kDirtyNotice | kDirtyPhoto)) {
         impl_->Apply(impl_->pending);
         impl_->pending = 0;
     }
@@ -179,7 +183,7 @@ std::string Ui::keyboard_text() const {
 }
 
 bool Ui::ChooseSuggestion(size_t index) {
-    if (impl_->screen != Screen::Keyboard || !impl_->ta || index >= impl_->sugg_words.size()) return false;
+    if (!impl_->Typing() || !impl_->ta || index >= impl_->sugg_words.size()) return false;
     std::string w = impl_->sugg_words[index];
     impl_->ChooseWord(w);
     return true;
@@ -212,7 +216,7 @@ bool Ui::OpenSources() {
 }
 
 bool Ui::KeyboardInput(const std::string& utf8) {
-    if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
+    if (!impl_->Typing() || !impl_->ta) return false;
     impl_->hint = RefreshMode::Fast;
     lv_textarea_add_text(impl_->ta, utf8.c_str());
     impl_->RefreshSuggestions();
@@ -220,7 +224,7 @@ bool Ui::KeyboardInput(const std::string& utf8) {
 }
 
 bool Ui::KeyboardBackspace() {
-    if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
+    if (!impl_->Typing() || !impl_->ta) return false;
     impl_->hint = RefreshMode::Fast;
     lv_textarea_delete_char(impl_->ta);
     impl_->RefreshSuggestions();
@@ -228,7 +232,7 @@ bool Ui::KeyboardBackspace() {
 }
 
 bool Ui::KeyboardSubmit() {
-    if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
+    if (!impl_->Typing() || !impl_->ta) return false;
     impl_->SubmitKeyboard();
     return true;
 }
@@ -263,7 +267,7 @@ void Ui::OnKey(Key k, bool pressed) {
         }
         if (pressed) {
             m.CloseQuick();
-            if (m.screen == Screen::Keyboard) {  // auf der Tastatur: diktieren statt senden
+            if (m.Typing()) {  // auf der Tastatur: diktieren statt senden
                 m.app.PttDown(true);
                 return;
             }
@@ -312,6 +316,7 @@ void Ui::Impl::KeyShort(Key k) {
         case Key::Next:
         case Key::Prev: {
             if (quick) return;
+            if (screen == Screen::Reader) { ReaderTurn(k == Key::Next); return; }  // Buch: auch ins nächste Kapitel
             Pager* p = content ? &pager : (list.obj ? &list : nullptr);
             if (!p) return;
             follow_anchor = false;  // selbst geblättert: Seite nicht mehr an der Frage festhalten
@@ -379,7 +384,7 @@ void Ui::Impl::Build() {
     followups_key.clear();
     hint = RefreshMode::Quality;
     if (!soft_build) RequestFull();
-    if (screen != Screen::Keyboard) kb_search = false;
+    if (screen != Screen::Keyboard) kb_search = kb_note_search = false;
     switch (screen) {
         case Screen::Conversation: BuildConversation(); break;
         case Screen::Keyboard: BuildKeyboard(); break;
@@ -426,7 +431,31 @@ void Ui::Impl::Apply(uint32_t dirty) {
         if (dirty & (kDirtyMeeting | kDirtyNet)) RefreshMeeting();
         return;
     }
-    if (screen == Screen::Keyboard) {
+    if (dirty & kDirtyNotice) {  // z. B. „Notiz gespeichert“
+        std::string n = app.TakeNotice();
+        if (!n.empty()) ShowToast(n);
+    }
+    if (screen == Screen::Reader && (dirty & (kDirtyNotes | kDirtyBooks))) {
+        // Text kam an (Kapitel geladen, Notiz vollständig): neu aufbauen, Seite halten
+        if (!reader_col || reader_kind == ReaderKind::Note) {
+            int page = list.obj && reader_col ? list.Page() : 0;
+            if (page > 1 && !reader_jump) reader_jump = page;
+            Build();
+        }
+        return;
+    }
+    if (screen == Screen::Notes && (dirty & kDirtyNotes)) { RebuildNotes(); return; }
+    if (screen == Screen::Library && (dirty & kDirtyBooks)) { Build(); return; }
+    if (dirty & kDirtyPhoto) {
+        if (screen == Screen::Keyboard && !kb_search && !kb_note_search && ta) {
+            kb_draft = lv_textarea_get_text(ta);
+            Build();
+            return;
+        }
+        if (screen == Screen::Conversation && app.messages().empty()) { Build(); return; }
+        if (app.photo()) ShowToast(Tr(StrId::PhotoReady));  // sonst nicht zu sehen: kurz Bescheid geben
+    }
+    if (screen == Screen::Keyboard || screen == Screen::NoteEdit) {
         if (dirty & kDirtyDictation) InsertDictation(app.TakeDictation());
         if (dirty & (kDirtyFollowUps | kDirtyState)) RefreshSuggestions();
         if ((dirty & kDirtyError) && app.error()) {  // z. B. nichts verstanden: kurz zeigen, Tastatur bleibt
@@ -476,6 +505,7 @@ lv_obj_t* Ui::Impl::Header(lv_obj_t* parent, const std::string& title, bool clos
     lv_obj_align(close, LV_ALIGN_RIGHT_MID, 0, 0);
     OnClick(close, [this] {
         if (screen == Screen::Sources) { CloseSources(); return; }
+        if (screen == Screen::Library && !lib_toc.empty()) { lib_toc.clear(); Build(); return; }
         // Unterseiten der Einstellungen führen zurück in die Einstellungen
         screen = (screen == Screen::Keys || from_settings) && screen != Screen::Settings ? Screen::Settings : HomeScreen();
         if (screen != Screen::Settings) from_settings = false;

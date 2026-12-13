@@ -75,6 +75,8 @@ void Tap(int x, int y) {
 std::string g_out;
 std::vector<std::pair<std::string, std::string>> g_shots;
 
+#include "sim_photo.inc"
+
 int g_tap_y_first_pinned = 56 + 96 + 125 + 60;
 void Shot(const std::string& name, const std::string& caption) {
     Pump(400);
@@ -119,8 +121,9 @@ struct Session {
     std::unique_ptr<ui::Ui> ui;
     lv_display_t* disp;
 
-    Session(lv_display_t* d, UiLang lang, bool speech = true) : disp(d) {
+    Session(lv_display_t* d, UiLang lang, bool speech = true, bool hub = false) : disp(d) {
         AppConfig c;
+        if (hub) c.hub_url = "http://hub.lan:8800";
         c.url_primary = "http://owui.lan:8080";
         c.url_secondary = "https://owui.example.org";
         c.api_key = "sk-sim";
@@ -676,6 +679,146 @@ int main(int argc, char** argv) {
         expect(s.ui->page() == 3, "weiter auf Seite 3");
         Shot("70_lesemodus_weiter", "Wieder geöffnet: weiter auf Seite 3");
         std::printf("Lesemodus-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Notizen: Liste, lesen, bearbeiten, „Notiz: …“ gesprochen, ohne Netz gemerkt
+        Session s(disp, UiLang::De);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        int64_t now = s.f.sys.unix_s;
+        s.ui->Show(ui::Screen::Notes);
+        auto* nl = s.f.http.Find("/api/v1/notes/?page=1");
+        expect(nl != nullptr, "Notizen geladen");
+        std::string ns = std::to_string(now - 600) + "000000000";
+        std::string ny = std::to_string(now - 86400 - 3600) + "000000000";
+        if (nl) s.f.http.Respond(nl->id, 200, "application/json", {"[{\"id\":\"n1\",\"title\":\"Einkauf Samstag\",\"data\":{\"content\":{\"md\":\"# Einkauf Samstag\\n- Milch\\n- Brot\\n- Tomaten\"}},\"is_pinned\":true,\"updated_at\":" + ny + "},"
+            "{\"id\":\"n2\",\"title\":\"Ideen für den Garten\",\"data\":{\"content\":{\"md\":\"Hochbeet an der Südseite, Kräuterspirale, Regentonne am Fallrohr\"}},\"updated_at\":" + ns + "},"
+            "{\"id\":\"n3\",\"title\":\"Reifenwechsel\",\"data\":{\"content\":{\"md\":\"Termin bei der Werkstatt am 2. April, Winterreifen einlagern\"}},\"updated_at\":" + std::to_string(now - 9 * 86400) + "000000000}]"});
+        expect(s.app->notes().size() == 3 && s.app->notes()[0].id == "n1", "angepinnte Notiz oben");
+        Shot("71_notizen", "Notizen aus OpenWebUI, angepinnte oben");
+        Tap(W - 24 - 40, g_tap_y_first_pinned - 60);  // „…“ der ersten Notiz
+        Shot("72_notiz_aktionen", "Notiz: Bearbeiten, Anpinnen, Löschen, Besprechen");
+        s.ui->Show(ui::Screen::Notes);
+        if (auto* r = s.f.http.Find("/api/v1/notes/?page=1")) s.f.http.Respond(r->id, 200, "application/json", {"[]"});
+        // Notiz lesen
+        s.app->LoadNotes();
+        if (auto* r = s.f.http.Find("/api/v1/notes/?page=1")) s.f.http.Respond(r->id, 200, "application/json",
+            {"[{\"id\":\"n2\",\"title\":\"Ideen für den Garten\",\"data\":{\"content\":{\"md\":\"Hochbeet\"}},\"updated_at\":" + ns + "}]"});
+        Tap(W / 2, g_tap_y_first_pinned - 60);
+        expect(s.ui->screen() == ui::Screen::Reader, "Notiz öffnet im Lesemodus");
+        if (auto* r = s.f.http.Find("/api/v1/notes/n2")) s.f.http.Respond(r->id, 200, "application/json",
+            {R"J({"id":"n2","title":"Ideen für den Garten","data":{"content":{"md":"## Beete\n\nHochbeet an der Südseite (Lärche, 2 × 1 m), daneben eine Kräuterspirale aus Natursteinen.\n\n## Wasser\n\nRegentonne am Fallrohr, später eine zweite an der Garage.\n\n## Pflanzen\n\n- Tomaten und Paprika ins Hochbeet\n- Thymian, Salbei, Rosmarin oben in die Spirale\n- Minze unten (feucht)"}}})J"});
+        Tap(W / 2, H / 2);
+        Shot("73_notiz_lesen", "Notiz im Lesemodus mit Bearbeiten und Besprechen");
+        // Bearbeiten über die Leiste
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(s.ui->screen() == ui::Screen::Notes, "HOME zurück zu den Notizen");
+        // gesprochen: „Notiz: …“
+        s.ui->Show(ui::Screen::Conversation);
+        s.app->PttDown();
+        s.app->PttUp();
+        s.f.sys.now += 400;
+        s.app->Tick(s.f.sys.now);
+        if (auto* r = s.f.http.Find("/api/v1/audio/transcriptions"))
+            s.f.http.Respond(r->id, 200, "application/json", {R"({"text":"Notiz: Zahnarzt wegen Kontrolle anrufen"})"});
+        auto* cr = s.f.http.Find("/api/v1/notes/create");
+        expect(cr != nullptr && cr->req.body.find("Zahnarzt wegen Kontrolle anrufen") != std::string::npos, "gesprochene Notiz gespeichert");
+        expect(s.f.http.Find("/api/chat/completions") == nullptr, "keine Frage an den Assistenten");
+        if (cr) s.f.http.Respond(cr->id, 200, "application/json", {R"({"id":"n4","title":"Zahnarzt wegen Kontrolle anrufen","data":{"content":{"md":"Zahnarzt wegen Kontrolle anrufen"}}})"});
+        Shot("74_notiz_gesprochen", "„Notiz: …“ gesprochen: gespeichert, keine Frage");
+        // neue Notiz tippen
+        s.ui->Show(ui::Screen::Notes);
+        Tap(W / 2, 56 + 96 + 50);  // „+ Neue Notiz“
+        expect(s.ui->screen() == ui::Screen::NoteEdit, "Neue Notiz öffnet die Tastatur");
+        s.ui->SetKeyboardText("Fahrrad: Kette ölen, Licht vorne tauschen");
+        Shot("75_notiz_schreiben", "Neue Notiz schreiben");
+        s.ui->KeyboardSubmit();
+        cr = s.f.http.Find("/api/v1/notes/create");
+        expect(cr != nullptr && cr->req.body.find("\"title\":\"Fahrrad: Kette ölen, Licht vorne tauschen\"") != std::string::npos, "getippte Notiz gespeichert");
+        // ohne Netz
+        LinkState off;
+        off.wifi_up = false;
+        s.app->SetLinkState(off);
+        s.app->SaveNote("", "", "Ohne Netz geschrieben");
+        expect(s.app->notes_queued() == 1, "ohne Netz gemerkt");
+        s.ui->Show(ui::Screen::Notes);
+        Shot("76_notizen_offline", "Ohne Netz: Notiz wartet auf Übertragung");
+        std::printf("Notizen-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Bücher aus dem Hub, Kapitel lesen, ins nächste Kapitel blättern, Inhaltsverzeichnis
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        Shot("77_start_mit_buechern", "Start mit Kachel „Bücher“ (Hub eingerichtet)");
+        s.ui->Show(ui::Screen::Library);
+        auto* bl = s.f.http.Find("/api/books");
+        expect(bl != nullptr && bl->req.url == "http://hub.lan:8800/api/books", "Bücher vom Hub");
+        if (bl) s.f.http.Respond(bl->id, 200, "application/json", {R"({"books":[
+            {"id":"effi","title":"Effi Briest","author":"Theodor Fontane","chapters":["Erstes Kapitel","Zweites Kapitel","Drittes Kapitel"]},
+            {"id":"schimmel","title":"Der Schimmelreiter","author":"Theodor Storm","chapters":["Der Schimmelreiter"]}]})"});
+        s.f.storage.Set("book:schimmel", "0:4");
+        s.ui->Show(ui::Screen::Library);
+        if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {R"({"books":[
+            {"id":"effi","title":"Effi Briest","author":"Theodor Fontane","chapters":["Erstes Kapitel","Zweites Kapitel","Drittes Kapitel"]},
+            {"id":"schimmel","title":"Der Schimmelreiter","author":"Theodor Storm","chapters":["Der Schimmelreiter"]}]})"});
+        Shot("78_buecher", "Bücher aus dem Hub mit Lesestand");
+        Tap(W / 3, 56 + 96 + 50);
+        expect(s.ui->screen() == ui::Screen::Reader, "Buch öffnet");
+        Shot("79_kapitel_laedt", "Kapitel wird geladen");
+        std::string ch1 = "# Erstes Kapitel\n\n";
+        for (int i = 0; i < 9; ++i)
+            ch1 += "In Front des schon seit Kurfürst Georg Wilhelm von der Familie von Briest bewohnten Herrenhauses zu Hohen-Cremmen "
+                   "fiel heller Sonnenschein auf die mittagsstille Dorfstraße, während nach der Park- und Gartenseite hin ein "
+                   "rechtwinklig angebauter Seitenflügel einen breiten Schatten erst auf einen weiß und grün quadrierten Fliesengang "
+                   "und dann über diesen hinaus auf ein großes, in seiner Mitte mit einer Sonnenuhr besetztes Rondell warf.\n\n";
+        if (auto* r = s.f.http.Find("/api/books/effi/chapter/0")) s.f.http.Respond(r->id, 200, "text/markdown", {ch1});
+        expect(s.ui->page_count() >= 2, "Kapitel hat mehrere Seiten");
+        Shot("80_buch_lesen", "Effi Briest, Kapitel 1");
+        for (int i = 0; i < s.ui->page_count(); ++i) { s.ui->OnKey(ui::Key::Next, true); s.ui->OnKey(ui::Key::Next, false); }
+        expect(s.app->chapter().index == 1, "am Kapitelende weiter ins nächste Kapitel");
+        if (auto* r = s.f.http.Find("/api/books/effi/chapter/1")) s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst, als die Mama schon zu Tisch saß.\n"});
+        expect(s.f.storage.Get("book:effi", "") == "1:1", "Lesestand: Kapitel 2");
+        Tap(W / 2, H / 2);
+        Shot("81_buch_leiste", "Leiste im Buch: Schrift, Vorlesen, Inhalt");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(s.ui->screen() == ui::Screen::Library, "HOME zurück zu den Büchern");
+        std::printf("Bücher-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Foto vom Handy: erscheint am Gerät, Frage geht mit Bild an das Modell
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        s.app->Tick(s.f.sys.NowMs());
+        auto* ph = s.f.http.Find("/api/device/photo");
+        expect(ph != nullptr, "Gerät fragt beim Hub nach einem Foto");
+        if (ph) s.f.http.Respond(ph->id, 200, "application/json",
+                                 {std::string("{\"id\":\"ph1\",\"image\":\"") + kSimPhoto + "\",\"preview\":\"" + kSimPhoto + "\"}"});
+        expect(s.app->photo().has_value(), "Foto da");
+        Shot("82_foto_start", "Foto vom Handy auf dem Startbildschirm");
+        s.ui->Show(ui::Screen::Keyboard);
+        s.ui->SetKeyboardText("Wie oft muss ich die gießen?");
+        Shot("83_foto_frage", "Frage zum Foto tippen");
+        s.ui->KeyboardSubmit();
+        auto* chat = s.f.http.Find("/api/chat/completions");
+        expect(chat != nullptr && chat->req.body.find("image_url") != std::string::npos, "Bild geht mit der Frage");
+        if (chat) {
+            std::string ans = "Das sieht nach einer **Zimmerpflanze mit festen Blättern** aus. Gieße sie, wenn die oberen zwei Zentimeter "
+                              "der Erde trocken sind – im Sommer etwa einmal pro Woche, im Winter alle zwei bis drei Wochen.";
+            std::vector<std::string> chunks;
+            for (size_t i = 0; i < ans.size(); i += 40) chunks.push_back(Sse(ans.substr(i, 40)));
+            chunks.push_back(kSseEnd);
+            s.f.http.Respond(chat->id, 200, "text/event-stream", chunks);
+        }
+        expect(!s.app->photo().has_value(), "Foto danach verworfen");
+        Shot("84_foto_antwort", "Antwort zum Foto, Foto über der Frage");
+        std::printf("Foto-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
     WriteIndex();

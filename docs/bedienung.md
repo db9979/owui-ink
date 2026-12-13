@@ -95,6 +95,57 @@ allen Einstellungen.
 Licht und Standby: Jede Bedienung schaltet das Licht wieder ein und startet die Standby-Zeit neu. Während eine Antwort
 läuft oder ein Meeting aufnimmt, gehen weder Licht noch Gerät aus. Angedockt (USB-Strom) gibt es keinen Standby.
 
+## Lesemodus
+
+Unter langen Antworten (ab etwa zwei Bildschirmseiten) steht **Lesen ›**. Der Lesemodus zeigt nur den Text, oben Titel
+und Seite.
+
+- Blättern: ‹ › bzw. NEXT/PREV, Wischen, oder den **rechten bzw. linken Rand** antippen. Halten springt an Anfang/Ende.
+- **Mitte antippen** zeigt die Leiste: **A− / A+** (Schriftgröße, gilt fürs ganze Gerät), **Vorlesen ab hier** (liest ab
+  dem ersten Absatz dieser Seite), **Schließen**.
+- HOME stoppt zuerst das Vorlesen, ein zweites HOME schließt den Lesemodus. Man landet an derselben Stelle im Gespräch.
+- Lesezeichen: Das Gerät merkt sich je Antwort die Seite („Weiter auf Seite 7“); die letzten 50 bleiben gespeichert.
+
+## Notizen
+
+Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und sind am PC wie am Gerät dieselben.
+
+- Kachel **Notizen** im leeren Gespräch: Liste mit angepinnten Notizen zuerst, **Suchen**, **+ Neue Notiz**.
+- Antippen öffnet die Notiz im Lesemodus; die Leiste hat dort zusätzlich **Bearbeiten** und **Mit Assistent besprechen**
+  (neuer Chat mit der Notiz als Frage).
+- **…** je Notiz: Bearbeiten, Anpinnen/Lösen, Löschen (zweimal tippen), Mit Assistent besprechen.
+- **Schnell per Sprache:** Einen Satz mit **„Notiz: …“** (englisch „Note: …“) beginnen. Er wird gespeichert, nicht
+  gefragt; das Gerät bestätigt mit „Notiz gespeichert“. Getippt funktioniert das genauso.
+- **Ohne Netz** wartet die Notiz im Gerät („1 wartet auf Übertragung“) und wird beim nächsten Verbinden übertragen.
+- Fehlt die Funktion in OpenWebUI (Admin → Einstellungen → Funktionen bzw. Recht „Notizen“), zeigt das Gerät einen
+  Hinweis.
+
+## Bücher (EPUB)
+
+1. Im Hub auf der Startseite unter **Bücher** EPUB-Dateien hochladen (ohne Kopierschutz, bis 50 MB). Der Hub wandelt sie
+   in Kapitel aus einfachem Text um.
+2. Am Gerät die Kachel **Bücher** öffnen (erscheint, sobald ein Hub eingerichtet ist). Antippen öffnet das Buch am
+   letzten Lesestand, **Inhalt** zeigt die Kapitel.
+3. Gelesen wird im Lesemodus: Am Kapitelende geht es mit ›/NEXT ins nächste Kapitel, am Anfang mit ‹ zurück. Schrift,
+   Vorlesen und **Inhalt** gibt es über die Leiste (Mitte antippen). Der Lesestand (Kapitel und Seite) bleibt je Buch
+   am Gerät gespeichert.
+
+Bilder, Tabellen und Fußnoten werden nicht dargestellt (Bildbeschreibungen erscheinen als Text). Die Umwandlung steht in
+`hub/app/epub.py`.
+
+## Fragen zu Fotos
+
+Das Gerät hat keine Kamera; das Foto kommt vom Handy.
+
+1. Am Handy die Hub-Seite **Foto** öffnen (Startseite → *Foto-Seite öffnen*, Adresse `…/photo.html`).
+2. **Foto machen** oder **Aus der Galerie**. Der Hub verkleinert es (1024 px, ohne Ortsdaten) und hält es 30 Minuten
+   bereit.
+3. Am Gerät erscheint das Foto als Vorschau (im leeren Gespräch und über dem Textfeld, sonst kurzer Hinweis). Jetzt die
+   Frage sprechen oder tippen – ohne Text gilt „Was ist auf dem Foto?“. Die Frage geht mit dem Bild an das Modell, das
+   Foto steht danach klein über der Frage. **Foto entfernen** verwirft es.
+
+Das gewählte Modell muss Bilder verstehen (in OpenWebUI: Modell → Fähigkeiten → *Vision*); sonst meldet das Gerät das.
+
 ## Einstellungen und eigene Wörter im Hub
 
 Auf der Startseite des Hubs gibt es zwei Karten für das Gerät:

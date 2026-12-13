@@ -36,6 +36,12 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 #wlist{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-height:320px;overflow:auto}
 #wlist span{display:inline-flex;align-items:center;gap:6px;border:1.5px solid #999;border-radius:16px;padding:3px 4px 3px 12px;font-size:14px}
 #wlist small{color:#777}#wlist button{border:0;background:#eee;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:13px}
+#books .bar,#photo .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+#books .bar button,#books .row button,#photo a.btn{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px;color:#111;text-decoration:none;display:inline-flex;align-items:center}
+#books .bar button.primary,#photo a.btn{background:#111;color:#fff}
+#books .msg{font-size:13px;color:#444}
+#books .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:10px 0;align-items:center}
+#books .row b{display:block}#books .row small{color:#666}
 #wfilter{font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:6px 9px;min-width:200px}
 </style>
 </head>
@@ -73,6 +79,15 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 <p>Wörter, die das Gerät aus deinen Fragen gelernt hat und bei den Wortvorschlägen zuerst anbietet. Mit ✕ vergisst es ein Wort samt seinen Wortfolgen.</p>
 <div class="bar"><input id="wfilter" type="search" placeholder="Wort suchen"><button id="wall">Alle vergessen</button><span class="msg" id="wmsg" aria-live="polite"></span></div>
 <div id="wlist"></div>
+</div>
+<div class="card" id="books"><h2>Bücher</h2>
+<p>EPUB-Dateien ohne Kopierschutz hochladen. Der Hub wandelt sie in Kapitel um; am Gerät unter „Bücher“ lesen, blättern, vorlesen lassen. Der Lesestand bleibt am Gerät.</p>
+<div class="bar"><input id="bfile" type="file" accept=".epub,application/epub+zip" multiple hidden><button class="primary" id="bup">EPUB hochladen</button><span class="msg" id="bmsg" aria-live="polite"></span></div>
+<div id="blist"></div>
+</div>
+<div class="card" id="photo"><h2>Foto für eine Frage</h2>
+<p>Am Handy ein Foto machen; es erscheint am Gerät, und die nächste Frage geht mit dem Bild an ein Modell, das Bilder ansehen kann. Die Seite am Handy öffnen (gleiche Adresse wie dieser Hub):</p>
+<div class="bar"><a class="btn" href="photo.html">Foto-Seite öffnen →</a></div>
 </div>
 <div class="card"><h2>Web-Flasher &amp; Backup <span class="tag">Phase 1</span></h2><p>Originalfirmware sichern, OWUI Ink per USB installieren, jederzeit zurück.</p></div>
 <div class="card"><h2>Updates (OTA) <span class="tag">bereit</span></h2><p>Manifest unter <code>/api/ota/manifest</code>.</p></div>
@@ -218,8 +233,40 @@ async function wforget(body, msg) {
   $('wmsg').textContent = msg + ' Das Gerät setzt es beim nächsten Abgleich um.';
 }
 $('wall').onclick = () => { if (confirm('Alle eigenen Wörter und Wortfolgen auf dem Gerät vergessen?')) wforget({all: true}, 'Alle Wörter werden vergessen.'); };
+async function bload() {
+  try {
+    const d = await (await fetch('/api/books', {cache: 'no-store'})).json();
+    const box = $('blist'); box.textContent = '';
+    for (const b of d.books) {
+      const row = document.createElement('div'); row.className = 'row';
+      const info = document.createElement('div');
+      info.append(Object.assign(document.createElement('b'), {textContent: b.title || b.file || b.id}),
+                  Object.assign(document.createElement('small'), {textContent: [b.author, b.chapters.length + ' Kapitel'].filter(Boolean).join(' · ')}));
+      const del = Object.assign(document.createElement('button'), {textContent: 'Löschen'});
+      del.onclick = async () => {
+        if (!confirm('„' + (b.title || b.id) + '“ aus dem Hub löschen?')) return;
+        await fetch('/api/books/' + b.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
+        bload();
+      };
+      row.append(info, del); box.append(row);
+    }
+    if (!d.books.length) box.textContent = '';
+  } catch (e) { $('bmsg').textContent = 'Bücherliste nicht erreichbar.'; }
+}
+$('bup').onclick = () => $('bfile').click();
+$('bfile').onchange = async () => {
+  for (const f of $('bfile').files) {
+    $('bmsg').textContent = '„' + f.name + '“ wird umgewandelt …';
+    const r = await fetch('/api/books', {method: 'POST', headers: {'Content-Type': 'application/epub+zip', 'X-Filename': encodeURIComponent(f.name), 'X-OWUI-Ink': '1'}, body: f});
+    const d = await r.json().catch(() => ({}));
+    $('bmsg').textContent = r.ok ? '„' + d.title + '“ hinzugefügt (' + d.chapters + ' Kapitel).' : (d.detail || 'Hochladen fehlgeschlagen.');
+  }
+  $('bfile').value = '';
+  bload();
+};
 rload();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) rload(); });
+bload();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { rload(); bload(); } });
 </script>
 </body>
 </html>

@@ -66,6 +66,7 @@ jobs:
       - name: Hub und Mock-OpenWebUI starten
         run: |
           pip install -r hub/requirements.txt
+          python3 -m unittest discover -s hub/tests
           python3 tools/mock_owui/mock_owui.py --port 9200 &
           cd hub && OWUI_INK_DATA_DIR=$RUNNER_TEMP/hubdata OWUI_URL=http://127.0.0.1:9200 OWUI_API_KEY=ci OWUI_INK_DEVICE_DIR=$GITHUB_WORKSPACE/build/device/dist \
             uvicorn app.main:app --port 8810 &

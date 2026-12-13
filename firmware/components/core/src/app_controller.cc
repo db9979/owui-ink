@@ -232,7 +232,12 @@ void AppController::SelectModel(const std::string& id) {
 
 void AppController::SubmitText(std::string text) {
     while (!text.empty() && (text.back() == ' ' || text.back() == '\n')) text.pop_back();
+    if (text.empty() && photo_) text = Tr(StrId::PhotoDefaultQ);  // nur Foto: „Was ist auf dem Foto?“
     if (text.empty()) return;
+    if (std::string rest; IsNotePrefix(text, &rest)) {
+        SaveNote({}, {}, std::move(rest));
+        return;
+    }
     if (fsm_.state() == ConvState::Answering || fsm_.state() == ConvState::Thinking) AbortTurn();
     if (fsm_.state() != ConvState::Idle && fsm_.state() != ConvState::Error) fsm_.Handle(ConvEvent::Cancel);
     if (!CheckNetwork()) return;
@@ -299,6 +304,15 @@ void AppController::StartTurn(std::string text) {
 
     std::string user_id = NewId(), assistant_id = NewId();
     std::string body;
+    std::optional<HubPhoto> photo;
+    if (photo_ && cfg_.native) {  // Foto geht mit dieser Frage mit
+        if (const ModelInfo* m = current_model(); m && !m->vision) {
+            SetError(StrId::PhotoNoVision, {}, false);
+            fsm_.Handle(ConvEvent::Failure);
+            return;
+        }
+        photo = photo_;
+    }
     if (cfg_.native) {
         NativeTurn t;
         t.model = cfg_.model;
@@ -310,6 +324,7 @@ void AppController::StartTurn(std::string text) {
         t.content = text;
         t.tool_ids = opt.tool_ids;
         t.timestamp = p_.system.UnixSeconds();
+        if (photo) t.image = photo->image;
         if (const ModelInfo* m = current_model()) t.features = m->default_features;
         if (opt.web_search && std::find(t.features.begin(), t.features.end(), "web_search") == t.features.end())
             t.features.push_back("web_search");
@@ -326,6 +341,10 @@ void AppController::StartTurn(std::string text) {
     } else {
         messages_.push_back({user_id, "user", std::move(turn_display_), {}, false, false, std::move(text), {}});
         turn_display_.clear();
+    }
+    if (photo) {  // Vorschau über der Frage; im Hub verwerfen, damit es nicht noch einmal mitgeht
+        messages_.back().images.push_back({photo->preview, Tr(StrId::PhotoReady)});
+        DropPhoto();
     }
     messages_.push_back({assistant_id, "assistant", "", {}, true, false, {}, {}});
     Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
@@ -663,6 +682,11 @@ void AppController::Transcribe(std::string wav) {
                  Notify(kDirtyDictation);
                  return;
              }
+             if (std::string rest; IsNotePrefix(t, &rest)) {  // „Notiz: …“ → speichern statt fragen
+                 fsm_.Handle(ConvEvent::TranscriptEmpty);
+                 SaveNote({}, {}, std::move(rest));
+                 return;
+             }
              fsm_.Handle(ConvEvent::TranscriptReady);
              StartTurn(std::move(t));
          }});
@@ -706,6 +730,7 @@ void AppController::SaveChat() {
 void AppController::Tick(int64_t now_ms) {
     now_ = now_ms;
     if (words_.dirty()) SaveWords(false);
+    if (has_hub() && !photo_ && p_.system.NowMs() >= photo_due_) CheckPhoto();
     if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
@@ -1124,6 +1149,314 @@ void AppController::DeleteChat(const std::string& id) {
          }});
 }
 
+// ---------------------------------------------------------------- Notizen
+
+void AppController::Fetch(const char* method, const std::string& path, std::string body, size_t max,
+                          std::function<void(const HttpHead&, HttpError, std::string&)> done, uint32_t* slot) {
+    FetchReq(MakeRequest(method, path, std::move(body)), max, std::move(done), slot);
+}
+
+HttpRequest AppController::HubRequest(const char* method, const std::string& path) {
+    HttpRequest r;
+    r.method = method;
+    std::string base = cfg_.hub_url;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    r.url = base + path;
+    r.headers.emplace_back("X-OWUI-Ink", "1");  // der Hub verlangt ihn bei Änderungen (Schutz gegen Cross-Site)
+    if (!cfg_.hub_auth.empty()) r.headers.emplace_back("Authorization", cfg_.hub_auth);
+    return r;
+}
+
+void AppController::FetchReq(HttpRequest req, size_t max,
+                             std::function<void(const HttpHead&, HttpError, std::string&)> done, uint32_t* slot) {
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    auto finished = std::make_shared<bool>(false);  // Send kann sofort scheitern: dann keine Kennung merken
+    uint32_t id = Send(std::move(req),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp, max](std::string_view d) { if (resp->size() < max) resp->append(d); },
+         [head, resp, done, slot, finished](HttpError e) {
+             *finished = true;
+             if (slot) *slot = 0;
+             done(*head, e, *resp);
+         }});
+    if (slot && !*finished) *slot = id;
+}
+
+bool AppController::IsNotePrefix(std::string_view t, std::string* rest) {
+    while (!t.empty() && t.front() == ' ') t.remove_prefix(1);
+    for (std::string_view p : {"notiz", "note"}) {
+        if (t.size() <= p.size()) continue;
+        bool same = true;
+        for (size_t i = 0; i < p.size() && same; ++i) same = (t[i] | 0x20) == p[i];
+        if (!same) continue;
+        std::string_view r = t.substr(p.size());
+        if (r.empty() || (r.front() != ':' && r.front() != ',')) continue;
+        r.remove_prefix(1);
+        while (!r.empty() && r.front() == ' ') r.remove_prefix(1);
+        if (r.empty()) return false;
+        if (rest) {
+            *rest = std::string(r);
+            // Spracherkennung schreibt klein weiter: ersten Buchstaben groß
+            if (!rest->empty() && (*rest)[0] >= 'a' && (*rest)[0] <= 'z') (*rest)[0] = char((*rest)[0] - 32);
+        }
+        return true;
+    }
+    return false;
+}
+
+size_t AppController::notes_queued() const {
+    return ParseNoteList(p_.storage.Get("notes_q", "")).size();
+}
+
+void AppController::QueueNote(const std::string& id, const std::string& title, const std::string& md) {
+    auto q = ParseNoteList(p_.storage.Get("notes_q", ""));
+    std::string key = id.empty() ? "local-" + NewId() : id;
+    bool replaced = false;
+    for (auto& n : q)
+        if (n.id == key) { n.title = title; n.md = md; replaced = true; }
+    if (!replaced) {
+        NoteSummary n;
+        n.id = key;
+        n.title = title;
+        n.md = md;
+        n.updated_at = p_.system.UnixSeconds();
+        q.push_back(std::move(n));
+    }
+    while (q.size() > 20) q.erase(q.begin());  // Speicher schonen: älteste zuerst opfern
+    p_.storage.Set("notes_q", SerializeNotes(q));
+}
+
+void AppController::FlushNotes() {
+    if (notes_flushing_ || link_ == NetLink::None) return;
+    auto q = ParseNoteList(p_.storage.Get("notes_q", ""));
+    if (q.empty()) return;
+    const NoteSummary n = q.front();
+    bool is_new = n.id.rfind("local-", 0) == 0;
+    notes_flushing_ = true;
+    Fetch("POST", is_new ? "/api/v1/notes/create" : "/api/v1/notes/" + n.id + "/update", BuildNoteSave(n.title, n.md),
+          1u << 16, [this, n](const HttpHead& h, HttpError e, std::string&) {
+              notes_flushing_ = false;
+              if (e != HttpError::None || h.status >= 500) return;  // später erneut
+              // übertragen (oder vom Server abgelehnt: nicht endlos wiederholen)
+              auto q = ParseNoteList(p_.storage.Get("notes_q", ""));
+              q.erase(std::remove_if(q.begin(), q.end(), [&](const NoteSummary& x) { return x.id == n.id; }), q.end());
+              p_.storage.Set("notes_q", q.empty() ? "" : SerializeNotes(q));
+              if (!q.empty()) FlushNotes();
+              else LoadNotes();
+          });
+}
+
+void AppController::LoadNotes() {
+    if (notes_req_) p_.http.Cancel(notes_req_);
+    notes_req_ = 0;
+    FlushNotes();
+    std::string path = note_query_.empty() ? "/api/v1/notes/?page=1"
+                                           : "/api/v1/notes/search?query=" + UrlEncode(note_query_) + "&page=1";
+    Fetch("GET", path, {}, 1u << 20, [this](const HttpHead& h, HttpError e, std::string& resp) {
+        if (e != HttpError::None || h.status != 200 || !IsJsonContentType(h.content_type)) {
+            HandleHttpFailure(h.status, e, resp, StrId::NotesMissing);
+            Notify(kDirtyNotes);
+            return;
+        }
+        auto list = ParseNoteList(resp);
+        // angepinnte zuerst, sonst neueste zuerst
+        std::stable_sort(list.begin(), list.end(), [](const NoteSummary& a, const NoteSummary& b) {
+            if (a.pinned != b.pinned) return a.pinned;
+            return a.updated_at > b.updated_at;
+        });
+        notes_ = std::move(list);
+        Notify(kDirtyNotes);
+    }, &notes_req_);
+    Notify(kDirtyNotes);
+}
+
+void AppController::SearchNotes(std::string query) {
+    size_t a = query.find_first_not_of(" \t\n");
+    size_t b = query.find_last_not_of(" \t\n");
+    query = a == std::string::npos ? std::string() : query.substr(a, b - a + 1);
+    if (query.size() > 200) query.resize(200);
+    note_query_ = std::move(query);
+    notes_.clear();
+    LoadNotes();
+}
+
+void AppController::OpenNote(const std::string& id) {
+    if (note_req_) p_.http.Cancel(note_req_);
+    open_note_id_ = id;
+    open_note_.reset();
+    for (const auto& n : notes_)  // gekürzte Fassung sofort zeigen
+        if (n.id == id) open_note_ = n;
+    Fetch("GET", "/api/v1/notes/" + id, {}, 4u << 20, [this, id](const HttpHead& h, HttpError e, std::string& resp) {
+        if (open_note_id_ != id) return;
+        if (e != HttpError::None || h.status != 200 || !IsJsonContentType(h.content_type)) {
+            HandleHttpFailure(h.status, e, resp, StrId::NotesMissing);
+            Notify(kDirtyNotes);
+            return;
+        }
+        if (auto n = ParseNote(resp)) open_note_ = std::move(*n);
+        Notify(kDirtyNotes);
+    }, &note_req_);
+    Notify(kDirtyNotes);
+}
+
+void AppController::SaveNote(const std::string& id, std::string title, std::string md) {
+    while (!md.empty() && (md.back() == ' ' || md.back() == '\n')) md.pop_back();
+    if (md.empty()) return;
+    if (title.empty()) title = NoteTitleFrom(md);
+    // sofort in der Liste zeigen
+    NoteSummary local;
+    local.id = id;
+    local.title = title;
+    local.md = md;
+    local.updated_at = p_.system.UnixSeconds();
+    if (!id.empty()) {
+        for (auto& n : notes_)
+            if (n.id == id) { local.pinned = n.pinned; n = local; }
+        if (open_note_ && open_note_->id == id) open_note_ = local;
+    }
+    if (link_ == NetLink::None) {
+        QueueNote(id, title, md);
+        SetNotice(Tr(StrId::NoteQueued));
+        Notify(kDirtyNotes);
+        return;
+    }
+    std::string path = id.empty() ? "/api/v1/notes/create" : "/api/v1/notes/" + id + "/update";
+    Fetch("POST", path, BuildNoteSave(title, md), 1u << 20,
+          [this, id, title, md](const HttpHead& h, HttpError e, std::string& resp) {
+              if (e != HttpError::None || h.status >= 500) {
+                  QueueNote(id, title, md);
+                  SetNotice(Tr(StrId::NoteQueued));
+                  return;
+              }
+              if (h.status != 200) {
+                  HandleHttpFailure(h.status, e, resp, StrId::NotesMissing);
+                  return;
+              }
+              if (auto n = ParseNote(resp)) {
+                  bool found = false;
+                  for (auto& x : notes_)
+                      if (x.id == n->id) { x = *n; found = true; }
+                  if (!found) notes_.insert(notes_.begin(), *n);
+                  if (open_note_ && (open_note_->id == n->id || open_note_->id.empty())) open_note_ = *n;
+              }
+              SetNotice(Tr(StrId::NoteSaved));
+              Notify(kDirtyNotes);
+          });
+}
+
+void AppController::DeleteNote(const std::string& id) {
+    if (id.rfind("local-", 0) == 0) {  // noch nicht übertragen
+        auto q = ParseNoteList(p_.storage.Get("notes_q", ""));
+        q.erase(std::remove_if(q.begin(), q.end(), [&](const NoteSummary& x) { return x.id == id; }), q.end());
+        p_.storage.Set("notes_q", q.empty() ? "" : SerializeNotes(q));
+        Notify(kDirtyNotes);
+        return;
+    }
+    Fetch("DELETE", "/api/v1/notes/" + id + "/delete", {}, 1u << 16,
+          [this, id](const HttpHead& h, HttpError e, std::string& resp) {
+              if (e != HttpError::None || h.status != 200) {
+                  HandleHttpFailure(h.status, e, resp, StrId::RequestFailed);
+                  return;
+              }
+              notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [&](const NoteSummary& n) { return n.id == id; }),
+                           notes_.end());
+              if (open_note_ && open_note_->id == id) CloseNote();
+              Notify(kDirtyNotes);
+          });
+}
+
+void AppController::TogglePinNote(const std::string& id) {
+    Fetch("POST", "/api/v1/notes/" + id + "/pin", {}, 1u << 20,
+          [this, id](const HttpHead& h, HttpError e, std::string& resp) {
+              if (e != HttpError::None || h.status != 200) {
+                  HandleHttpFailure(h.status, e, resp, StrId::RequestFailed);
+                  return;
+              }
+              auto n = ParseNote(resp);
+              for (auto& x : notes_)
+                  if (x.id == id) x.pinned = n ? n->pinned : !x.pinned;
+              std::stable_sort(notes_.begin(), notes_.end(), [](const NoteSummary& a, const NoteSummary& b) {
+                  if (a.pinned != b.pinned) return a.pinned;
+                  return a.updated_at > b.updated_at;
+              });
+              Notify(kDirtyNotes);
+          });
+}
+
+// ---------------------------------------------------------------- Foto vom Handy, Bücher
+
+void AppController::CheckPhoto() {
+    if (!has_hub() || photo_req_ || link_ == NetLink::None) return;
+    photo_due_ = p_.system.NowMs() + 10000;
+    FetchReq(HubRequest("GET", "/api/device/photo"), 8u << 20, [this](const HttpHead& h, HttpError e, std::string& resp) {
+        if (e != HttpError::None || h.status != 200 || !IsJsonContentType(h.content_type)) return;
+        auto p = ParseHubPhoto(resp);
+        if (!p || p->id == photo_dropped_) {
+            if (!p && photo_) { photo_.reset(); Notify(kDirtyPhoto); }  // am Handy gelöscht
+            return;
+        }
+        if (photo_ && photo_->id == p->id) return;
+        photo_ = std::move(p);
+        Notify(kDirtyPhoto);
+    }, &photo_req_);
+}
+
+void AppController::DropPhoto() {
+    if (!photo_) return;
+    photo_dropped_ = photo_->id;
+    if (has_hub()) FetchReq(HubRequest("DELETE", "/api/device/photo?id=" + UrlEncode(photo_->id)), 1u << 12,
+                            [](const HttpHead&, HttpError, std::string&) {});
+    photo_.reset();
+    Notify(kDirtyPhoto);
+}
+
+void AppController::LoadBooks() {
+    if (!has_hub()) {
+        books_.clear();
+        Notify(kDirtyBooks);
+        return;
+    }
+    if (books_req_) p_.http.Cancel(books_req_);
+    books_req_ = 0;
+    FetchReq(HubRequest("GET", "/api/books"), 1u << 20, [this](const HttpHead& h, HttpError e, std::string& resp) {
+        if (e != HttpError::None || h.status != 200 || !IsJsonContentType(h.content_type)) {
+            HandleHttpFailure(h.status, e, resp, StrId::BooksMissing);
+            Notify(kDirtyBooks);
+            return;
+        }
+        books_ = ParseBookList(resp);
+        Notify(kDirtyBooks);
+    }, &books_req_);
+    Notify(kDirtyBooks);
+}
+
+void AppController::OpenChapter(const std::string& book_id, int chapter) {
+    if (chapter_.book_id == book_id && chapter_.index == chapter && !chapter_.failed && (chapter_.loading || !chapter_.text.empty()))
+        return;
+    if (chapter_req_) p_.http.Cancel(chapter_req_);
+    chapter_req_ = 0;
+    chapter_ = {book_id, chapter, {}, true, false};
+    FetchReq(HubRequest("GET", "/api/books/" + UrlEncode(book_id) + "/chapter/" + std::to_string(chapter)), 4u << 20,
+             [this, book_id, chapter](const HttpHead& h, HttpError e, std::string& resp) {
+                 if (chapter_.book_id != book_id || chapter_.index != chapter) return;
+                 chapter_.loading = false;
+                 if (e != HttpError::None || h.status != 200) {
+                     chapter_.failed = true;
+                     HandleHttpFailure(h.status, e, resp, StrId::BooksMissing);
+                 } else {
+                     chapter_.text = std::move(resp);
+                 }
+                 Notify(kDirtyBooks);
+             }, &chapter_req_);
+    Notify(kDirtyBooks);
+}
+
+void AppController::DiscussNote(const std::string& md) {
+    NewChat();
+    SubmitText(md);
+}
+
 void AppController::OpenChat(const std::string& id) {
     if (open_req_) p_.http.Cancel(open_req_);
     auto head = std::make_shared<HttpHead>();
@@ -1186,6 +1519,7 @@ void AppController::SetLinkState(const LinkState& s) {
     if (link_ != before) urls_.OnLinkChanged();
     policy_ = MakeTransferPolicy(link_, cfg_.data_saver);
     Notify(kDirtyNet);
+    if (before == NetLink::None && link_ != NetLink::None) FlushNotes();  // offline gemerkte Notizen nachreichen
 }
 
 void AppController::SetNetMode(NetMode m) {

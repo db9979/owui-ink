@@ -290,6 +290,52 @@ function check(cond, what) {
   await page.evaluate(() => window.owuiDevice.pinChat('chat-reise'));
   s = await waitFor((s) => s.chats.some((c) => c.id === 'chat-reise' && !c.pinned), 'Lösen');
 
+  // Notizen aus OpenWebUI
+  await page.evaluate(() => window.owuiDevice.show(15));
+  s = await waitFor((s) => s.screen === 'notes' && s.notes.length >= 2, 'Notizen geladen');
+  check(s.notes[0].pinned && s.notes[0].title === 'Einkauf Samstag', 'angepinnte Notiz oben');
+  await page.evaluate(() => window.owuiDevice.saveNote('Notiz aus dem Test: Fahrrad ölen'));
+  s = await waitFor((s) => s.notes.some((n) => n.title === 'Notiz aus dem Test: Fahrrad ölen'), 'Notiz gespeichert');
+  await shot('e2e_16_notizen');
+  await page.evaluate(() => window.owuiDevice.submit('Notiz: Milch kaufen'));
+  s = await waitFor((s) => s.notes.some((n) => n.title === 'Milch kaufen'), '„Notiz: …“ gespeichert statt gefragt');
+
+  // Foto vom Handy (über die Hub-Seite) geht mit der nächsten Frage mit
+  const hubBase = new URL('../', url).href;
+  const photoOk = await page.evaluate(async (base) => {
+    const c = new OffscreenCanvas(320, 240);
+    const g = c.getContext('2d');
+    g.fillStyle = '#eee'; g.fillRect(0, 0, 320, 240);
+    g.fillStyle = '#2a6'; g.beginPath(); g.arc(160, 100, 60, 0, 7); g.fill();
+    const blob = await c.convertToBlob({type: 'image/png'});
+    const r = await fetch(base + 'api/device/photo', {method: 'POST', headers: {'Content-Type': 'image/png', 'X-OWUI-Ink': '1'}, body: blob});
+    return r.ok;
+  }, hubBase);
+  check(photoOk, 'Foto im Hub angenommen');
+  await page.evaluate(() => window.owuiDevice.show(0));
+  s = await waitFor((s) => s.photo, 'Foto am Gerät angekommen', 20000);
+  await shot('e2e_17_foto');
+  await page.evaluate(() => window.owuiDevice.submit('Was ist auf dem Bild?'));
+  s = await waitFor((s) => s.state === 'Idle' && !s.photo, 'Frage mit Foto beantwortet', 30000);
+  const last = await (await fetch(mockUrl + '/mock/last')).json();
+  check(last.image === true, 'Bild ging als image_url an OpenWebUI');
+  await shot('e2e_18_foto_antwort');
+
+  // Bücher: EPUB im Hub hochladen, am Gerät lesen
+  const epub = require('child_process').execFileSync('python3', [require('path').join(__dirname, '../../../hub/tests/make_sample_epub.py')]);
+  let up = await fetch(hubBase + 'api/books', {method: 'POST', headers: {'Content-Type': 'application/epub+zip', 'X-Filename': 'effi.epub', 'X-OWUI-Ink': '1'}, body: epub});
+  const book = await up.json();
+  check(up.ok && book.chapters === 2, `EPUB umgewandelt (${JSON.stringify(book)})`);
+  await page.evaluate(() => window.owuiDevice.show(17));
+  s = await waitFor((s) => s.screen === 'library' && s.books >= 1, 'Bücher am Gerät');
+  await shot('e2e_19_buecher');
+  await tap(200, 56 + 96 + 50);
+  s = await waitFor((s) => s.screen === 'reader' && s.chapter === 0 && s.chapter_chars > 500, 'Kapitel 1 geladen');
+  await shot('e2e_20_buch');
+  for (let i = 0; i < s.pages; i++) await page.keyboard.press('ArrowRight');
+  s = await waitFor((s) => s.chapter === 1 && s.chapter_chars > 100, 'am Kapitelende ins zweite Kapitel');
+  await fetch(hubBase + 'api/books/' + book.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
+
   check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
   console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');

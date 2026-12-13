@@ -1,21 +1,27 @@
 # Spätere Ideen – ausgearbeitet
 
-Diese fünf Erweiterungen sind im Konzept vorgesehen („Architektur vorbereitet“), aber noch nicht gebaut.
+Diese Erweiterungen waren im Konzept vorgesehen („Architektur vorbereitet“). **Stand 0.12.0:** Lesemodus, Notizen und
+Fragen zu Fotos sind umgesetzt, dazu ein E-Book-Reader (Abschnitt 6); die Bedienung steht in `bedienung.md`. Offen sind
+Bluetooth-Tastatur und Aktivierungswort, beide brauchen die echte Hardware.
 Jede Idee steht hier so weit ausgearbeitet, dass sie als eigenes Arbeitspaket umgesetzt werden kann:
 was sie bringt, wie die Bedienung aussieht, wie sie technisch hineinpasst, was dafür fehlt und wo die
 Risiken liegen. Die Reihenfolge ist ein Vorschlag nach Nutzen und Aufwand.
 
-| # | Idee | Nutzen | Aufwand | braucht echte Hardware |
-|---|---|---|---|---|
-| 1 | Lesemodus für lange Texte | hoch | klein | nein |
-| 2 | Notizen | hoch | mittel | nein |
-| 3 | Fragen zu Fotos | mittel | mittel | nein (Foto kommt vom Handy) |
-| 4 | Bluetooth-Tastatur | mittel | mittel | ja |
-| 5 | Aktivierungswort | mittel | groß | ja |
+| # | Idee | Nutzen | Aufwand | braucht echte Hardware | Stand |
+|---|---|---|---|---|---|
+| 1 | Lesemodus für lange Texte | hoch | klein | nein | ✅ 0.12.0 |
+| 2 | Notizen | hoch | mittel | nein | ✅ 0.12.0 |
+| 3 | Fragen zu Fotos | mittel | mittel | nein (Foto kommt vom Handy) | ✅ 0.12.0 |
+| 4 | Bluetooth-Tastatur | mittel | mittel | ja | offen |
+| 5 | Aktivierungswort | mittel | groß | ja | offen |
+| 6 | E-Book-Reader | hoch | mittel | nein (Umwandlung im Hub) | ✅ 0.12.0 |
 
 ---
 
 ## 1. Lesemodus für lange Texte
+
+> **Umgesetzt in 0.12.0** (`ui/src/ui_reader.cc`). Abweichungen vom Plan: Zeilenabstand bleibt fest; Blättern durch
+> Antippen der Ränder kam dazu; der Lesemodus zeigt auch Notizen und Buchkapitel.
 
 **Wozu.** Lange Antworten (Zusammenfassungen, Rezepte, Artikel aus Kiwix, Meeting-Protokolle) liest man auf
 E-Ink am liebsten wie ein Buch: ganze Seite Text, kein Rahmen, blättern mit den Tasten.
@@ -49,6 +55,10 @@ nicht zerschnitten werden.
 
 ## 2. Notizen
 
+> **Umgesetzt in 0.12.0.** Abweichungen: Die Kachel heißt „Notizen“ (Liste) statt „Notiz“; neue Notizen werden getippt
+> oder mit „Notiz: …“ gesprochen. Gespeichert wird `data.content.md` plus einfaches `html`; Zeitstempel kommen in
+> Nanosekunden. Eine Abschalt-Option für „Notiz: …“ gibt es noch nicht.
+
 **Wozu.** Gedanken festhalten, ohne eine Frage zu stellen: „Notiz: Reifenwechsel nächste Woche“, eine
 Einkaufsliste, Ideen. Die Notizen sollen in OpenWebUI landen, damit man sie am PC wiederfindet und der
 Assistent sie später nutzen kann.
@@ -81,6 +91,12 @@ beim Setup und als Rückfall ein Chat mit dem Titel „Notiz: …“.
 ---
 
 ## 3. Fragen zu Fotos
+
+> **Umgesetzt in 0.12.0.** Abweichung: Der Hub lädt das Foto nicht nach OpenWebUI hoch, sondern gibt es als
+> `data:`-URL (JPEG, 1024 px, ohne EXIF) an das Gerät; die Frage trägt das Bild als `image_url` und als `files` der
+> Nutzernachricht. Das funktioniert unabhängig von Datei-Rechten und mit jeder Instanz, kostet aber einmal ~100–200 KB
+> über das Netz. Das Gerät fragt den Hub alle 10 s nach einem neuen Foto. Kein Modellwechsel-Angebot: Ohne
+> Vision-Fähigkeit kommt ein Hinweis.
 
 **Wozu.** „Was steht auf diesem Schild?“, „Ist diese Pflanze giftig?“, „Fass dieses Dokument zusammen.“ Das
 Gerät hat keine Kamera. Das Foto kommt deshalb vom Handy, die Frage stellt man am Gerät.
@@ -170,6 +186,50 @@ Gerät hat keine Kamera. Das Foto kommt deshalb vom Handy, die Frage stellt man 
   werden. Ohne sie fällt die Idee auf Phase 5+ zurück.
 - Fehlauslösungen im Wohnzimmer: Der Schwellwert muss einstellbar sein, und ein Ton bestätigt jede Auslösung.
 - Stromverbrauch im Dock unkritisch, im Akkubetrieb bewusst ausgeschlossen.
+
+---
+
+## 6. E-Book-Reader
+
+**Wozu.** Das Gerät ist ein E-Ink-Lesegerät – Bücher lesen liegt nahe, und der Lesemodus war schon da.
+
+**Umsetzung (0.12.0).**
+- **Umwandlung im Hub statt auf dem Gerät:** `hub/app/epub.py` liest das EPUB (`container.xml` → OPF mit Metadaten,
+  Manifest, Spine → XHTML je Kapitel, Titel aus EPUB-3-`nav` bzw. EPUB-2-NCX) und erzeugt einfaches Markdown
+  (Überschriften, Absätze, Listen, Hervorhebungen, Zitate). Nur Standardbibliothek; Schutz vor Zip-Bomben
+  (Größen-/Eintragsgrenzen) und XML-Entitäten. Lange Kapitel werden bei 60 000 Zeichen geteilt.
+- **Hub-API:** `GET/POST /api/books`, `GET /api/books/{id}/chapter/{n}` (text/markdown), `DELETE /api/books/{id}`;
+  Ablage unter `/data/books/<id>/`.
+- **Gerät:** Bildschirm „Bücher“ (Liste, Lesestand, Inhaltsverzeichnis), Kapitel im Lesemodus mit Kapitelwechsel am
+  Seitenende, Lesestand `book:<id>` = Kapitel:Seite. Vorlesen und Schriftgröße wie im Lesemodus.
+
+**Warum im Hub:** Der Hub läuft ohnehin, die Umwandlung ist dort einfach testbar, und das Gerät braucht weder ZIP noch
+XML-Parser noch Platz für ganze Bücher – es lädt nur das aktuelle Kapitel (typisch 10–60 KB).
+
+**Vorlagen und Ideen aus anderen Projekten** (gesichtet, kein Code übernommen):
+
+| Projekt | Was es zeigt | Lizenz |
+|---|---|---|
+| [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) | vollständige E-Reader-Firmware für ESP32 (C3/S3), **unterstützt den Metalio E-Ink 4** (Vorgänger mit ESP32-S3) über das freeink-SDK; EPUB 2/3 mit expat + miniz, Silbentrennung, KOReader-Sync, OPDS, Calibre-Funk, Datei-Upload per Web | MIT |
+| [Fork von mr-tbot](https://github.com/mr-tbot/crosspoint-reader) | Variante desselben Readers | MIT |
+| [atomic14 diy-esp32-epub-reader](https://github.com/atomic14/diy-esp32-epub-reader) / [Hackaday-Projekt](https://hackaday.io/project/181938-diy-epub-reader) | EPUB direkt auf dem ESP32: miniz + TinyXML2, Seitenlayout im PSRAM, Cache auf SD | siehe Repo |
+| [martinberlin epdiy-esp32-epub-reader](https://github.com/martinberlin/epdiy-esp32-epub-reader) | derselbe Ansatz auf epdiy-Displays (wie unseres) | siehe Repo |
+| [rolling_epub (ESP-IDF-Komponente)](https://components.espressif.com/components/mokummk/rolling_epub/versions/1.0.0/readme) | EPUB-Parser in C als fertige ESP-IDF-Komponente | siehe Komponente |
+| [papyrix-reader](https://github.com/maelremrem/papyrix-reader) | weiterer ESP32-E-Reader | siehe Repo |
+| [M5PaperEpubReader](https://github.com/raphaelfukuda/M5PaperEpubReader) | EPUB auf M5Paper (ESP32 + E-Ink) | siehe Repo |
+| [LilyBook](https://github.com/Dejvino/lilybook) | E-Book-Reader für LilyGO-E-Paper | siehe Repo |
+| [FlickBook für Inkplate 6](https://www.hackster.io/news/spiros-bond-s-flickbook-firmware-turns-soldered-electronics-s-inkplate-6-flick-into-a-diy-ereader-38aa50f7ed0c) | E-Reader-Firmware auf ESP32 + E-Ink | siehe Artikel |
+| [smol-epub](https://github.com/hansmrtn/smol-epub), [epub-stream](https://docs.rs/epub-stream) | speicherarme EPUB-Leser in Rust (Streaming statt ganz entpacken) | siehe Repo |
+| [LWN: E-Reader-Firmware](https://lwn.net/Articles/1087635/) | Überblick über freie E-Reader-Firmware | – |
+| [Metalio E-Ink4 Plus (CircuitDigest)](https://circuitdigest.com/news/metalio-e-ink4-plus-is-an-open-source-e-reader-built-on-the-new-esp32-s31) | unser Gerät ist ausdrücklich als offener E-Reader gedacht | – |
+
+**Nächste Schritte (später):**
+- **Ohne Hub lesen:** EPUBs auf der SD-Karte direkt am Gerät öffnen. Vorlage dafür ist der EPUB-Teil von CrossPoint
+  (MIT, `lib/Epub`, expat + miniz) – passt lizenzrechtlich zu uns. Alternativ `rolling_epub` als IDF-Komponente.
+- **Hardware-Phase:** CrossPoint und das freeink-SDK enthalten Treiber und Pinbelegung für den Metalio E-Ink 4; für den
+  E-Ink4 Plus (ESP32-S31) vor Phase 2 vergleichen, was sich übernehmen lässt (Display, Tasten, PMIC/Abschalten, Akku).
+- KOReader-Lesestand-Sync, OPDS-Kataloge (z. B. Calibre-Server), Wörterbuch-Nachschlagen per Assistent („Was heißt …?“
+  direkt aus dem Buch), Bilder in Kapiteln.
 
 ---
 

@@ -105,25 +105,51 @@ struct Ui::Impl {
     void BuildSources();
     void CloseSources();  // zurück an dieselbe Stelle im Gespräch
 
-    // Lesemodus
-    std::string reader_msg;          // id der Antwort
+    // Lesemodus: Antwort, Notiz oder Buchkapitel seitenweise
+    enum class ReaderKind { Message, Note, Book };
+    ReaderKind reader_kind = ReaderKind::Message;
+    std::string reader_msg;          // id der Antwort, Notiz bzw. des Buchs
+    int reader_chapter = 0;          // Buch: Kapitel (0-basiert)
+    Screen reader_back = Screen::Conversation;
     int reader_return_scroll = -1;
     lv_obj_t* reader_col = nullptr;  // Blöcke des Texts (ein Kind je Markdown-Block)
     lv_obj_t* reader_bar = nullptr;  // Leiste: Schrift, Vorlesen, Schließen
     lv_obj_t* reader_speak = nullptr;  // Knopf Vorlesen/Stoppen
-    int reader_jump = 0;             // nach dem Aufbau auf diese Seite springen
+    int reader_jump = 0;             // nach dem Aufbau auf diese Seite springen (-1 = letzte)
+    bool reader_toast = false;       // „Weiter auf Seite …“ zeigen
     void OpenReader(const std::string& msg_id);
+    void OpenNoteReader(const std::string& note_id);
+    void OpenBook(const std::string& book_id, int chapter = -1);  // -1 = Lesestand
     void BuildReader();
+    void ApplyReaderJump();
     void CloseReader();
     void SaveBookmark();
     void ReaderTurn(bool fwd);
     void ReaderReadAloud();
     void UpdateReaderSpeak();
+    std::string ReaderText() const;
+    std::string ReaderTitle() const;
     static constexpr size_t kReaderMinChars = 1200;  // ab hier steht „Lesen ›“ unter der Antwort
 
-    // Notizen und E-Book-Bibliothek
+    // Notizen
+    std::string note_menu_id;        // Notiz mit aufgeklappten Aktionen
+    bool note_delete_armed = false;
+    bool kb_note_search = false;     // Tastatur für die Notizsuche
+    std::string note_edit_id;        // NoteEdit: bearbeitete Notiz (leer = neu)
+    std::string note_draft;
+    bool Typing() const { return screen == Screen::Keyboard || screen == Screen::NoteEdit; }
+    void OpenNotes();
     void BuildNotes();
+    void RebuildNotes();
+    void EditNote(const std::string& id, const std::string& text);
+
+    // Bücher
+    std::string lib_toc;             // Buch, dessen Inhaltsverzeichnis gezeigt wird (leer = Bücherliste)
+    void OpenLibrary();
     void BuildLibrary();
+
+    // Foto vom Handy: Vorschau über dem Textfeld bzw. im leeren Gespräch
+    void PhotoStrip(lv_obj_t* parent, int w, int h);
 
     // Listen
     Pager list;

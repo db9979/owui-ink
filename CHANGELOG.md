@@ -2,6 +2,28 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.12.0] – 2026-12-13
+
+### Hinzugefügt
+- **Lesemodus** für lange Antworten: „Lesen ›“ unter der Antwort, nur Text über die ganze Seite, blättern mit Tasten,
+  Wischen oder Antippen der Ränder; Mitte antippen zeigt Schrift A−/A+, „Vorlesen ab hier“ und Schließen. Lesezeichen
+  je Antwort („Weiter auf Seite 7“).
+- **Notizen** aus OpenWebUI (`/api/v1/notes`): Liste mit angepinnten zuerst, Suche, lesen, schreiben, bearbeiten,
+  anpinnen, löschen, „Mit Assistent besprechen“. **„Notiz: …“** gesprochen oder getippt speichert direkt. Ohne Netz
+  wartet die Notiz im Gerät und wird beim Verbinden übertragen.
+- **Bücher (EPUB):** Upload im Hub, Umwandlung in Kapitel (`hub/app/epub.py`, nur Standardbibliothek, Schutz vor
+  Zip-Bomben und XML-Entitäten), Bücherliste mit Lesestand und Inhaltsverzeichnis am Gerät, Kapitelwechsel beim
+  Blättern, Vorlesen.
+- **Fragen zu Fotos:** Foto am Handy über die Hub-Seite `photo.html`; der Hub verkleinert es (1024 px, ohne EXIF), das
+  Gerät zeigt eine Vorschau und schickt es mit der nächsten Frage (`image_url` + `files` wie die Weboberfläche).
+  Modelle ohne Bildverständnis (`capabilities.vision`) werden erkannt.
+- Hub-Proxy gibt die Notiz-Endpunkte frei; Mock-OpenWebUI kennt Notizen und meldet, ob ein Bild mitkam.
+- Tests: Notizen, Foto und Bücher im Kern, Simulator-Szenen 67–84, EPUB-Unit-Tests im Hub, E2E im Browser.
+- `docs/ideen.md`: E-Book-Recherche mit Vorlagen (u. a. CrossPoint Reader, der den Metalio E-Ink 4 schon unterstützt).
+
+### Geändert
+- README auf den aktuellen Stand gebracht (Status, Funktionen, Fahrplan).
+
 ## [0.11.0] – 2026-12-13
 
 ### Hinzugefügt

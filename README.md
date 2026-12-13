@@ -2,7 +2,7 @@
 
 Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-Ink, optional 4G): ein moderner KI-Sprachassistent für **deine eigene [OpenWebUI](https://github.com/open-webui/open-webui)-Instanz**. Sprechen oder tippen, Antworten lesen und hören, mit deinen Modellen, Assistenten, Werkzeugen und Wissensdatenbanken. Oberfläche auf Deutsch und Englisch.
 
-> **Status: 0.11.0 – Software komplett im virtuellen Gerät.** Kern, Oberfläche (DE/EN), Hub und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31, die **Hardware-Treiber fehlen noch** (Display, Touch, Audio, 4G, Akku); sie kommen in Phase 2, sobald das Gerät da ist.
+> **Status: 0.12.0 – Software komplett im virtuellen Gerät.** Kern, Oberfläche (DE/EN), Hub und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31, die **Hardware-Treiber fehlen noch** (Display, Touch, Audio, 4G, Akku); sie kommen in Phase 2, sobald das Gerät da ist.
 
 ## Was es kann
 Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
@@ -10,6 +10,8 @@ Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
 - **Bildschirmtastatur** QWERTZ/QWERTY mit Umlauten, **Wortvorschlägen, nächstem Wort und Tippfehler-Korrektur**, Diktieren ins Textfeld.
 - **Modelle, Assistenten, Werkzeuge, Wissen** aus deiner OpenWebUI; Quellen-Seite mit allen Links.
 - **Chats** fortsetzen, durchsuchen, anpinnen und löschen.
+- **Lesemodus** für lange Antworten, **Notizen** (OpenWebUI, auch „Notiz: …“ per Sprache, offline gepuffert),
+  **Bücher** (EPUB-Upload im Hub, Lesestand am Gerät) und **Fragen zu Fotos** (Foto vom Handy über den Hub).
 - **Einstellungen am Gerät** (Licht, Lichtfarbe, Schriftgröße, Lautstärke, Standby) – oder **aus der Ferne im Hub**.
 - **Signierte Firmware-Updates** mit automatischem Rückfall ([`docs/updates.md`](docs/updates.md)).
 
@@ -18,8 +20,8 @@ Geplant bzw. erst auf der Hardware prüfbar:
 - **WLAN und 4G** mit nahtlosem Umschalten, Datensparmodus, zweite Instanz-URL für unterwegs.
 - **Docking-Modus** am USB-Strom: immer bereit, große Uhr, freihändig.
 - **Einrichtung per QR-Code** am Handy oder über den Hub – ohne Tippen am Gerät.
-- **owui-ink-hub** (Docker): virtuelles Gerät im Browser ✅, Geräte-Einstellungen und eigene Wörter ✅, Updates ✅, Web-Flasher mit Backup der Originalfirmware, Relay für schnellere Antworten.
-- Ausgearbeitete nächste Ideen (Lesemodus, Notizen, Fragen zu Fotos, E-Books, Bluetooth-Tastatur, Aktivierungswort): [`docs/ideen.md`](docs/ideen.md). Alle Änderungen: [`CHANGELOG.md`](CHANGELOG.md).
+- **owui-ink-hub** (Docker): virtuelles Gerät im Browser ✅, Geräte-Einstellungen und eigene Wörter ✅, Bücher und Foto-Seite ✅, Updates ✅, Web-Flasher mit Backup der Originalfirmware, Relay für schnellere Antworten.
+- Ideen und ihr Stand (Bluetooth-Tastatur, Aktivierungswort offen; E-Book-Vorlagen wie CrossPoint Reader): [`docs/ideen.md`](docs/ideen.md). Alle Änderungen: [`CHANGELOG.md`](CHANGELOG.md).
 
 Installation mit Portainer: [`docs/portainer.md`](docs/portainer.md) · Bedienung und Tasten: [`docs/bedienung.md`](docs/bedienung.md) · Ausführlich: [`docs/konzept.md`](docs/konzept.md) · Architektur: [`docs/architektur.md`](docs/architektur.md) · OpenWebUI-API: [`docs/api-compat.md`](docs/api-compat.md)
 
@@ -65,10 +67,10 @@ docker compose --profile test up --build
 |---|---|
 | 0 ✅ | Konzept, Mockups, Kern, Container, API-Prüfung |
 | 1 ✅ | Kern vollständig, virtuelles Gerät (WebAssembly) im Hub, Einrichtungsseite, Hub v1 |
-| 2 ⏳ | Hardware: Display, Touch, Tasten, WLAN, 4G, Akku, Audio – **nächster großer Schritt, wartet auf das Gerät** |
+| 2 ⏳ | Hardware: Display, Touch, Tasten, WLAN, 4G, Akku, Audio – **nächster großer Schritt, wartet auf das Gerät**; Vorlage: CrossPoint Reader (MIT) mit freeink-SDK, unterstützt den Metalio E-Ink 4 |
 | 3 🟡 | Sprache & Text Ende-zu-Ende, Bilder, Verlauf – Software fertig, Test auf der Hardware offen |
 | 4 🟡 | Docking, Energie, Latenz, OTA, Sicherheit – signierte OTA mit Rückfall fertig; Energie/Latenz nur auf Hardware messbar |
-| 4b 🔨 | Extras ohne Hardware: Lesemodus, Notizen, Fragen zu Fotos, E-Book-Reader (in Arbeit) |
+| 4b ✅ | Extras ohne Hardware: Lesemodus, Notizen, Fragen zu Fotos, E-Book-Reader (0.12.0) |
 | 5 | Beta |
 
 ## Lizenz

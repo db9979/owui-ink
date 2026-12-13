@@ -39,30 +39,108 @@ void PassClicks(lv_obj_t* o) {
 }  // namespace
 
 void Ui::Impl::OpenReader(const std::string& msg_id) {
-    if (screen != Screen::Reader) reader_return_scroll = content ? lv_obj_get_scroll_y(content) : -1;
+    if (screen != Screen::Reader) {
+        reader_return_scroll = content ? lv_obj_get_scroll_y(content) : -1;
+        reader_back = Screen::Conversation;
+    }
+    reader_kind = ReaderKind::Message;
     reader_msg = msg_id;
     std::string saved = app.platform().storage.Get("read:" + msg_id, "");
     reader_jump = saved.empty() ? 0 : std::atoi(saved.c_str());
+    reader_toast = reader_jump > 1;
     screen = Screen::Reader;
     Build();
-    if (reader_jump > 1 && list.obj) {
-        int page = reader_jump;
-        lv_obj_update_layout(list.obj);
-        if (page > list.Count()) page = list.Count();
-        list.ScrollTo((page - 1) * list.Step());
-        UpdatePage();
+}
+
+void Ui::Impl::OpenNoteReader(const std::string& note_id) {
+    if (screen != Screen::Reader) { reader_back = screen; reader_return_scroll = -1; }
+    reader_kind = ReaderKind::Note;
+    reader_msg = note_id;
+    app.OpenNote(note_id);
+    std::string saved = app.platform().storage.Get("read:n:" + note_id, "");
+    reader_jump = saved.empty() ? 0 : std::atoi(saved.c_str());
+    reader_toast = reader_jump > 1;
+    screen = Screen::Reader;
+    Build();
+}
+
+void Ui::Impl::OpenBook(const std::string& book_id, int chapter) {
+    if (screen != Screen::Reader) { reader_back = Screen::Library; reader_return_scroll = -1; }
+    reader_kind = ReaderKind::Book;
+    reader_msg = book_id;
+    reader_jump = 0;
+    reader_toast = false;
+    if (chapter < 0) {  // Lesestand „Kapitel:Seite“
+        std::string saved = app.platform().storage.Get("book:" + book_id, "");
+        chapter = std::atoi(saved.c_str());
+        size_t colon = saved.find(':');
+        if (colon != std::string::npos) reader_jump = std::atoi(saved.c_str() + colon + 1);
+        reader_toast = reader_jump > 1;
+    }
+    reader_chapter = chapter < 0 ? 0 : chapter;
+    app.OpenChapter(book_id, reader_chapter);
+    screen = Screen::Reader;
+    Build();
+}
+
+// Nach dem Aufbau: gemerkte Seite (oder letzte) anspringen, sobald der Text da ist
+void Ui::Impl::ApplyReaderJump() {
+    if (!reader_jump || !list.obj || !reader_col) return;
+    lv_obj_update_layout(list.obj);
+    int page = reader_jump < 0 ? list.Count() : reader_jump;
+    if (page > list.Count()) page = list.Count();
+    if (page > 1) list.ScrollTo((page - 1) * list.Step());
+    UpdatePage();
+    if (reader_toast && page > 1) {
         char buf[64];
         std::snprintf(buf, sizeof buf, Tr(StrId::ReaderResumed), page);
         ShowToast(buf);
     }
     reader_jump = 0;
+    reader_toast = false;
+}
+
+std::string Ui::Impl::ReaderText() const {
+    switch (reader_kind) {
+        case ReaderKind::Message:
+            if (const UiMessage* m = FindMsg(app, reader_msg)) return m->text;
+            return {};
+        case ReaderKind::Note:
+            if (const auto& n = app.open_note(); n && n->id == reader_msg) {
+                // Titel als Überschrift, wenn der Text nicht schon damit beginnt
+                std::string t = TitleOf(n->md);
+                return t == n->title || n->title.empty() ? n->md : "# " + n->title + "\n\n" + n->md;
+            }
+            return {};
+        case ReaderKind::Book: {
+            const auto& c = app.chapter();
+            return c.book_id == reader_msg && c.index == reader_chapter ? c.text : std::string();
+        }
+    }
+    return {};
+}
+
+std::string Ui::Impl::ReaderTitle() const {
+    if (reader_kind == ReaderKind::Book) {
+        for (const auto& b : app.books()) if (b.id == reader_msg) return b.title;
+        return {};
+    }
+    if (reader_kind == ReaderKind::Note) {
+        if (const auto& n = app.open_note(); n && n->id == reader_msg && !n->title.empty()) return n->title;
+    }
+    return TitleOf(ReaderText());
 }
 
 void Ui::Impl::SaveBookmark() {
-    if (reader_msg.empty() || !list.obj) return;
+    if (reader_msg.empty() || !list.obj || !reader_col) return;
     Storage& st = app.platform().storage;
     int page = list.Page();
-    std::string key = "read:" + reader_msg;
+    if (reader_kind == ReaderKind::Book) {  // Lesestand je Buch: Kapitel und Seite
+        st.Set("book:" + reader_msg, std::to_string(reader_chapter) + ":" + std::to_string(page));
+        return;
+    }
+    std::string idx_id = reader_kind == ReaderKind::Note ? "n:" + reader_msg : reader_msg;
+    std::string key = "read:" + idx_id;
     std::string old = st.Get(key, "");
     std::string val = page > 1 && page < list.Count() ? std::to_string(page) : "";  // Anfang/Ende: nichts merken
     if (old == val) return;
@@ -74,10 +152,10 @@ void Ui::Impl::SaveBookmark() {
         size_t e = idx.find(',', a);
         if (e == std::string::npos) e = idx.size();
         std::string id = idx.substr(a, e - a);
-        if (!id.empty() && id != reader_msg) ids.push_back(id);
+        if (!id.empty() && id != idx_id) ids.push_back(id);
         a = e + 1;
     }
-    if (!val.empty()) ids.insert(ids.begin(), reader_msg);
+    if (!val.empty()) ids.insert(ids.begin(), idx_id);
     while (ids.size() > kMaxBookmarks) {
         st.Set("read:" + ids.back(), "");
         ids.pop_back();
@@ -91,9 +169,9 @@ void Ui::Impl::CloseReader() {
     SaveBookmark();
     int y = reader_return_scroll;
     reader_msg.clear();
-    screen = Screen::Conversation;
+    screen = reader_back;
     Build();
-    if (content && y >= 0) {
+    if (screen == Screen::Conversation && content && y >= 0) {
         follow_anchor = false;
         lv_obj_update_layout(content);
         pager.ScrollTo(y);
@@ -103,6 +181,20 @@ void Ui::Impl::CloseReader() {
 
 void Ui::Impl::ReaderTurn(bool fwd) {
     if (!list.obj) return;
+    if (reader_kind == ReaderKind::Book && reader_col) {  // am Kapitelende ins nächste bzw. vorige Kapitel
+        int chapters = 0;
+        for (const auto& b : app.books()) if (b.id == reader_msg) chapters = int(b.chapters.size());
+        bool at_end = list.Page() >= list.Count(), at_start = list.Page() <= 1;
+        if ((fwd && at_end && reader_chapter + 1 < chapters) || (!fwd && at_start && reader_chapter > 0)) {
+            int next = reader_chapter + (fwd ? 1 : -1);
+            app.platform().storage.Set("book:" + reader_msg, std::to_string(next) + ":" + (fwd ? "1" : "0"));
+            reader_chapter = next;
+            reader_jump = fwd ? 0 : -1;
+            app.OpenChapter(reader_msg, next);
+            Build();
+            return;
+        }
+    }
     int before = list.Page();
     fwd ? list.Next() : list.Prev();
     if (list.Page() != before) RequestFull();
@@ -110,8 +202,8 @@ void Ui::Impl::ReaderTurn(bool fwd) {
 }
 
 void Ui::Impl::ReaderReadAloud() {
-    const UiMessage* m = FindMsg(app, reader_msg);
-    if (!m || !reader_col || !list.obj) return;
+    std::string src = ReaderText();
+    if (src.empty() || !reader_col || !list.obj) return;
     if (app.reading_aloud()) {
         app.Cancel();
     } else {
@@ -119,7 +211,7 @@ void Ui::Impl::ReaderReadAloud() {
         lv_obj_update_layout(list.obj);
         lv_area_t area;
         lv_obj_get_content_coords(list.obj, &area);
-        auto blocks = ParseMarkdownBlocks(m->text);
+        auto blocks = ParseMarkdownBlocks(src);
         uint32_t n = lv_obj_get_child_count(reader_col);
         size_t first = 0;
         bool overlap_found = false;
@@ -155,7 +247,9 @@ void Ui::Impl::UpdateReaderSpeak() {
 }
 
 void Ui::Impl::BuildReader() {
-    const UiMessage* m = FindMsg(app, reader_msg);
+    std::string text = ReaderText();
+    bool loading = text.empty() && ((reader_kind == ReaderKind::Book && app.chapter().loading) ||
+                                    (reader_kind == ReaderKind::Note && app.note_loading()));
     // Kopfzeile: Titel · Seite
     lv_obj_t* top = Box(root);
     lv_obj_set_size(top, kW, kTopH);
@@ -163,7 +257,16 @@ void Ui::Impl::BuildReader() {
     lv_obj_set_style_border_side(top, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(top, 1, 0);
     lv_obj_set_style_border_color(top, Line(), 0);
-    lv_obj_t* title = Label(top, m ? TitleOf(m->text) : std::string(Tr(StrId::SourcesGone)), F().small_b, Muted());
+    std::string head = ReaderTitle();
+    if (reader_kind == ReaderKind::Book) {
+        int chapters = 0;
+        for (const auto& b : app.books()) if (b.id == reader_msg) chapters = int(b.chapters.size());
+        char buf[64];
+        std::snprintf(buf, sizeof buf, Tr(StrId::BookChapter), reader_chapter + 1, chapters);
+        head = head.empty() ? std::string(buf) : head + "  ·  " + buf;
+    }
+    if (head.empty() && !loading) head = Tr(StrId::SourcesGone);
+    lv_obj_t* title = Label(top, head, F().small_b, Muted());
     lv_obj_set_size(title, kW - 2 * kPadX - 130, lv_font_get_line_height(F().small_b));
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
@@ -182,8 +285,12 @@ void Ui::Impl::BuildReader() {
     lv_obj_set_scrollbar_mode(list.obj, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_flag(list.obj, LV_OBJ_FLAG_CLICKABLE);
     reader_col = nullptr;
-    if (m) {
-        reader_col = RenderMarkdown(list.obj, m->text,
+    if (loading) {
+        lv_obj_t* l = Label(list.obj, Tr(reader_kind == ReaderKind::Book ? StrId::BookLoading : StrId::Loading),
+                            F().body, Muted());
+        lv_obj_set_style_pad_top(l, 40, 0);
+    } else if (!text.empty()) {
+        reader_col = RenderMarkdown(list.obj, text,
                                     [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
         PassClicks(reader_col);
     }
@@ -249,9 +356,46 @@ void Ui::Impl::BuildReader() {
     lv_obj_t* close = Button(reader_bar, Tr(StrId::Close), true, 160, 72);
     OnClick(close, [this] { CloseReader(); });
     lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
+    // Zweite Zeile je nach Quelle: Inhalt (Buch) bzw. Bearbeiten (Notiz)
+    if (reader_kind != ReaderKind::Message) {
+        lv_obj_set_size(reader_bar, kW, kBarH * 2 - 20);
+        lv_obj_set_pos(reader_bar, 0, kH - (kBarH * 2 - 20));
+        lv_obj_set_flex_flow(reader_bar, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_row(reader_bar, 12, 0);
+        lv_obj_set_style_pad_ver(reader_bar, 12, 0);
+        if (reader_kind == ReaderKind::Book) {
+            lv_obj_t* toc = Button(reader_bar, Tr(StrId::Contents), false, 220, 72);
+            OnClick(toc, [this] {
+                SaveBookmark();
+                lib_toc = reader_msg;
+                reader_msg.clear();
+                screen = Screen::Library;
+                Build();
+            });
+        } else {
+            lv_obj_t* ed = Button(reader_bar, Tr(StrId::NoteEdit), false, 220, 72);
+            OnClick(ed, [this] {
+                const auto& n = app.open_note();
+                if (!n) return;
+                SaveBookmark();
+                EditNote(n->id, n->md);
+            });
+            lv_obj_t* ds = Button(reader_bar, Tr(StrId::NoteDiscuss), false, 380, 72);
+            OnClick(ds, [this] {
+                const auto& n = app.open_note();
+                if (!n) return;
+                std::string md = n->md;
+                reader_msg.clear();
+                screen = Screen::Conversation;
+                app.DiscussNote(md);
+                Build();
+            });
+        }
+    }
 
     lv_obj_update_layout(list.obj);
     UpdatePage();
+    ApplyReaderJump();
 }
 
 }  // namespace owui::ui

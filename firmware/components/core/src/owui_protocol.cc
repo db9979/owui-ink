@@ -200,6 +200,8 @@ std::vector<ModelInfo> ParseModels(std::string_view json) {
         cJSON_ArrayForEach(t, Path(meta, {"defaultFeatureIds"})) {
             if (cJSON_IsString(t) && t->valuestring[0]) info.default_features.emplace_back(t->valuestring);
         }
+        const cJSON* vis = Path(meta, {"capabilities", "vision"});
+        if (cJSON_IsBool(vis)) info.vision = cJSON_IsTrue(vis);
         // Interne Hilfsmodelle (z. B. Arena) und in OpenWebUI ausgeblendete Modelle überspringen
         if (Str(m, "owned_by") == "arena" || cJSON_IsTrue(Path(meta, {"hidden"}))) continue;
         out.push_back(std::move(info));
@@ -480,6 +482,13 @@ std::string BuildNativeChatRequest(const NativeTurn& t) {
     cJSON_AddArrayToObject(um, "childrenIds");
     cJSON_AddStringToObject(um, "role", "user");
     cJSON_AddStringToObject(um, "content", t.content.c_str());
+    if (!t.image.empty()) {  // wie die Weboberfläche: Bild als Datei der Nachricht
+        cJSON* files = cJSON_AddArrayToObject(um, "files");
+        cJSON* f = cJSON_CreateObject();
+        cJSON_AddStringToObject(f, "type", "image");
+        cJSON_AddStringToObject(f, "url", t.image.c_str());
+        cJSON_AddItemToArray(files, f);
+    }
     cJSON* models = cJSON_AddArrayToObject(um, "models");
     cJSON_AddItemToArray(models, cJSON_CreateString(t.model.c_str()));
     cJSON_AddNumberToObject(um, "timestamp", static_cast<double>(t.timestamp));
@@ -487,7 +496,19 @@ std::string BuildNativeChatRequest(const NativeTurn& t) {
     cJSON* msgs = cJSON_AddArrayToObject(root.get(), "messages");
     cJSON* m = cJSON_CreateObject();
     cJSON_AddStringToObject(m, "role", "user");
-    cJSON_AddStringToObject(m, "content", t.content.c_str());
+    if (t.image.empty()) {
+        cJSON_AddStringToObject(m, "content", t.content.c_str());
+    } else {  // OpenAI-Form: Text und Bild
+        cJSON* parts = cJSON_AddArrayToObject(m, "content");
+        cJSON* tx = cJSON_CreateObject();
+        cJSON_AddStringToObject(tx, "type", "text");
+        cJSON_AddStringToObject(tx, "text", t.content.c_str());
+        cJSON_AddItemToArray(parts, tx);
+        cJSON* im = cJSON_CreateObject();
+        cJSON_AddStringToObject(im, "type", "image_url");
+        cJSON_AddStringToObject(cJSON_AddObjectToObject(im, "image_url"), "url", t.image.c_str());
+        cJSON_AddItemToArray(parts, im);
+    }
     cJSON_AddItemToArray(msgs, m);
     if (!t.tool_ids.empty()) {
         cJSON* ids = cJSON_AddArrayToObject(root.get(), "tool_ids");
@@ -602,6 +623,152 @@ std::string LocalizeStatus(const std::string& text, bool german) {
         return text.substr(9, text.size() - 15) + " Seiten durchsucht";
     if (text.rfind("Searching \"", 0) == 0) return "Suche " + text.substr(10);
     return text;
+}
+
+// ---------------------------------------------------------------- Notizen
+
+namespace {
+int64_t NoteTime(const cJSON* v) {
+    if (!cJSON_IsNumber(v)) return 0;
+    double t = v->valuedouble;
+    if (t > 1e17) t /= 1e9;       // Nanosekunden
+    else if (t > 1e14) t /= 1e6;  // Mikrosekunden
+    else if (t > 1e11) t /= 1e3;  // Millisekunden
+    return static_cast<int64_t>(t);
+}
+
+NoteSummary NoteFrom(const cJSON* c) {
+    NoteSummary n;
+    n.id = Str(c, "id");
+    n.title = Str(c, "title");
+    const cJSON* md = Path(c, {"data", "content", "md"});
+    if (cJSON_IsString(md) && md->valuestring) n.md = md->valuestring;
+    n.updated_at = NoteTime(cJSON_GetObjectItemCaseSensitive(c, "updated_at"));
+    n.pinned = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(c, "is_pinned"));
+    return n;
+}
+
+void HtmlEscape(std::string& out, std::string_view s) {
+    for (char c : s) {
+        switch (c) {
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '&': out += "&amp;"; break;
+            case '"': out += "&quot;"; break;
+            default: out += c;
+        }
+    }
+}
+}  // namespace
+
+std::vector<NoteSummary> ParseNoteList(std::string_view json) {
+    std::vector<NoteSummary> out;
+    Json j = Parse(json);
+    const cJSON* arr = j.get();
+    if (cJSON_IsObject(arr)) arr = cJSON_GetObjectItemCaseSensitive(arr, "items");  // /search
+    if (!cJSON_IsArray(arr)) return out;
+    const cJSON* c;
+    cJSON_ArrayForEach(c, arr) {
+        NoteSummary n = NoteFrom(c);
+        if (!n.id.empty()) out.push_back(std::move(n));
+    }
+    return out;
+}
+
+std::optional<NoteSummary> ParseNote(std::string_view json) {
+    Json j = Parse(json);
+    if (!cJSON_IsObject(j.get())) return std::nullopt;
+    NoteSummary n = NoteFrom(j.get());
+    if (n.id.empty()) return std::nullopt;
+    return n;
+}
+
+std::string BuildNoteSave(std::string_view title, std::string_view md) {
+    // Die Weboberfläche zeigt html/json; html aus Absätzen genügt, md bleibt die Quelle
+    std::string html;
+    size_t a = 0;
+    while (a <= md.size()) {
+        size_t e = md.find('\n', a);
+        if (e == std::string_view::npos) e = md.size();
+        std::string_view line = md.substr(a, e - a);
+        html += "<p>";
+        HtmlEscape(html, line);
+        html += "</p>";
+        a = e + 1;
+    }
+    Json j(cJSON_CreateObject());
+    cJSON_AddStringToObject(j.get(), "title", std::string(title).c_str());
+    cJSON* data = cJSON_AddObjectToObject(j.get(), "data");
+    cJSON* content = cJSON_AddObjectToObject(data, "content");
+    cJSON_AddStringToObject(content, "md", std::string(md).c_str());
+    cJSON_AddStringToObject(content, "html", html.c_str());
+    return Print(j.get());
+}
+
+std::string SerializeNotes(const std::vector<NoteSummary>& notes) {
+    Json arr(cJSON_CreateArray());
+    for (const auto& n : notes) {
+        cJSON* o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", n.id.c_str());
+        cJSON_AddStringToObject(o, "title", n.title.c_str());
+        cJSON_AddNumberToObject(o, "updated_at", static_cast<double>(n.updated_at));
+        cJSON* content = cJSON_AddObjectToObject(cJSON_AddObjectToObject(o, "data"), "content");
+        cJSON_AddStringToObject(content, "md", n.md.c_str());
+        cJSON_AddItemToArray(arr.get(), o);
+    }
+    return Print(arr.get());
+}
+
+std::string NoteTitleFrom(std::string_view md) {
+    size_t a = md.find_first_not_of(" \t\n");
+    if (a == std::string_view::npos) return {};
+    size_t e = md.find('\n', a);
+    std::string_view line = md.substr(a, e == std::string_view::npos ? md.size() - a : e - a);
+    while (!line.empty() && (line.front() == '#' || line.front() == '-' || line.front() == '*' || line.front() == ' '))
+        line.remove_prefix(1);
+    while (!line.empty() && line.back() == ' ') line.remove_suffix(1);
+    std::string t(line);
+    if (t.size() > 60) {
+        size_t cut = 60;
+        while (cut > 0 && (static_cast<unsigned char>(t[cut]) & 0xC0) == 0x80) --cut;  // UTF-8 nicht zerschneiden
+        size_t sp = t.rfind(' ', cut);
+        t = t.substr(0, sp != std::string::npos && sp > 30 ? sp : cut) + "…";
+    }
+    return t;
+}
+
+// ---------------------------------------------------------------- Hub: Foto, Bücher
+
+std::optional<HubPhoto> ParseHubPhoto(std::string_view json) {
+    Json j = Parse(json);
+    if (!cJSON_IsObject(j.get())) return std::nullopt;
+    HubPhoto p;
+    p.id = Str(j.get(), "id");
+    p.image = Str(j.get(), "image");
+    p.preview = Str(j.get(), "preview");
+    if (p.id.empty() || p.image.rfind("data:image/", 0) != 0) return std::nullopt;
+    if (p.preview.rfind("data:image/", 0) != 0) p.preview = p.image;
+    return p;
+}
+
+std::vector<BookInfo> ParseBookList(std::string_view json) {
+    std::vector<BookInfo> out;
+    Json j = Parse(json);
+    const cJSON* b;
+    cJSON_ArrayForEach(b, cJSON_GetObjectItemCaseSensitive(j.get(), "books")) {
+        BookInfo i;
+        i.id = Str(b, "id");
+        if (i.id.empty()) continue;
+        i.title = Str(b, "title");
+        i.author = Str(b, "author");
+        const cJSON* c;
+        cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(b, "chapters")) {
+            i.chapters.emplace_back(cJSON_IsString(c) && c->valuestring ? c->valuestring : "");
+        }
+        if (i.chapters.empty()) continue;
+        out.push_back(std::move(i));
+    }
+    return out;
 }
 
 }  // namespace owui

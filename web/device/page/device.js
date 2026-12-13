@@ -60,6 +60,7 @@
   }
 
   const owuiBase = new URL('../api/device/owui', location.href).href;
+  const hubApi = new URL('../api/', location.href).href;  // Bücher, Foto vom Handy
   async function httpSend(id, method, url, headerText, body) {
     const ac = new AbortController();
     pending.set(id, ac);
@@ -76,7 +77,7 @@
     if (f === 'nostt' && url.endsWith('/audio/transcriptions')) return fake(id, 404, 'application/json', '{"detail":"Not Found"}');
     if (f === 'notts' && url.endsWith('/audio/speech')) return fake(id, 500, 'application/json', '{"detail":"TTS nicht eingerichtet"}');
     // Bilder fremder Seiten holt der Hub (CORS) und wandelt sie dabei in Graustufen-PNG um (auch WebP)
-    if (method === 'GET' && /^https?:/.test(url) && !url.startsWith(owuiBase))
+    if (method === 'GET' && /^https?:/.test(url) && !url.startsWith(owuiBase) && !url.startsWith(hubApi))
       url = new URL('../api/device/image?url=' + encodeURIComponent(url), location.href).href;
     if (scenario.delay) await new Promise((r) => setTimeout(r, scenario.delay));
     if (!pending.has(id)) return;
@@ -481,7 +482,9 @@
                          openSources: () => call('owui_open_sources'), syncHub,
                          searchChats: (q) => M.ccall('owui_search_chats', null, ['string'], [q]),
                          pinChat: (id) => M.ccall('owui_pin_chat', null, ['string'], [id]),
-                         deleteChat: (id) => M.ccall('owui_delete_chat', null, ['string'], [id])};  // für Tests
+                         deleteChat: (id) => M.ccall('owui_delete_chat', null, ['string'], [id]),
+                         saveNote: (t) => M.ccall('owui_save_note', null, ['string'], [t]),
+                         openReader: () => M.ccall('owui_open_reader', 'number', [], [])};  // für Tests
     document.body.dataset.ready = '1';
   };
 })();

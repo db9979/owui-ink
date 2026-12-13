@@ -232,6 +232,11 @@ void Ui::Impl::RenderMessages() {
         SetFlexCol(box, 10);
         if (m.role == "user") {
             Label(box, Tr(StrId::You), F().small_b, Muted());
+            for (const auto& im : m.images) {  // mitgeschicktes Foto, klein über der Frage
+                lv_obj_t* cell = Box(box);
+                lv_obj_set_size(cell, 260, 260);
+                AddImage(cell, im.key, {}, 260, 260);
+            }
             lv_obj_t* t = Label(box, m.text, F().body_b, Ink());
             lv_obj_set_width(t, lv_pct(100));
             lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
@@ -359,6 +364,9 @@ void Ui::Impl::RenderFollowUps() {
     followups = Box(content);
     lv_obj_set_size(followups, lv_pct(100), LV_SIZE_CONTENT);
     SetFlexCol(followups, 12);
+    if (quick && app.photo()) {  // Foto vom Handy ist da: Frage dazu sprechen oder tippen
+        PhotoStrip(followups, kW - 2 * kPadX, 150);
+    }
     Label(followups, Tr(quick ? StrId::QuickActions : StrId::Suggestions), F().small_b, Muted());
     auto chip_for = [this](const std::string& text, std::function<void()> fn) {
         lv_obj_t* chip = Box(followups);
@@ -419,6 +427,8 @@ void Ui::Impl::RenderFollowUps() {
         }
         tile(Tr(StrId::Meeting), Tr(StrId::MeetingTileSub), true, [this] { app.MeetingStart(); });
         tile(Tr(StrId::Chats), "", true, [this] { OpenChats(); });
+        tile(Tr(StrId::Notes), "", true, [this] { OpenNotes(); });
+        if (app.has_hub()) tile(Tr(StrId::Library), "", true, [this] { OpenLibrary(); });
     } else {
         for (size_t i = 0; i < fu.size(); ++i) chip_for(fu[i], [this, i] { app.ChooseFollowUp(i); });
     }

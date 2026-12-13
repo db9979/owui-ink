@@ -50,6 +50,10 @@ Legende: ✅ funktioniert wie erwartet · ⚠️ funktioniert mit Einschränkung
 | `/api/v1/files/` | POST | Key | multipart `file` | FileModel (`id`, `meta.content_type`, …) | ✅ | Upload für Vision/Dateien. Content-Type im Part setzen, sonst `application/octet-stream` |
 | `/api/v1/files/{id}/content` | GET | **Key Pflicht** | – | Binary mit korrektem Content-Type (z. B. `image/png`) | ✅ | Ohne Auth `401`. Das Gerät muss Bilder mit `Authorization`-Header laden, öffentliche URLs gibt es nicht |
 | `/api/v1/images/generations` | POST | Key | `{"prompt":"…"}` | `[{"id","url":"/api/v1/files/<id>/content","name","content_type"}]` | ✅ | Direkte Bildgenerierung ohne Chat |
+| `/api/v1/notes/?page=N`, `/pinned`, `/search?query=&page=` | GET | Key (Recht `notes`) | – | Liste `[{id,title,data:{content:{md}},is_pinned,updated_at}]`, Suche `{items,total}` | ✅ (0.12) | `updated_at` in **Nanosekunden**; `md` in Listen gekürzt |
+| `/api/v1/notes/create`, `/{id}/update` | POST | Key | `{title, data:{content:{md, html}}}` | NoteModel | ✅ (0.12) | Gerät schickt `md` und einfaches `html` (die Weboberfläche zeigt `html`) |
+| `/api/v1/notes/{id}` · `/{id}/pin` · `/{id}/delete` | GET · POST · DELETE | Key | – | NoteModel · NoteModel · `true` | ✅ (0.12) | Pin schaltet um |
+| `/api/chat/completions` mit Bild | POST | Key | `user_message.files:[{type:"image",url:"data:…"}]` + `messages[].content:[{type:"text"},{type:"image_url"}]` | wie oben | ✅ (0.12) | Fragen zu Fotos; Modell braucht `info.meta.capabilities.vision` |
 | Socket.IO `/ws/socket.io` | WS | **nur JWT** | `auth:{token}` + `user-join` | Events `events` | ⚠️/❌ | Mit `sk-` klappt der Connect, aber `user-join` gibt `None` zurück und es kommen keine Events. Für Echtzeit-Events braucht das Gerät ein JWT (signin, läuft ab) |
 
 ---

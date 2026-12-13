@@ -127,7 +127,8 @@ void Ui::Impl::RefreshSuggestions() {
     bool rec = app.dictating() && (cs == ConvState::Listening || cs == ConvState::Transcribing);
     std::string state = rec ? std::string(cs == ConvState::Listening ? "L" : "T") : text.empty() ? std::string("F") : std::string("W");
     static const std::vector<std::string> kNone;
-    const auto& fu = kb_search ? kNone : app.follow_ups();  // Suche: keine Antwortvorschläge
+    bool plain = kb_search || kb_note_search || screen == Screen::NoteEdit;
+    const auto& fu = plain ? kNone : app.follow_ups();  // Suche/Notiz: keine Antwortvorschläge
     if (!rec)
         for (const auto& w : text.empty() ? fu : words) state += "|" + w;
     if (state == sugg_shown) return;
@@ -185,6 +186,23 @@ void Ui::Impl::ChooseWord(const std::string& w) {
 
 void Ui::Impl::SubmitKeyboard() {
     std::string t = lv_textarea_get_text(ta);
+    if (screen == Screen::NoteEdit) {  // Notiz speichern, zurück zur Liste
+        std::string id = note_edit_id;
+        note_draft.clear();
+        note_edit_id.clear();
+        app.SaveNote(id, {}, t);
+        screen = Screen::Notes;
+        Build();
+        return;
+    }
+    if (kb_note_search) {
+        kb_note_search = false;
+        note_menu_id.clear();
+        screen = Screen::Notes;
+        app.SearchNotes(t);
+        Build();
+        return;
+    }
     if (kb_search) {  // Chat-Suche: Ergebnisliste statt Frage
         kb_search = false;
         chat_menu_id.clear();
@@ -215,7 +233,14 @@ void Ui::Impl::BuildKeyboard() {
     lv_obj_t* cancel = Button(head, Tr(StrId::Cancel), false, 190, 64);
     lv_obj_align(cancel, LV_ALIGN_LEFT_MID, 0, 0);
     OnClick(cancel, [this] {
-        if (kb_search) {
+        if (screen == Screen::NoteEdit) {
+            note_draft.clear();
+            note_edit_id.clear();
+            screen = Screen::Notes;
+        } else if (kb_note_search) {
+            kb_note_search = false;
+            screen = Screen::Notes;
+        } else if (kb_search) {
             kb_search = false;
             screen = Screen::Chats;
         } else {
@@ -224,7 +249,9 @@ void Ui::Impl::BuildKeyboard() {
         }
         Build();
     });
-    lv_obj_t* send = Button(head, Tr(kb_search ? StrId::Search : StrId::Send), true, 190, 64);
+    bool note_edit = screen == Screen::NoteEdit;
+    StrId send_txt = note_edit ? StrId::NoteSave : (kb_search || kb_note_search) ? StrId::Search : StrId::Send;
+    lv_obj_t* send = Button(head, Tr(send_txt), true, 190, 64);
     lv_obj_align(send, LV_ALIGN_RIGHT_MID, 0, 0);
     OnClick(send, [this] { SubmitKeyboard(); });
     // Diktieren: halten und sprechen, der Text landet im Feld (wie BOOT auf diesem Bildschirm)
@@ -234,10 +261,20 @@ void Ui::Impl::BuildKeyboard() {
     OnEvent(dict, LV_EVENT_RELEASED, [this](lv_event_t*) { app.PttUp(); });
     OnEvent(dict, LV_EVENT_PRESS_LOST, [this](lv_event_t*) { app.PttUp(); });
 
+    // Foto vom Handy: Vorschau über dem Textfeld (nur beim Fragen)
+    int ta_y = kStatusH + 104;
+    bool ask = !note_edit && !kb_search && !kb_note_search;
+    if (ask && app.photo()) {
+        lv_obj_t* ph = Box(root);
+        lv_obj_set_pos(ph, kPadX, ta_y);
+        lv_obj_set_size(ph, kW - 2 * kPadX, 150);
+        PhotoStrip(ph, kW - 2 * kPadX, 150);
+        ta_y += 166;
+    }
     ta = lv_textarea_create(root);
     lv_obj_remove_style_all(ta);
-    lv_obj_set_pos(ta, kPadX, kStatusH + 104);
-    lv_obj_set_size(ta, kW - 2 * kPadX, kSuggY - (kStatusH + 104) - 16);
+    lv_obj_set_pos(ta, kPadX, ta_y);
+    lv_obj_set_size(ta, kW - 2 * kPadX, kSuggY - ta_y - 16);
     lv_obj_set_style_border_width(ta, 2, 0);
     lv_obj_set_style_border_color(ta, Ink(), 0);
     lv_obj_set_style_radius(ta, 14, 0);
@@ -251,8 +288,12 @@ void Ui::Impl::BuildKeyboard() {
     lv_obj_set_style_anim_duration(ta, 0, LV_PART_CURSOR);  // kein Blinken (E-Ink)
     lv_obj_set_style_text_color(ta, Muted(), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
-    lv_textarea_set_placeholder_text(ta, Tr(kb_search ? StrId::SearchChats : StrId::TypeMessage));
-    lv_textarea_set_text(ta, kb_search ? app.chat_query().c_str() : kb_draft.c_str());
+    StrId ph_txt = note_edit ? StrId::NotePlaceholder : kb_note_search ? StrId::NoteSearchHint
+                 : kb_search ? StrId::SearchChats : StrId::TypeMessage;
+    lv_textarea_set_placeholder_text(ta, Tr(ph_txt));
+    const std::string& start = note_edit ? note_draft : kb_note_search ? app.note_query()
+                             : kb_search ? app.chat_query() : kb_draft;
+    lv_textarea_set_text(ta, start.c_str());
     lv_obj_add_state(ta, LV_STATE_FOCUSED);
     if (std::string d = app.TakeDictation(); !d.empty()) InsertDictation(d);  // Diktat kam, während die Tastatur zu war
 

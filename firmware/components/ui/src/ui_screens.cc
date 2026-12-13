@@ -88,7 +88,7 @@ void Ui::Impl::BuildAssistants() {
 }
 
 // Relatives Datum für die Chat-Liste: Uhrzeit (heute), „Gestern“, sonst TT.MM.(JJJJ)
-static std::string ChatDate(int64_t ts, int64_t now) {
+std::string ChatDate(int64_t ts, int64_t now) {
     if (ts <= 0) return "";
     if (ts > 100000000000LL) ts /= 1000000000;  // OpenWebUI liefert teils Nanosekunden
     std::time_t t = static_cast<std::time_t>(ts), n = static_cast<std::time_t>(now);

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foto an OWUI Ink</title>
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F4F4F2;color:#1A1A1A}
+main{max-width:520px;margin:0 auto;padding:20px;display:grid;gap:16px}
+h1{font-size:20px;margin:4px 0}
+p{margin:0;color:#444;line-height:1.5}
+label.big,button{display:flex;align-items:center;justify-content:center;height:64px;border-radius:16px;font:600 18px Inter,system-ui,sans-serif;cursor:pointer}
+label.big{background:#111;color:#fff}
+button{border:1.5px solid #111;background:#fff;color:#111}
+img{width:100%;border-radius:12px;border:1.5px solid #111;display:none}
+#msg{min-height:1.5em;font-size:15px}
+a{color:#111}
+</style>
+</head>
+<body>
+<main>
+<h1>Foto an OWUI Ink</h1>
+<p>Foto machen oder auswählen. Es erscheint gleich am Gerät; dann dort die Frage dazu sprechen oder tippen.</p>
+<label class="big">Foto machen<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+<label class="big" style="background:#fff;color:#111;border:1.5px solid #111">Aus der Galerie<input id="pick" type="file" accept="image/*" hidden></label>
+<img id="prev" alt="Vorschau">
+<div id="msg" aria-live="polite"></div>
+<button id="drop" hidden>Foto am Gerät wieder entfernen</button>
+<p><a href="./">Zurück zum Hub</a></p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+async function send(file) {
+  if (!file) return;
+  $('prev').src = URL.createObjectURL(file);
+  $('prev').style.display = 'block';
+  $('msg').textContent = 'Sende …';
+  const r = await fetch('/api/device/photo', {method: 'POST', headers: {'Content-Type': file.type || 'application/octet-stream', 'X-OWUI-Ink': '1'}, body: file});
+  const d = await r.json().catch(() => ({}));
+  $('msg').textContent = r.ok ? 'Am Gerät angekommen. Jetzt dort die Frage stellen.' : (d.detail || 'Senden fehlgeschlagen.');
+  $('drop').hidden = !r.ok;
+}
+$('cam').onchange = (e) => send(e.target.files[0]);
+$('pick').onchange = (e) => send(e.target.files[0]);
+$('drop').onclick = async () => {
+  await fetch('/api/device/photo', {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
+  $('msg').textContent = 'Foto entfernt.';
+  $('drop').hidden = true;
+  $('prev').style.display = 'none';
+};
+</script>
+</body>
+</html>

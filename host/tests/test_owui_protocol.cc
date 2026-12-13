@@ -273,7 +273,23 @@ static void TestStatusHistory() {
     CHECK(lm.status.empty());
 }
 
+static void TestNotesProtocol() {
+    auto l = ParseNoteList(R"({"items":[{"id":"a","title":"T","data":{"content":{"md":"x"}},"updated_at":1765630000123}],"total":1})");
+    CHECK_EQ(l.size(), size_t{1});
+    CHECK_EQ(l[0].updated_at, int64_t{1765630000});
+    CHECK(ParseNoteList("<html>").empty());
+    auto body = BuildNoteSave("Titel", "Zeile <1>\nZeile 2");
+    CHECK(body.find("<p>Zeile &lt;1&gt;</p><p>Zeile 2</p>") != std::string::npos);
+    CHECK(body.find("\"md\":\"Zeile <1>\\nZeile 2\"") != std::string::npos);
+    CHECK_EQ(NoteTitleFrom("\n# Einkauf\n- Milch"), std::string("Einkauf"));
+    std::string longt = NoteTitleFrom("Ein sehr langer erster Satz der Notiz, der weit über sechzig Zeichen hinausgeht und abgeschnitten wird");
+    CHECK(longt.size() <= 64 && longt.find("…") != std::string::npos);
+    auto rt = ParseNoteList(SerializeNotes(l));
+    CHECK(rt.size() == 1 && rt[0].md == "x" && rt[0].id == "a");
+}
+
 int main() {
+    TestNotesProtocol();
     TestStatusHistory();
     TestEmbedImages();
     TestNative();

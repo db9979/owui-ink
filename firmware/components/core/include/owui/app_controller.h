@@ -29,6 +29,8 @@ struct AppConfig {
     std::string url_primary;        // z. B. http://owui.lan:8080
     std::string url_secondary;      // öffentlich, für unterwegs (optional)
     std::string api_key;
+    std::string hub_url;            // owui-ink-hub (Bücher, Foto vom Handy); leer = ohne Hub
+    std::string hub_auth;           // Authorization-Header für den Hub (z. B. Basic …), leer = keiner
     std::string model;              // leer = erster Assistent
     std::string voice;              // leer = Stimme des Assistenten
     UiLang lang = UiLang::De;
@@ -101,6 +103,10 @@ enum Dirty : uint32_t {
     kDirtyState = 1, kDirtyMessages = 2, kDirtyFollowUps = 4, kDirtyModels = 8,
     kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64, kDirtyQuick = 128, kDirtyImages = 256, kDirtyMeeting = 512,
     kDirtyDictation = 1024,  // Diktat fertig: Text liegt für die Tastatur bereit
+    kDirtyNotes = 2048,      // Notizen-Liste oder offene Notiz geändert
+    kDirtyNotice = 4096,     // kurze Meldung für die UI (TakeNotice), z. B. „Notiz gespeichert“
+    kDirtyPhoto = 8192,      // Foto vom Handy angekommen oder verworfen
+    kDirtyBooks = 16384,     // Bücherliste oder Kapitel geladen
 };
 
 class AppController {
@@ -141,6 +147,37 @@ public:
     void TogglePinChat(const std::string& id);
     void DeleteChat(const std::string& id);  // in OpenWebUI löschen; offener Chat → neuer Chat
     void OpenChat(const std::string& id); // alten Chat laden und dort weitermachen
+    // Notizen in OpenWebUI (/api/v1/notes). Ohne Netz gespeicherte Notizen warten in der Warteschlange.
+    void LoadNotes();
+    void SearchNotes(std::string query);
+    void OpenNote(const std::string& id);  // vollständig laden → open_note()
+    void CloseNote() { open_note_.reset(); open_note_id_.clear(); }
+    // id leer = neue Notiz; Titel leer = aus der ersten Zeile
+    void SaveNote(const std::string& id, std::string title, std::string md);
+    void DeleteNote(const std::string& id);
+    void TogglePinNote(const std::string& id);
+    void DiscussNote(const std::string& md);  // neuer Chat, die Notiz als erste Frage
+    const std::vector<NoteSummary>& notes() const { return notes_; }
+    bool notes_loading() const { return notes_req_ != 0; }
+    const std::string& note_query() const { return note_query_; }
+    const std::optional<NoteSummary>& open_note() const { return open_note_; }
+    bool note_loading() const { return note_req_ != 0; }
+    size_t notes_queued() const;
+    // Foto vom Handy (über den Hub): geht mit der nächsten Frage an das Modell
+    void CheckPhoto();                    // beim Hub nachsehen (Tick tut das alle 10 s)
+    void DropPhoto();                     // verwerfen, auch im Hub
+    const std::optional<HubPhoto>& photo() const { return photo_; }
+    // Bücher (EPUB im Hub, Kapitel als Markdown)
+    void LoadBooks();
+    void OpenChapter(const std::string& book_id, int chapter);  // 0-basiert
+    const std::vector<BookInfo>& books() const { return books_; }
+    bool books_loading() const { return books_req_ != 0; }
+    bool has_hub() const { return !cfg_.hub_url.empty(); }
+    struct Chapter { std::string book_id; int index = -1; std::string text; bool loading = false, failed = false; };
+    const Chapter& chapter() const { return chapter_; }
+    std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
+    // „Notiz: …“ gesprochen oder getippt → als Notiz speichern statt fragen
+    static bool IsNotePrefix(std::string_view text, std::string* rest);
     void Tick(int64_t now_ms);            // regelmäßig aus der UI-Schleife (liest laufende Antworten mit)
     void Ask(std::string text, bool force_web);  // Schnellstart: Frage senden, Websuche wahlweise erzwingen
     void SetQuickActions(std::string_view json); // Kacheln aus dem Hub ({"actions":[…]}); leer = Vorgaben
@@ -312,6 +349,27 @@ private:
     void MergeChats();
     int chats_page_ = 0;
     bool chats_more_ = false;
+
+    // Notizen
+    std::vector<NoteSummary> notes_;
+    std::string note_query_, open_note_id_, notice_;
+    std::optional<NoteSummary> open_note_;
+    uint32_t notes_req_ = 0, note_req_ = 0;
+    bool notes_flushing_ = false;
+    std::optional<HubPhoto> photo_;
+    std::string photo_dropped_;           // verworfen: nicht erneut übernehmen
+    uint32_t photo_req_ = 0, books_req_ = 0, chapter_req_ = 0;
+    int64_t photo_due_ = 0;
+    std::vector<BookInfo> books_;
+    Chapter chapter_;
+    HttpRequest HubRequest(const char* method, const std::string& path);
+    void FetchReq(HttpRequest req, size_t max, std::function<void(const HttpHead&, HttpError, std::string&)> done,
+                  uint32_t* slot = nullptr);
+    void Fetch(const char* method, const std::string& path, std::string body, size_t max,
+               std::function<void(const HttpHead&, HttpError, std::string&)> done, uint32_t* slot = nullptr);
+    void QueueNote(const std::string& id, const std::string& title, const std::string& md);
+    void FlushNotes();
+    void SetNotice(std::string t) { notice_ = std::move(t); Notify(kDirtyNotice); }
 };
 
 // multipart/form-data mit einer Datei (für die Transkription), optional mit Textfeld "language"

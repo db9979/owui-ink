@@ -169,6 +169,22 @@ def _summary(c: dict) -> dict:
 
 MOCK_CHATS_START = json.loads(json.dumps(MOCK_CHATS))
 
+# Notizen wie /api/v1/notes (OpenWebUI 0.14): Zeiten in Nanosekunden
+MOCK_NOTES_START = [
+    {"id": "note-einkauf", "title": "Einkauf Samstag", "is_pinned": True, "updated_at": (_NOW - 86400) * 10**9,
+     "data": {"content": {"md": "# Einkauf Samstag\n- Milch\n- Brot\n- Tomaten"}}},
+    {"id": "note-garten", "title": "Ideen für den Garten", "is_pinned": False, "updated_at": (_NOW - 3600) * 10**9,
+     "data": {"content": {"md": "## Beete\n\nHochbeet an der Südseite, daneben eine Kräuterspirale.\n\n## Wasser\n\nRegentonne am Fallrohr."}}},
+]
+MOCK_NOTES = json.loads(json.dumps(MOCK_NOTES_START))
+
+
+LAST_REQUEST = {"image": False}  # für Tests: ging mit der letzten Frage ein Bild mit?
+
+
+def _note_by_id(nid):
+    return next((n for n in MOCK_NOTES if n["id"] == nid), None)
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "mock-owui/0.1"
@@ -192,7 +208,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/mock/reset":  # Testlauf beginnt: Chat-Liste wie beim Start (angepinnt/gelöscht)
             MOCK_CHATS[:] = json.loads(json.dumps(MOCK_CHATS_START))
+            MOCK_NOTES[:] = json.loads(json.dumps(MOCK_NOTES_START))
             return self._json(200, {"ok": True})
+        if self.path == "/mock/last":
+            return self._json(200, LAST_REQUEST)
+        if self.path.startswith("/api/v1/notes/?page="):
+            page = int(self.path.rsplit("=", 1)[1] or 1)
+            return self._json(200, sorted(MOCK_NOTES, key=lambda n: -n["updated_at"]) if page == 1 else [])
+        if self.path.startswith("/api/v1/notes/search?"):
+            from urllib.parse import parse_qs, urlsplit
+            q = (parse_qs(urlsplit(self.path).query).get("query") or [""])[0].lower()
+            hits = [n for n in MOCK_NOTES if q in (n["title"] + " " + n["data"]["content"]["md"]).lower()]
+            return self._json(200, {"items": hits, "total": len(hits)})
+        if self.path.startswith("/api/v1/notes/"):
+            n = _note_by_id(self.path.rstrip("/").rsplit("/", 1)[1])
+            return self._json(200, n) if n else self._json(404, {"detail": "not found"})
         if self.path.rstrip("/") in ("/v1/models", "/models"):
             return self._json(200, {"object": "list", "data": [
                 {"id": "mock-llm", "object": "model", "owned_by": "mock"},
@@ -234,6 +264,11 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_DELETE(self):
+        if self.path.startswith("/api/v1/notes/") and self.path.rstrip("/").endswith("/delete"):
+            n = _note_by_id(self.path.split("/")[4])
+            if n:
+                MOCK_NOTES.remove(n)
+            return self._json(200 if n else 404, True if n else {"detail": "not found"})
         cid = self.path.rstrip("/").rsplit("/", 1)[1]
         for c in list(MOCK_CHATS):
             if c["id"] == cid:
@@ -253,6 +288,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"status": True})
         if path == "/api/v1/chats/new":
             return self._json(200, {"id": str(uuid.uuid4())})
+        if path == "/api/v1/notes/create" or (path.startswith("/api/v1/notes/") and path.endswith("/update")):
+            req = json.loads(raw or b"{}")
+            n = _note_by_id(path.split("/")[4]) if path.endswith("/update") else None
+            if path.endswith("/update") and not n:
+                return self._json(404, {"detail": "not found"})
+            if not n:
+                n = {"id": str(uuid.uuid4()), "is_pinned": False}
+                MOCK_NOTES.append(n)
+            n.update(title=req.get("title", ""), data=req.get("data") or {"content": {"md": ""}},
+                     updated_at=int(time.time() * 10**9))
+            return self._json(200, n)
+        if path.startswith("/api/v1/notes/") and path.endswith("/pin"):
+            n = _note_by_id(path.split("/")[4])
+            if not n:
+                return self._json(404, {"detail": "not found"})
+            n["is_pinned"] = not n.get("is_pinned")
+            return self._json(200, n)
         if path.startswith("/api/v1/chats/") and path.endswith("/pin"):
             cid = path.split("/")[4]
             for c in MOCK_CHATS:
@@ -267,6 +319,9 @@ class Handler(BaseHTTPRequestHandler):
                                                              "content": json.dumps(FOLLOW_UPS, ensure_ascii=False)}}]})
         if path.endswith("/chat/completions"):
             req = json.loads(raw or b"{}")
+            LAST_REQUEST["image"] = any(isinstance(m.get("content"), list) and
+                                        any(p.get("type") == "image_url" for p in m["content"])
+                                        for m in req.get("messages") or [])
             if path == "/api/chat/completions" and req.get("session_id") and "parent_id" in req:
                 return self._native(req)
             if req.get("stream"):

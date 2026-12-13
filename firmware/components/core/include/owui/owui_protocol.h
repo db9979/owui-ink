@@ -69,6 +69,7 @@ struct ModelInfo {
     bool is_assistant = false;  // Workspace-Modell (preset / base_model_id)
     std::vector<std::string> tool_ids;  // info.meta.toolIds – müssen bei API-Aufrufen mitgeschickt werden
     std::vector<std::string> default_features;  // info.meta.defaultFeatureIds (z. B. web_search, code_interpreter)
+    bool vision = true;  // info.meta.capabilities.vision (fehlt die Angabe: OpenWebUI erlaubt Bilder)
 };
 // GET /api/models → Liste (Assistenten zuerst, danach Basismodelle, jeweils nach Name).
 std::vector<ModelInfo> ParseModels(std::string_view json);
@@ -86,6 +87,7 @@ struct NativeTurn {
     std::vector<std::string> tool_ids;
     std::vector<std::string> features;  // eingeschaltete Funktionen (web_search, code_interpreter, …)
     int64_t timestamp = 0;
+    std::string image;          // Foto als data:-URL (JPEG) – geht als Bild mit der Frage an das Modell
 };
 std::string BuildNativeChatRequest(const NativeTurn& t);
 
@@ -144,6 +146,34 @@ struct ChatSummary {
     bool pinned = false;
 };
 std::vector<ChatSummary> ParseChatList(std::string_view json);
+// OpenWebUI-Notizen (/api/v1/notes): Liste (/?page=, /pinned, /search → {items}) und einzelne Notiz (/{id})
+struct NoteSummary {
+    std::string id, title, md;  // md: in Listen gekürzt, bei /{id} vollständig
+    int64_t updated_at = 0;     // Unix-Sekunden (OpenWebUI liefert Nanosekunden)
+    bool pinned = false;
+};
+std::vector<NoteSummary> ParseNoteList(std::string_view json);
+std::optional<NoteSummary> ParseNote(std::string_view json);
+// Body für /notes/create und /notes/{id}/update: {title, data:{content:{md, html}}}
+std::string BuildNoteSave(std::string_view title, std::string_view md);
+// Titel aus dem Text: erste Zeile ohne Markdown-Zeichen, höchstens 60 Zeichen
+std::string NoteTitleFrom(std::string_view md);
+// Warteschlange im Speicher: dieselbe Form wie die Liste (ParseNoteList liest sie zurück)
+std::string SerializeNotes(const std::vector<NoteSummary>& notes);
+
+// ---- vom Hub (nicht OpenWebUI) ----
+// GET {hub}/api/device/photo → {"id":…, "image":"data:image/jpeg;base64,…", "preview":"data:image/png;base64,…"}
+struct HubPhoto {
+    std::string id, image, preview;
+};
+std::optional<HubPhoto> ParseHubPhoto(std::string_view json);
+// GET {hub}/api/books → {"books":[{"id","title","author","chapters":["…",…]}]}
+struct BookInfo {
+    std::string id, title, author;
+    std::vector<std::string> chapters;  // Kapitelüberschriften
+};
+std::vector<BookInfo> ParseBookList(std::string_view json);
+
 // Für Suchanfragen in der URL (RFC 3986, UTF-8 bleibt als %XX)
 std::string UrlEncode(std::string_view s);
 

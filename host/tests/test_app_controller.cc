@@ -699,6 +699,116 @@ static void TestMeeting() {
     CHECK(!Contains(app.messages()[0].text, "Budget"));        // Anzeige kurz, Transkript nur gesendet
 }
 
+static void TestNotes() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.LoadNotes();
+    auto* list = f.http.Find("/api/v1/notes/?page=1");
+    CHECK(list != nullptr);
+    if (!list) return;
+    f.http.Respond(list->id, 200, "application/json", {R"([
+        {"id":"n1","title":"Einkauf","data":{"content":{"md":"Milch, Brot"}},"is_pinned":false,"updated_at":1797000000000000000},
+        {"id":"n2","title":"Ideen","data":{"content":{"md":"Garten"}},"is_pinned":true,"updated_at":1700000000000000000}])"});
+    CHECK_EQ(app.notes().size(), size_t{2});
+    CHECK(app.notes()[0].id == "n2");  // angepinnte zuerst
+    CHECK_EQ(app.notes()[1].updated_at, int64_t{1797000000});
+
+    // gesprochen: „Notiz: …“ wird gespeichert, nicht gefragt
+    app.SubmitText("notiz: morgen Reifen wechseln");
+    auto* create = f.http.Find("/api/v1/notes/create");
+    CHECK(create && create->req.method == "POST");
+    CHECK(f.http.Find("/api/chat/completions") == nullptr);
+    if (create) {
+        CHECK(Contains(create->req.body, "\"md\":\"Morgen Reifen wechseln\""));
+        CHECK(Contains(create->req.body, "\"title\":\"Morgen Reifen wechseln\""));
+        f.http.Respond(create->id, 200, "application/json",
+                       {R"({"id":"n3","title":"Morgen Reifen wechseln","data":{"content":{"md":"Morgen Reifen wechseln"}},"updated_at":1797000001000000000})"});
+    }
+    CHECK_EQ(app.notes().size(), size_t{3});
+    CHECK_EQ(app.TakeNotice(), std::string(Tr(StrId::NoteSaved)));
+
+    // öffnen, ändern, anpinnen, löschen
+    app.OpenNote("n1");
+    CHECK(app.open_note() && app.open_note()->md == "Milch, Brot");  // gekürzte Fassung sofort
+    auto* get = f.http.Find("/api/v1/notes/n1");
+    if (get) f.http.Respond(get->id, 200, "application/json", {R"({"id":"n1","title":"Einkauf","data":{"content":{"md":"Milch, Brot, Käse"}}})"});
+    CHECK(app.open_note() && app.open_note()->md == "Milch, Brot, Käse");
+    app.SaveNote("n1", "Einkauf", "Milch, Brot, Käse, Eier");
+    auto* upd = f.http.Find("/api/v1/notes/n1/update");
+    CHECK(upd && Contains(upd->req.body, "Eier"));
+    if (upd) f.http.Respond(upd->id, 200, "application/json", {R"({"id":"n1","title":"Einkauf","data":{"content":{"md":"Milch, Brot, Käse, Eier"}}})"});
+    app.TogglePinNote("n1");
+    auto* pin = f.http.Find("/api/v1/notes/n1/pin");
+    if (pin) f.http.Respond(pin->id, 200, "application/json", {R"({"id":"n1","is_pinned":true})"});
+    CHECK(app.notes()[0].pinned);
+    app.DeleteNote("n3");
+    auto* del = f.http.Find("/api/v1/notes/n3/delete");
+    CHECK(del && del->req.method == "DELETE");
+    if (del) f.http.Respond(del->id, 200, "application/json", {"true"});
+    CHECK_EQ(app.notes().size(), size_t{2});
+
+    // ohne Netz: gemerkt, beim Wiederverbinden übertragen
+    app.SetLinkState({false, false, true});
+    app.SaveNote("", "", "Zahnarzt anrufen");
+    CHECK_EQ(app.notes_queued(), size_t{1});
+    CHECK_EQ(app.TakeNotice(), std::string(Tr(StrId::NoteQueued)));
+    app.SetLinkState({true, false, true});
+    create = f.http.Find("/api/v1/notes/create");
+    CHECK(create && Contains(create->req.body, "Zahnarzt"));
+    if (create) f.http.Respond(create->id, 200, "application/json", {R"({"id":"n4","title":"Zahnarzt anrufen"})"});
+    CHECK_EQ(app.notes_queued(), size_t{0});
+    CHECK(f.http.Find("/api/v1/notes/?page=1") != nullptr);  // danach Liste frisch
+
+    CHECK(!AppController::IsNotePrefix("Notizbuch kaufen", nullptr));
+    CHECK(AppController::IsNotePrefix("Note: buy milk", nullptr));
+}
+
+static void TestPhotoAndBooks() {
+    FakePlatform f;
+    AppConfig c = NativeCfg();
+    c.hub_url = "http://hub.lan:8800/";
+    AppController app(f.platform, c);
+    LoadModels(f, app);
+    // Foto: Tick fragt beim Hub nach
+    app.Tick(f.sys.NowMs());
+    auto* ph = f.http.Find("/api/device/photo");
+    CHECK(ph && ph->req.url == "http://hub.lan:8800/api/device/photo");
+    if (!ph) return;
+    for (auto& h : ph->req.headers) CHECK(h.first != "Authorization");  // kein OpenWebUI-Schlüssel an den Hub
+    f.http.Respond(ph->id, 200, "application/json",
+                   {R"({"id":"p1","image":"data:image/jpeg;base64,AAAA","preview":"data:image/png;base64,BBBB"})"});
+    CHECK(app.photo() && app.photo()->id == "p1");
+    app.SubmitText("");  // nur Foto: Standardfrage
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat != nullptr);
+    if (chat) {
+        CHECK(Contains(chat->req.body, "\"image_url\":{\"url\":\"data:image/jpeg;base64,AAAA\"}"));
+        CHECK(Contains(chat->req.body, "\"files\":[{\"type\":\"image\""));
+        CHECK(Contains(chat->req.body, Tr(StrId::PhotoDefaultQ)));
+    }
+    CHECK(!app.photo());
+    auto* del = f.http.Find("/api/device/photo?id=p1");
+    CHECK(del && del->req.method == "DELETE");
+    const UiMessage& um = app.messages()[app.messages().size() - 2];
+    CHECK(um.role == "user" && um.images.size() == 1 && um.images[0].key == "data:image/png;base64,BBBB");
+
+    // Bücher
+    app.LoadBooks();
+    auto* bl = f.http.Find("/api/books");
+    CHECK(bl != nullptr);
+    if (!bl) return;
+    f.http.Respond(bl->id, 200, "application/json",
+                   {R"({"books":[{"id":"b1","title":"Effi Briest","author":"Theodor Fontane","chapters":["Erstes Kapitel","Zweites Kapitel"]},{"id":"leer","chapters":[]}]})"});
+    CHECK_EQ(app.books().size(), size_t{1});
+    app.OpenChapter("b1", 1);
+    CHECK(app.chapter().loading);
+    auto* ch = f.http.Find("/api/books/b1/chapter/1");
+    CHECK(ch != nullptr);
+    if (ch) f.http.Respond(ch->id, 200, "text/markdown", {"# Zweites Kapitel\n\nText."});
+    CHECK(!app.chapter().loading && app.chapter().text == "# Zweites Kapitel\n\nText.");
+}
+
 static void TestChatSearchPinDelete() {
     FakePlatform f;
     AppController app(f.platform, Cfg());
@@ -771,6 +881,8 @@ static void TestChatSearchPinDelete() {
 
 int main() {
     TestChatSearchPinDelete();
+    TestNotes();
+    TestPhotoAndBooks();
     TestDictation();
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();

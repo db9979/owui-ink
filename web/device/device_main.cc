@@ -202,6 +202,8 @@ void Boot(UiLang lang) {
     AppConfig c;
     c.url_primary = g_url;
     c.url_secondary = g_url;
+    // Der Hub liefert die Seite aus: Bücher und Foto vom Handy kommen von dort (ohne den OpenWebUI-Proxy)
+    if (size_t p = g_url.rfind("/api/device/owui"); p != std::string::npos) c.hub_url = g_url.substr(0, p);
     c.api_key = "hub";  // Platzhalter – der Hub setzt den echten Schlüssel ein
     c.lang = lang;
     c.speech = g_storage.Get("speech", "1") == "1";
@@ -397,6 +399,10 @@ EMSCRIPTEN_KEEPALIVE int owui_kb_input(const char* utf8) { return g_ui && g_ui->
 EMSCRIPTEN_KEEPALIVE int owui_kb_back() { return g_ui && g_ui->KeyboardBackspace() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_kb_submit() { return g_ui && g_ui->KeyboardSubmit() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_kb_choose(int i) { return g_ui && i >= 0 && g_ui->ChooseSuggestion(size_t(i)) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE void owui_save_note(const char* text) {
+    if (g_app) g_app->SaveNote({}, {}, text ? text : "");
+}
+EMSCRIPTEN_KEEPALIVE int owui_open_reader() { return g_ui && g_ui->OpenReader() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_open_sources() { return g_ui && g_ui->OpenSources() ? 1 : 0; }
 
 // Zustand als JSON (Messwerte-Leiste und Playwright-Tests)
@@ -434,6 +440,21 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
         out += std::string(",\"pinned\":") + (c.pinned ? "true" : "false") + "}";
     }
     out += "]";
+    out += ",\"notes\":[";
+    for (size_t i = 0; i < g_app->notes().size(); ++i) {
+        const auto& n = g_app->notes()[i];
+        if (i) out += ",";
+        out += "{\"id\":";
+        Esc(out, n.id);
+        out += ",\"title\":";
+        Esc(out, n.title);
+        out += std::string(",\"pinned\":") + (n.pinned ? "true" : "false") + "}";
+    }
+    out += "],\"notes_queued\":" + std::to_string(g_app->notes_queued());
+    out += ",\"books\":" + std::to_string(g_app->books().size());
+    out += ",\"chapter\":" + std::to_string(g_app->chapter().index) + ",\"chapter_chars\":" +
+           std::to_string(g_app->chapter().text.size());
+    out += std::string(",\"photo\":") + (g_app->photo() ? "true" : "false");
     out += ",\"kb_text\":";
     Esc(out, g_ui->keyboard_text());
     out += ",\"suggestions\":[";

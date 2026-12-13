@@ -57,6 +57,7 @@ void SetFlexRow(lv_obj_t* obj, int gap);
 lv_obj_t* ListBox(lv_obj_t* root, int y);                // blätterbarer Inhalt ab y
 lv_obj_t* Section(lv_obj_t* parent, const char* title);  // Abschnittsüberschrift
 lv_obj_t* Row(lv_obj_t* parent);                         // Zeile mit Trennlinie
+std::string ChatDate(int64_t ts, int64_t now);           // Uhrzeit (heute), „Gestern“, sonst Datum
 
 // Seitenweises Blättern in einem Container (kein Scrollen auf E-Ink)
 struct Pager {

@@ -317,6 +317,8 @@ DEVICE_PATHS = re.compile(
     r"|v1/audio/(speech|transcriptions)"
     r"|v1/chats/(new|[A-Za-z0-9-]{1,64})?"
     r"|v1/chats/[A-Za-z0-9-]{1,64}/(runs/cancel|pin)"
+    r"|v1/notes/(create|search|[A-Za-z0-9-]{1,64})?"
+    r"|v1/notes/[A-Za-z0-9-]{1,64}/(update|pin|delete)"
     r"|v1/system_model/follow_up/completions"
     r"|v1/files/[A-Za-z0-9-]{1,64}/content)$")
 _device_client: httpx.AsyncClient | None = None
@@ -603,8 +605,9 @@ async def device_proxy(path: str, request: Request):
         raise HTTPException(403, "Fehlender Header")
     if not DEVICE_PATHS.match(path):
         raise HTTPException(404, "Pfad ist für das Gerät nicht freigegeben")
-    if request.method == "DELETE" and not re.fullmatch(r"api/v1/chats/[A-Za-z0-9-]{1,64}", path):
-        raise HTTPException(405, "Löschen geht nur für einzelne Chats")
+    if request.method == "DELETE" and not re.fullmatch(
+            r"api/v1/chats/[A-Za-z0-9-]{1,64}|api/v1/notes/[A-Za-z0-9-]{1,64}/delete", path):
+        raise HTTPException(405, "Löschen geht nur für einzelne Chats und Notizen")
     if not (OWUI_URL and OWUI_API_KEY):
         return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet (OWUI_URL, OWUI_API_KEY).", 503)
     headers = {"Authorization": f"Bearer {OWUI_API_KEY}"}
@@ -618,6 +621,11 @@ async def device_proxy(path: str, request: Request):
         text = request.query_params.get("text", "")[:200]
         page = request.query_params.get("page", "1")
         params = {"text": text, "page": page if page.isdigit() else "1"}
+    elif path == "api/v1/notes/" and (page := request.query_params.get("page", "")).isdigit():
+        params = {"page": page}
+    elif path == "api/v1/notes/search":
+        page = request.query_params.get("page", "1")
+        params = {"query": request.query_params.get("query", "")[:200], "page": page if page.isdigit() else "1"}
     client = _owui_client()
     try:
         upstream = await client.send(client.build_request(request.method, f"{OWUI_URL}/{path}", headers=headers,
@@ -639,6 +647,160 @@ async def device_proxy(path: str, request: Request):
         out["Content-Encoding"] = enc
     return StreamingResponse(relay(), status_code=upstream.status_code,
                              media_type=upstream.headers.get("content-type"), headers=out)
+
+
+# ------------------------------------------------------------------ Bücher (EPUB → Kapitel als Markdown)
+
+BOOKS_DIR = DATA_DIR / "books"
+BOOK_ID = re.compile(r"[a-f0-9]{12}")
+
+
+def _require_header(request: Request) -> None:
+    # Schutz gegen Cross-Site-Requests: Browser-Formulare können diesen Header nicht setzen.
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+
+
+def _book_dir(book_id: str) -> Path:
+    if not BOOK_ID.fullmatch(book_id):
+        raise HTTPException(404, "Unbekanntes Buch")
+    d = BOOKS_DIR / book_id
+    if not (d / "book.json").is_file():
+        raise HTTPException(404, "Unbekanntes Buch")
+    return d
+
+
+def _book_list() -> list[dict]:
+    out = []
+    if BOOKS_DIR.is_dir():
+        for d in BOOKS_DIR.iterdir():
+            meta = _read_json(d / "book.json", None)
+            if isinstance(meta, dict) and BOOK_ID.fullmatch(d.name):
+                out.append({"id": d.name, "title": meta.get("title", ""), "author": meta.get("author", ""),
+                            "chapters": meta.get("chapters", []), "added": meta.get("added", 0),
+                            "file": meta.get("file", "")})
+    out.sort(key=lambda b: b["added"], reverse=True)
+    return out
+
+
+@app.get("/api/books")
+def list_books():
+    """Bücherliste für Gerät und Hub-Seite (Kapitelüberschriften, ohne Text)."""
+    return {"books": _book_list()}
+
+
+@app.post("/api/books")
+async def upload_book(request: Request):
+    """EPUB als Rohdaten (Content-Type application/epub+zip), Dateiname im Header X-Filename."""
+    from .epub import MAX_EPUB_BYTES, EpubError, parse_epub
+    _require_header(request)
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_EPUB_BYTES:
+            raise HTTPException(413, "EPUB ist größer als 50 MB")
+    try:
+        book = await asyncio.to_thread(parse_epub, bytes(data))
+    except EpubError as e:
+        raise HTTPException(400, f"EPUB nicht lesbar: {e}")
+    except Exception as e:  # kaputte Datei: keine Details aus Bibliotheken nach außen
+        raise HTTPException(400, f"EPUB nicht lesbar ({type(e).__name__})")
+    book_id = hashlib.sha256(bytes(data)).hexdigest()[:12]
+    d = BOOKS_DIR / book_id
+    try:
+        (d / "chapters").mkdir(parents=True, exist_ok=True)
+        for i, (_, md) in enumerate(book.chapters):
+            (d / "chapters" / f"{i:04d}.md").write_text(md)
+    except OSError as e:
+        raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
+    from urllib.parse import unquote as _unq
+    name = re.sub(r"[^\w .,()-]", "", _unq(request.headers.get("x-filename", "")))[:120]
+    _write_json(d / "book.json", {"title": book.title[:200], "author": book.author[:200],
+                                  "chapters": [t for t, _ in book.chapters], "added": int(time.time()), "file": name})
+    return {"id": book_id, "title": book.title, "author": book.author, "chapters": len(book.chapters)}
+
+
+@app.get("/api/books/{book_id}/chapter/{n}")
+def get_chapter(book_id: str, n: int):
+    d = _book_dir(book_id)
+    f = d / "chapters" / f"{n:04d}.md"
+    if n < 0 or not f.is_file():
+        raise HTTPException(404, "Kapitel gibt es nicht")
+    return Response(f.read_text(), media_type="text/markdown; charset=utf-8")
+
+
+@app.delete("/api/books/{book_id}")
+def delete_book(book_id: str, request: Request):
+    import shutil
+    _require_header(request)
+    shutil.rmtree(_book_dir(book_id), ignore_errors=True)
+    return {"deleted": book_id}
+
+
+# ------------------------------------------------------------------ Foto vom Handy für die nächste Frage
+
+PHOTO_FILE = DATA_DIR / "settings" / "photo.json"
+PHOTO_MAX_BYTES = 25 * 1024 * 1024
+PHOTO_TTL_S = 30 * 60  # ungenutzte Fotos verfallen
+
+
+def _photo_prepare(data: bytes) -> tuple[str, str]:
+    """→ (JPEG höchstens 1024 px als data:-URL für das Modell, Graustufen-PNG als Vorschau am Gerät)"""
+    from PIL import Image, ImageOps
+    Image.MAX_IMAGE_PIXELS = IMAGE_MAX_PIXELS
+    with Image.open(io.BytesIO(data)) as im:
+        im.seek(0)
+        im = ImageOps.exif_transpose(im)  # Handyfotos: Drehung aus EXIF
+        rgb = im.convert("RGB")
+        rgb.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        rgb.save(out, "JPEG", quality=82, optimize=True)  # ohne EXIF (Ort, Gerät) weitergeben
+        prev = rgb.convert("L")
+        prev.thumbnail((520, 520), Image.Resampling.LANCZOS)
+        pout = io.BytesIO()
+        prev.save(pout, "PNG", optimize=True)
+    return ("data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode(),
+            "data:image/png;base64," + base64.b64encode(pout.getvalue()).decode())
+
+
+@app.post("/api/device/photo")
+async def put_photo(request: Request):
+    """Foto vom Handy (Rohdaten, image/*). Das Gerät holt es ab und schickt es mit der nächsten Frage."""
+    _require_header(request)
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > PHOTO_MAX_BYTES:
+            raise HTTPException(413, "Foto ist größer als 25 MB")
+    if not data:
+        raise HTTPException(400, "Kein Foto")
+    try:
+        image, preview = await asyncio.to_thread(_photo_prepare, bytes(data))
+    except Exception:
+        raise HTTPException(415, "Bildformat wird nicht unterstützt (JPEG, PNG, WebP, HEIC nur mit Umwandlung)")
+    photo_id = hashlib.sha256(bytes(data)).hexdigest()[:12] + f"-{int(time.time())}"
+    _write_json(PHOTO_FILE, {"id": photo_id, "image": image, "preview": preview, "at": int(time.time())})
+    return {"id": photo_id, "bytes": len(image)}
+
+
+@app.get("/api/device/photo")
+def get_photo():
+    p = _read_json(PHOTO_FILE, None)
+    if not isinstance(p, dict) or time.time() - p.get("at", 0) > PHOTO_TTL_S:
+        return {"id": None}
+    return {"id": p.get("id"), "image": p.get("image"), "preview": p.get("preview"), "at": p.get("at")}
+
+
+@app.delete("/api/device/photo")
+def delete_photo(request: Request, id: str = ""):
+    _require_header(request)
+    p = _read_json(PHOTO_FILE, None)
+    if isinstance(p, dict) and (not id or p.get("id") == id):
+        try:
+            PHOTO_FILE.unlink()
+        except OSError:
+            pass
+    return {"deleted": True}
 
 
 @app.on_event("shutdown")
