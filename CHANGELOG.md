@@ -2,6 +2,22 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.10.0] – 2026-12-13
+
+### Hinzugefügt
+- **Wortvorschläge über der Bildschirmtastatur:** bis zu drei passende Wörter zum angefangenen Wort. Antippen ersetzt
+  das Wort. Eingebaute Wortlisten (Deutsch, Englisch) und ein auf dem Gerät gelernter eigener Wortschatz (bis 300
+  Wörter, Schlüssel `vocab`). Umlaute ohne Punkte, Großschreibung am Satzanfang. Bei leerem Feld stehen weiter die
+  Antwortvorschläge.
+- **Quellen-Seite:** Die Kurzliste unter einer Antwort ist antippbar („Alle N ›“) und zeigt alle Quellen mit Titel,
+  Website und vollständiger Adresse, blätterbar; HOME führt an dieselbe Stelle im Gespräch zurück.
+- Virtuelles Gerät: Zustand enthält `suggestions` und `kb_text`; Testfunktionen `chooseWord` und `openSources`.
+- `tools/wordlists/`: Quelle und Generator der Wortlisten.
+
+### Behoben
+- Eine neu gestartete Oberfläche zählte die Leerlaufzeit ab Uhrzeit 0 und konnte deshalb sofort in den Standby gehen.
+- Kurzliste der Quellen: lange Einträge werden mit „…“ gekürzt statt mitten im Wort umbrochen.
+
 ## [0.9.0] – 2026-12-13
 
 ### Hinzugefügt

@@ -155,6 +155,9 @@ constexpr const char* kDe[kN] = {
     "Kurz: Lautstärke. Halten: Licht heller bzw. dunkler.",
     "Kurz: Standby und aufwecken. 2 s halten: Ausschalten.",
     "Uhrzeit oder Akku antippen: Schnelleinstellungen. Lautsprecher: Vorlesen an/aus. Assistentenname: Assistent wählen.",
+    "Alle %d  ›",
+    "Quellen der Antwort",
+    "Diese Antwort ist nicht mehr geladen.",
 };
 
 constexpr const char* kEn[kN] = {
@@ -304,6 +307,9 @@ constexpr const char* kEn[kN] = {
     "Press: volume. Hold: light brighter or dimmer.",
     "Press: standby and wake. Hold 2 s: power off.",
     "Tap the time or battery: quick settings. Speaker: read aloud on/off. Assistant name: choose assistant.",
+    "All %d  ›",
+    "Sources of the answer",
+    "This answer is no longer loaded.",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

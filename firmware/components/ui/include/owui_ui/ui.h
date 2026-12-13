@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "lvgl.h"
 #include "owui/app_controller.h"
@@ -15,7 +16,7 @@ namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
-enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu };
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources };
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
 struct DeviceStatus {
@@ -62,6 +63,12 @@ public:
     bool KeyboardInput(const std::string& utf8);
     bool KeyboardBackspace();
     bool KeyboardSubmit();
+    // Wortvorschläge über der Tastatur (leer, solange Antwortvorschläge stehen)
+    const std::vector<std::string>& suggestions() const;
+    std::string keyboard_text() const;
+    bool ChooseSuggestion(size_t index);
+    // Quellen-Seite der letzten Antwort mit Quellen öffnen
+    bool OpenSources();
 
     struct Impl;
 

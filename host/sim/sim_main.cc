@@ -1,6 +1,7 @@
 // PC-Simulator: rendert alle Bildschirme der echten Oberfläche (LVGL + AppController) als PNG,
 // 684×1216, auf 16 Graustufen reduziert wie auf dem E-Ink-Panel.
 //   owui_sim <ausgabeordner>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -98,6 +99,16 @@ const char* kAnswerEn =
     "It is **sunny and 12 °C** in Berlin today [1]. Clouds move in during the afternoon.\n\n"
     "- 10:00 team call\n- 13:30 dentist\n- 18:00 run in the park\n\n"
     "Take a light umbrella – the news [2] says it may rain briefly tonight.";
+const char* kSources8 =
+    R"({"sources":[{"source":{"name":"websuche","type":"web_search"},"document":["a","b","c","d","e","f","g","h"],"metadata":[)"
+    R"({"source":"https://www.wetter.example/heidelberg","title":"Wetter Heidelberg – 14-Tage-Vorhersage","link":"https://www.wetter.example/heidelberg"},)"
+    R"({"source":"https://www.dwd.example/DE/wetter/vorhersagen_und_uebersichten/baden-wuerttemberg/rhein-neckar.html?view=morgen","title":"Deutscher Wetterdienst – Vorhersage Rhein-Neckar","link":"https://www.dwd.example/DE/wetter/vorhersagen_und_uebersichten/baden-wuerttemberg/rhein-neckar.html?view=morgen"},)"
+    R"({"source":"https://regenradar.example/karte","title":"Regenradar","link":"https://regenradar.example/karte"},)"
+    R"({"source":"https://news.example.com/2026/12/13/glaette-am-montagmorgen","title":"Glätte am Montagmorgen: Was Pendler wissen müssen","link":"https://news.example.com/2026/12/13/glaette-am-montagmorgen"},)"
+    R"({"source":"https://example.net/pollen","title":"Pollenflug","link":"https://example.net/pollen"},)"
+    R"({"source":"https://wiki.example.org/wiki/Heidelberg#Klima","title":"Heidelberg – Klima","link":"https://wiki.example.org/wiki/Heidelberg#Klima"},)"
+    R"({"source":"https://example.org/unwetter","title":"Unwetterwarnungen","link":"https://example.org/unwetter"},)"
+    R"({"source":"https://verkehr.example/a5","title":"Verkehrslage A5","link":"https://verkehr.example/a5"}]}]})";
 const char* kSources =
     R"({"sources":[{"source":{"name":"wetter berlin","type":"web_search"},"document":["a","b"],"metadata":[{"source":"https://www.wetter.de/berlin","title":"Wetter Berlin","link":"https://www.wetter.de/berlin"},{"source":"https://example.org/news","title":"Nachrichten des Tages","link":"https://example.org/news"}]}]})";
 
@@ -133,12 +144,13 @@ struct Session {
         f.http.Respond(f.http.Find("/api/models")->id, 200, "application/json", {kModelsJson});
     }
     ~Session() { g_ui = nullptr; }
+    const char* sources_json = nullptr;  // statt kSources
 
     void Ask(const std::string& q, const std::string& answer, bool sources, bool finish = true) {
         app->SubmitText(q);
         auto* chat = f.http.Find("/api/chat/completions");
         std::vector<std::string> chunks;
-        if (sources) chunks.push_back(std::string("data: ") + kSources + "\n\n");
+        if (sources) chunks.push_back(std::string("data: ") + (sources_json ? sources_json : kSources) + "\n\n");
         for (size_t i = 0; i < answer.size(); i += 40) chunks.push_back(Sse(answer.substr(i, 40)));
         if (!finish) {
             PendingRequest r = *chat;
@@ -477,6 +489,41 @@ int main(int argc, char** argv) {
         big.font = 1;
         s.ui->SetSettings(big);
         std::printf("Einstellungs-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Wortvorschläge über der Tastatur und Quellen-Seite
+        Session s(disp, UiLang::De);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        s.sources_json = kSources8;
+        s.Ask("Wie wird das Wetter in Heidelberg?", kAnswerDe, true);
+        s.FollowUps(fu_de);
+        s.ui->Show(ui::Screen::Keyboard);
+        expect(s.ui->suggestions().empty(), "leeres Feld: keine Wortvorschläge");
+        s.ui->SetKeyboardText("Ich bra");
+        const auto& sg = s.ui->suggestions();
+        expect(std::find(sg.begin(), sg.end(), "brauche") != sg.end(), "„bra“ → brauche");
+        Shot("42_wortvorschlag", "Wortvorschläge über der Tastatur");
+        s.ui->SetKeyboardText("Und morgen in hei");
+        expect(!s.ui->suggestions().empty() && s.ui->suggestions()[0] == "Heidelberg", "gelerntes Wort zuerst");
+        Tap(32 + (W - 64 - 24) / 6, 56 + 496 + 36);  // erster Vorschlag
+        expect(s.ui->keyboard_text() == "Und morgen in Heidelberg ", "Vorschlag ersetzt das Wort");
+        Shot("43_wortvorschlag_gewaehlt", "Vorschlag angetippt");
+        s.ui->Show(ui::Screen::Conversation);
+        Shot("44_quellen_kurz", "Antwort mit 8 Quellen – antippen zeigt alle");
+        expect(s.ui->OpenSources(), "Quellen-Seite öffnet");
+        expect(s.ui->screen() == ui::Screen::Sources, "Bildschirm Quellen");
+        Shot("45_quellen_seite", "Quellen der Antwort mit vollständigen Adressen");
+        int pages = s.ui->page_count();
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, false);
+        expect(pages > 1 && s.ui->page() == 2, "Quellen-Seite blättert");
+        Shot("46_quellen_seite2", "Quellen – Seite 2");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(s.ui->screen() == ui::Screen::Conversation, "HOME zurück ins Gespräch");
+        std::printf("Wortvorschlag-/Quellen-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
     WriteIndex();

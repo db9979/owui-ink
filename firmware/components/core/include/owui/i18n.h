@@ -155,6 +155,9 @@ enum class StrId : unsigned {
     KeysVolume,
     KeysPower,
     KeysTouch,
+    SourcesShowAll,
+    SourcesTitle,
+    SourcesGone,
     Count  // muss letzter Eintrag bleiben
 };
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "owui/markdown_blocks.h"
+#include <cstdio>
+
 #include "ui_impl.h"
 
 namespace owui::ui {
@@ -252,23 +254,39 @@ void Ui::Impl::RenderMessages() {
             if (!m.text.empty()) RenderMarkdown(box, m.text, [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
             if (m.interrupted) Label(box, std::string("(") + Tr(StrId::Interrupted) + ")", F().small, Muted());
             if (!m.sources.empty()) {
+                // Kurzliste; antippen öffnet die Quellen-Seite mit allen Einträgen und Adressen
                 lv_obj_t* src = Box(box);
                 lv_obj_set_size(src, lv_pct(100), LV_SIZE_CONTENT);
                 SetFlexCol(src, 4);
                 lv_obj_set_style_pad_top(src, 8, 0);
-                Label(src, Tr(StrId::Sources), F().small_b, Muted());
+                lv_obj_set_style_pad_bottom(src, 8, 0);
+                lv_obj_set_style_radius(src, 10, 0);
+                constexpr lv_style_selector_t kPressed = uint32_t(LV_PART_MAIN) | uint32_t(LV_STATE_PRESSED);
+                lv_obj_set_style_bg_opa(src, LV_OPA_COVER, kPressed);
+                lv_obj_set_style_bg_color(src, Wash(), kPressed);
+                lv_obj_add_flag(src, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_t* head = Box(src);
+                lv_obj_set_size(head, lv_pct(100), 40);
+                lv_obj_t* t = Label(head, Tr(StrId::Sources), F().small_b, Muted());
+                lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, 0);
+                char all[48];
+                std::snprintf(all, sizeof all, Tr(StrId::SourcesShowAll), int(m.sources.size()));
+                lv_obj_t* more = Label(head, all, F().small_b, Ink());
+                lv_obj_align(more, LV_ALIGN_RIGHT_MID, 0, 0);
                 size_t n = m.sources.size() < 5 ? m.sources.size() : 5;
                 for (size_t k = 0; k < n; ++k) {
                     const Source& s = m.sources[k];
-                    std::string line = "[" + std::to_string(k + 1) + "]  " + s.title;
+                    std::string line = "[" + std::to_string(k + 1) + "]  " + (s.title.empty() ? Host(s.url) : s.title);
                     std::string host = Host(s.url);
                     if (!host.empty() && host != s.title) line += "  ·  " + host;
                     lv_obj_t* l = Label(src, line, F().small, Text());
-                    lv_obj_set_width(l, lv_pct(100));
+                    lv_obj_set_size(l, lv_pct(100), lv_font_get_line_height(F().small));  // eine Zeile, Rest als …
                     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
                 }
                 if (m.sources.size() > n)
                     Label(src, "+" + std::to_string(m.sources.size() - n), F().small, Muted());
+                std::string id = m.id;
+                OnClick(src, [this, id] { OpenSources(id); });
             }
         }
         msg_views.push_back({MsgKey(m), box});
@@ -682,14 +700,110 @@ void Ui::Impl::BuildImageViewer() {
 }
 
 void Ui::Impl::UpdatePage() {
-    if (!page_label || !content) return;
-    int n = pager.Count();
+    if (!page_label) return;
+    Pager* p = content ? &pager : (list.obj ? &list : nullptr);
+    if (!p) return;
+    int n = p->Count();
     if (n <= 1) {
         lv_label_set_text(page_label, "");
         return;
     }
-    std::string s = std::to_string(pager.Page()) + " / " + std::to_string(n);
+    std::string s = std::to_string(p->Page()) + " / " + std::to_string(n);
     lv_label_set_text(page_label, s.c_str());
+}
+
+// ---- Quellen einer Antwort ----
+
+void Ui::Impl::OpenSources(const std::string& msg_id) {
+    src_return_scroll = content ? lv_obj_get_scroll_y(content) : -1;
+    src_msg = msg_id;
+    screen = Screen::Sources;
+    Build();
+}
+
+void Ui::Impl::CloseSources() {
+    int y = src_return_scroll;
+    screen = Screen::Conversation;
+    Build();
+    if (content && y >= 0) {
+        follow_anchor = false;
+        lv_obj_update_layout(content);
+        pager.ScrollTo(y);
+        UpdatePage();
+    }
+}
+
+void Ui::Impl::BuildSources() {
+    BuildStatusBar(root);
+    Header(root, Tr(StrId::SourcesTitle));
+    const UiMessage* msg = nullptr;
+    for (const auto& m : app.messages())
+        if (m.id == src_msg) msg = &m;
+
+    constexpr int kFootH = 96;
+    list.obj = ListBox(root, kStatusH + 96);
+    lv_obj_set_height(list.obj, kH - kStatusH - 96 - kFootH);
+    if (!msg || msg->sources.empty()) {
+        lv_obj_t* l = Label(list.obj, Tr(StrId::SourcesGone), F().body, Muted());
+        lv_obj_set_width(l, lv_pct(100));
+        lv_obj_set_style_pad_top(l, 24, 0);
+        return;
+    }
+    for (size_t i = 0; i < msg->sources.size(); ++i) {
+        const Source& s = msg->sources[i];
+        lv_obj_t* r = Row(list.obj);
+        SetFlexRow(r, 18);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        lv_obj_t* num = Label(r, std::to_string(i + 1), F().h2, Ink());
+        lv_obj_set_width(num, 52);
+        lv_obj_t* col = Box(r);
+        lv_obj_set_size(col, kW - 2 * kPadX - 52 - 18, LV_SIZE_CONTENT);
+        SetFlexCol(col, 6);
+        std::string host = Host(s.url);
+        lv_obj_t* t = Label(col, s.title.empty() ? (host.empty() ? s.url : host) : s.title, F().body_b, Text());
+        lv_obj_set_width(t, lv_pct(100));
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+        if (!host.empty() && host != s.title) Label(col, host, F().small_b, Muted());
+        if (!s.url.empty() && s.url != s.title) {
+            lv_obj_t* u = Label(col, s.url, F().small, Text());
+            lv_obj_set_width(u, lv_pct(100));
+            lv_label_set_long_mode(u, LV_LABEL_LONG_MODE_WRAP);
+        }
+    }
+    // Wischen = blättern
+    OnEvent(list.obj, LV_EVENT_GESTURE, [this](lv_event_t*) {
+        lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+        int before = list.Page();
+        if (d == LV_DIR_TOP) list.Next();
+        else if (d == LV_DIR_BOTTOM) list.Prev();
+        if (list.Page() != before) RequestFull();
+        UpdatePage();
+    });
+
+    // Fußzeile: zurückblättern · Seite · weiterblättern
+    lv_obj_t* foot = Box(root);
+    lv_obj_set_size(foot, kW, kFootH);
+    lv_obj_set_pos(foot, 0, kH - kFootH);
+    lv_obj_set_style_pad_hor(foot, kPadX, 0);
+    lv_obj_set_style_border_side(foot, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(foot, 2, 0);
+    lv_obj_set_style_border_color(foot, Line(), 0);
+    lv_obj_t* prev = Button(foot, "‹", false, 120, 64);
+    lv_obj_align(prev, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t* next = Button(foot, "›", false, 120, 64);
+    lv_obj_align(next, LV_ALIGN_RIGHT_MID, 0, 0);
+    page_label = Label(foot, "", F().small_b, Muted());
+    lv_obj_center(page_label);
+    auto turn = [this](bool fwd) {
+        int before = list.Page();
+        fwd ? list.Next() : list.Prev();
+        if (list.Page() != before) RequestFull();
+        UpdatePage();
+    };
+    OnClick(prev, [turn] { turn(false); });
+    OnClick(next, [turn] { turn(true); });
+    lv_obj_update_layout(list.obj);
+    UpdatePage();
 }
 
 }  // namespace owui::ui

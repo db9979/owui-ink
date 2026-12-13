@@ -100,6 +100,10 @@ void Ui::OnAppChange(uint32_t dirty) {
 void Ui::Tick(int64_t now_ms) {
     Impl& m = *impl_;
     m.now = now_ms;
+    if (!m.ticked) {  // Leerlauf zählt ab dem ersten Takt, nicht ab Uhrzeit 0
+        m.ticked = true;
+        m.power.Activity(now_ms);
+    }
     // Touch-Eingaben beobachten (Eingabegeräte entstehen evtl. erst nach der UI)
     for (lv_indev_t* i = lv_indev_get_next(nullptr); i; i = lv_indev_get_next(i)) {
         if (std::find(m.watched.begin(), m.watched.end(), i) != m.watched.end()) continue;
@@ -161,13 +165,40 @@ int Ui::page_count() const { return impl_->content ? impl_->pager.Count() : (imp
 
 void Ui::SetKeyboardText(const std::string& text) {
     impl_->kb_draft = text;
-    if (impl_->ta) lv_textarea_set_text(impl_->ta, text.c_str());
+    if (impl_->ta) {
+        lv_textarea_set_text(impl_->ta, text.c_str());
+        impl_->RefreshSuggestions();
+    }
+}
+
+const std::vector<std::string>& Ui::suggestions() const { return impl_->sugg_words; }
+
+std::string Ui::keyboard_text() const {
+    return impl_->ta ? std::string(lv_textarea_get_text(impl_->ta)) : impl_->kb_draft;
+}
+
+bool Ui::ChooseSuggestion(size_t index) {
+    if (impl_->screen != Screen::Keyboard || !impl_->ta || index >= impl_->sugg_words.size()) return false;
+    std::string w = impl_->sugg_words[index];
+    impl_->ChooseWord(w);
+    return true;
+}
+
+bool Ui::OpenSources() {
+    const auto& msgs = impl_->app.messages();
+    for (auto it = msgs.rbegin(); it != msgs.rend(); ++it)
+        if (!it->sources.empty()) {
+            impl_->OpenSources(it->id);
+            return true;
+        }
+    return false;
 }
 
 bool Ui::KeyboardInput(const std::string& utf8) {
     if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
     impl_->hint = RefreshMode::Fast;
     lv_textarea_add_text(impl_->ta, utf8.c_str());
+    impl_->RefreshSuggestions();
     return true;
 }
 
@@ -175,6 +206,7 @@ bool Ui::KeyboardBackspace() {
     if (impl_->screen != Screen::Keyboard || !impl_->ta) return false;
     impl_->hint = RefreshMode::Fast;
     lv_textarea_delete_char(impl_->ta);
+    impl_->RefreshSuggestions();
     return true;
 }
 
@@ -247,6 +279,7 @@ void Ui::Impl::KeyShort(Key k) {
             if (app.error()) { app.DismissError(); return; }
             if (st != ConvState::Idle && st != ConvState::Error) { app.Cancel(); return; }
             if (screen == Screen::Keys) { screen = Screen::Settings; Build(); return; }
+            if (screen == Screen::Sources) { CloseSources(); return; }
             if (screen != Screen::Conversation) { screen = HomeScreen(); Build(); }
             else if (dev.docked) { screen = Screen::Dock; Build(); }
             return;
@@ -304,7 +337,9 @@ void Ui::Impl::Build() {
     content = nullptr;
     followups = strip = strip_label = strip_stop = page_label = listen = error_box = talk_label = nullptr;
     st_time = st_net = st_batt = st_model = st_speech = nullptr;
-    ta = kb = nullptr;
+    ta = kb = sugg = nullptr;
+    sugg_words.clear();
+    sugg_shown.clear();
     list.obj = nullptr;
     pager.obj = nullptr;
     msg_views.clear();
@@ -331,6 +366,7 @@ void Ui::Impl::Build() {
         case Screen::Keys: BuildKeys(); break;
         case Screen::Sleep: BuildSleep(); break;
         case Screen::PowerMenu: BuildPowerMenu(); break;
+        case Screen::Sources: BuildSources(); break;
     }
 }
 
@@ -358,6 +394,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
         if (dirty & (kDirtyMeeting | kDirtyNet)) RefreshMeeting();
         return;
     }
+    if (screen == Screen::Keyboard && (dirty & kDirtyFollowUps)) RefreshSuggestions();
     if (screen == Screen::Assistants && (dirty & kDirtyModels)) { Build(); return; }
     if (screen == Screen::Chats && (dirty & kDirtyChats)) {
         int page = list.obj ? list.Page() : 1;  // „Weitere laden“: auf der Seite bleiben
@@ -399,6 +436,7 @@ lv_obj_t* Ui::Impl::Header(lv_obj_t* parent, const std::string& title, bool clos
     lv_obj_t* close = Button(h, Tr(StrId::Close), false, 170, 60);
     lv_obj_align(close, LV_ALIGN_RIGHT_MID, 0, 0);
     OnClick(close, [this] {
+        if (screen == Screen::Sources) { CloseSources(); return; }
         // Unterseiten der Einstellungen führen zurück in die Einstellungen
         screen = (screen == Screen::Keys || from_settings) && screen != Screen::Settings ? Screen::Settings : HomeScreen();
         if (screen != Screen::Settings) from_settings = false;

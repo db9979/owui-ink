@@ -37,9 +37,20 @@ OWUI_MODELS = {"data": [
     {"id": "ink-assistant", "name": "Ink Assistant", "owned_by": "openai", "preset": True,
      "info": {"base_model_id": "mock-llm", "meta": {"description": "Sprachassistent (Mock)",
                                                     "voice": {"voice": "nova"}}}}]}
-SOURCES = {"sources": [{"source": {"name": "wetter freiburg", "type": "web_search"}, "document": ["a"],
-                        "metadata": [{"source": "https://example.org/wetter", "title": "Wetter Freiburg",
-                                      "link": "https://example.org/wetter"}]}]}
+_SRC_META = [
+    ("https://example.org/wetter", "Wetter Freiburg"),
+    ("https://www.dwd.example/vorhersage/baden-wuerttemberg/freiburg-im-breisgau?tag=morgen&einheit=metrisch",
+     "Deutscher Wetterdienst – Vorhersage Freiburg im Breisgau"),
+    ("https://regenradar.example/de/karte", "Regenradar Südbaden"),
+    ("https://news.example.com/2026/12/wetter-wochenende-schwarzwald", "Wetter am Wochenende im Schwarzwald"),
+    ("https://example.net/pollenflug", "Pollenflug-Kalender"),
+    ("https://wiki.example.org/wiki/Freiburg_im_Breisgau#Klima", "Freiburg im Breisgau – Klima"),
+    ("https://example.org/unwetter", "Unwetterwarnungen"),
+]
+# Eine Websuche liefert in OpenWebUI 0.14 eine Quelle mit mehreren metadata-Einträgen
+SOURCES = {"sources": [{"source": {"name": "wetter freiburg", "type": "web_search"},
+                        "document": ["a"] * len(_SRC_META),
+                        "metadata": [{"source": u, "title": t, "link": u} for u, t in _SRC_META]}]}
 FOLLOW_UPS = {"follow_ups": ["Und übermorgen?", "Brauche ich einen Schirm?", "Wie wird das Wochenende?"]}
 
 

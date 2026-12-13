@@ -457,7 +457,9 @@
     await syncQuick();
     setInterval(() => sendClock(false), 1000);
     window.owuiDevice = {state, refreshes, submit: (t) => M.ccall('owui_submit_text', null, ['string'], [t]),
-                         show: (n) => call('owui_show', n)};  // für Tests
+                         show: (n) => call('owui_show', n),
+                         chooseWord: (i) => call('owui_kb_choose', i),
+                         openSources: () => call('owui_open_sources')};  // für Tests
     document.body.dataset.ready = '1';
   };
 })();

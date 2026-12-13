@@ -15,6 +15,7 @@ set(OWUI_CORE_SRCS
     src/quick_actions.cc
     src/image_pipeline.cc
     src/device_settings.cc
+    src/word_suggest.cc
     third_party/cjson/cJSON.c
     third_party/stb/stb_image_impl.c)
 # libwebp: nur Decoder, ohne SIMD/Threads (siehe third_party/libwebp/README.owui.md)

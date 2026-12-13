@@ -22,6 +22,25 @@ das Vorlesen um, der Assistentenname öffnet die Assistentenwahl, die Netzanzeig
 Im virtuellen Gerät des Hubs: Leertaste = BOOT, Esc = HOME, Pfeil-/Bildtasten = ‹ ›, `+`/`−` = Lautstärke,
 `P` = POWER. Halten wirkt wie am Gerät.
 
+## Tastatur und Wortvorschläge
+
+Über der Bildschirmtastatur steht eine Vorschlagsleiste:
+
+- **Leeres Feld:** die Antwortvorschläge des Assistenten. Antippen übernimmt den ganzen Satz.
+- **Beim Tippen:** bis zu drei Wörter, die zum angefangenen Wort passen. Der erste Vorschlag ist fett. Antippen ersetzt das
+  Wort und setzt ein Leerzeichen dahinter.
+- Umlaute dürfen ohne Punkte getippt werden: „fur“ schlägt „für“ vor. Am Satzanfang kommen die Vorschläge großgeschrieben.
+- Das Gerät lernt die Wörter, die du selbst benutzt (getippt oder gesprochen, bis zu 300 Wörter); sie stehen vor der
+  eingebauten Liste. Gespeichert wird nur auf dem Gerät.
+- Direkt nach einem Leerzeichen erscheinen deine häufigsten eigenen Wörter.
+
+## Quellen einer Antwort
+
+Unter einer Antwort mit Websuche oder Wissen steht die Kurzliste *Quellen* (bis zu fünf Einträge, rechts „Alle N ›“).
+Antippen öffnet **Quellen der Antwort**: alle Quellen mit Nummer, Titel, Website und vollständiger Adresse. Die Nummern
+entsprechen den Verweisen [1], [2] … im Antworttext. Blättern mit ‹ › (Tasten, Knöpfe unten oder Wischen),
+**HOME** oder *Schließen* führt an dieselbe Stelle im Gespräch zurück.
+
 ## Einstellungen am Gerät
 
 **Schnelleinstellungen** (HOME halten oder Uhrzeit antippen): Beleuchtung, Lautstärke, Vorlesen, Websuche und der Weg zu

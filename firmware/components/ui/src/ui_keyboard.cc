@@ -81,11 +81,80 @@ void Ui::Impl::KeyPressed(const char* txt) {
     if (k == kShift) { SetKeyboardLayer(0, !shift); return; }
     if (k == kNum) { SetKeyboardLayer(1, false); return; }
     if (k == kAbc) { SetKeyboardLayer(0, false); return; }
-    if (k == kBack) { lv_textarea_delete_char(ta); return; }
+    if (k == kBack) { lv_textarea_delete_char(ta); RefreshSuggestions(); return; }
     if (k == kEnter) { SubmitKeyboard(); return; }
-    if (k == Tr(StrId::Space)) { lv_textarea_add_char(ta, ' '); return; }
+    if (k == Tr(StrId::Space)) { lv_textarea_add_char(ta, ' '); RefreshSuggestions(); return; }
     lv_textarea_add_text(ta, k.c_str());
     if (shift && kb_layer == 0) SetKeyboardLayer(0, false);  // Shift gilt für einen Buchstaben
+    RefreshSuggestions();
+}
+
+namespace {
+lv_obj_t* Chip(lv_obj_t* parent, const std::string& text, int w, bool strong, bool compact = false) {
+    lv_obj_t* chip = Box(parent);
+    lv_obj_set_size(chip, w, 60);
+    lv_obj_set_style_border_width(chip, 2, 0);
+    lv_obj_set_style_border_color(chip, strong ? Ink() : Line(), 0);
+    lv_obj_set_style_radius(chip, 30, 0);
+    lv_obj_set_style_pad_hor(chip, 14, 0);
+    lv_obj_set_ext_click_area(chip, 6);  // Leiste ist 72 px hoch: ganze Höhe trifft
+    lv_obj_add_flag(chip, LV_OBJ_FLAG_CLICKABLE);
+    constexpr lv_style_selector_t kPressed = uint32_t(LV_PART_MAIN) | uint32_t(LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, kPressed);
+    lv_obj_set_style_bg_color(chip, Ink(), kPressed);
+    const lv_font_t* font = compact ? F().small : (strong ? F().body_b : F().body);
+    lv_obj_t* l = Label(chip, text, font, Text());
+    lv_obj_set_style_text_color(l, Paper(), kPressed);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(l, lv_font_get_line_height(font));  // eine Zeile, Rest als …
+    lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_center(l);
+    return chip;
+}
+}  // namespace
+
+void Ui::Impl::RefreshSuggestions() {
+    if (!sugg || !ta) return;
+    std::string text = lv_textarea_get_text(ta);
+    std::vector<std::string> words;
+    if (!text.empty()) words = app.words().Suggest(text, 3);
+    // Zustand vergleichen: nur neu zeichnen, wenn sich die Leiste ändert
+    std::string state = text.empty() ? std::string("F") : std::string("W");
+    for (const auto& w : text.empty() ? app.follow_ups() : words) state += "|" + w;
+    if (state == sugg_shown) return;
+    sugg_shown = state;
+    sugg_words = words;
+    lv_obj_clean(sugg);
+    hint = RefreshMode::Fast;
+    int full = kW - 2 * kPadX;
+    if (text.empty()) {
+        // Antwortvorschläge als Schnelleingabe
+        const auto& fu = app.follow_ups();
+        for (size_t i = 0; i < fu.size() && i < 2; ++i) {
+            std::string t = fu[i];
+            OnClick(Chip(sugg, t, (full - 12) / 2, false, true), [this, t] {
+                lv_textarea_set_text(ta, t.c_str());
+                RefreshSuggestions();
+            });
+        }
+        return;
+    }
+    for (size_t i = 0; i < words.size(); ++i) {
+        std::string w = words[i];
+        OnClick(Chip(sugg, w, (full - 24) / 3, i == 0), [this, w] { ChooseWord(w); });
+    }
+}
+
+void Ui::Impl::ChooseWord(const std::string& w) {
+    if (!ta) return;
+    std::string t = WordSuggest::Apply(lv_textarea_get_text(ta), w);
+    lv_textarea_set_text(ta, t.c_str());
+    lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST);
+    if (shift && kb_layer == 0) SetKeyboardLayer(0, false);
+    hint = RefreshMode::Fast;
+    RefreshSuggestions();
 }
 
 void Ui::Impl::SubmitKeyboard() {
@@ -136,26 +205,12 @@ void Ui::Impl::BuildKeyboard() {
     lv_textarea_set_text(ta, kb_draft.c_str());
     lv_obj_add_state(ta, LV_STATE_FOCUSED);
 
-    // Antwortvorschläge als Schnelleingabe
-    lv_obj_t* sugg = Box(root);
-    lv_obj_set_pos(sugg, kPadX, kStatusH + 500);
-    lv_obj_set_size(sugg, kW - 2 * kPadX, 64);
+    // Leiste: Antwortvorschläge (leeres Feld) oder Wortvorschläge (beim Tippen)
+    sugg = Box(root);
+    lv_obj_set_pos(sugg, kPadX, kStatusH + 496);
+    lv_obj_set_size(sugg, kW - 2 * kPadX, 72);
     SetFlexRow(sugg, 12);
-    const auto& fu = app.follow_ups();
-    for (size_t i = 0; i < fu.size() && i < 2; ++i) {
-        lv_obj_t* chip = Box(sugg);
-        lv_obj_set_size(chip, (kW - 2 * kPadX - 12) / 2, 56);
-        lv_obj_set_style_border_width(chip, 2, 0);
-        lv_obj_set_style_border_color(chip, Line(), 0);
-        lv_obj_set_style_radius(chip, 28, 0);
-        lv_obj_set_style_pad_hor(chip, 16, 0);
-        lv_obj_t* l = Label(chip, fu[i], F().small, Text());
-        lv_obj_set_size(l, lv_pct(100), 26);  // eine Zeile, Rest als …
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_center(l);
-        std::string text = fu[i];
-        OnClick(chip, [this, text] { lv_textarea_set_text(ta, text.c_str()); });
-    }
+    RefreshSuggestions();
 
     kb = lv_buttonmatrix_create(root);
     lv_obj_remove_style_all(kb);

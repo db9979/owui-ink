@@ -87,6 +87,18 @@ struct Ui::Impl {
     std::vector<std::string> kb_text;
     std::vector<const char*> kb_map;
     std::string kb_draft;
+    lv_obj_t* sugg = nullptr;           // Leiste über der Tastatur
+    std::vector<std::string> sugg_words;  // aktuell gezeigte Wortvorschläge
+    std::string sugg_shown;             // Zustand der Leiste (gegen unnötiges Neuzeichnen)
+    void RefreshSuggestions();
+    void ChooseWord(const std::string& w);
+
+    // Quellen einer Antwort
+    std::string src_msg;            // id der Nachricht
+    int src_return_scroll = -1;
+    void OpenSources(const std::string& msg_id);
+    void BuildSources();
+    void CloseSources();  // zurück an dieselbe Stelle im Gespräch
 
     // Listen
     Pager list;
@@ -131,6 +143,7 @@ struct Ui::Impl {
     // Takt
     uint32_t pending = 0;
     int64_t now = 0;
+    bool ticked = false;
     int64_t last_render = 0;
     int64_t toast_until = 0;
     int64_t idle_since = 0;

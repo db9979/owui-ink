@@ -67,11 +67,24 @@ function check(cond, what) {
                     'Antwort fertig, Vorschläge da, Chat gespeichert', 20000);
   const answer = s.messages[1] || {};
   check(answer.role === 'assistant' && answer.text.includes('Regenjacke'), 'Antworttext vollständig angekommen');
-  check(answer.sources === 1, 'Quellen der Websuche angezeigt');
+  check(answer.sources === 7, `Quellen der Websuche angezeigt (${answer.sources})`);
   s = await waitFor((s) => s.images >= 1, 'Bild aus der Antwort geladen', 8000);
   check(s.latency.first_token >= 0, `Erstes Token nach ${s.latency.first_token} ms`);
   check(s.latency.first_audio >= 0, `Erste Sprachausgabe nach ${s.latency.first_audio} ms`);
   await shot('e2e_03_antwort');
+
+  // Quellen-Seite: alle Quellen mit Adresse, blättern, HOME führt zurück an dieselbe Stelle
+  const pageBefore = s.page;
+  await page.evaluate(() => window.owuiDevice.openSources());
+  s = await waitFor((s) => s.screen === 'sources', 'Quellen-Seite geöffnet');
+  await shot('e2e_03b_quellen');
+  if (s.pages > 1) {
+    await tap(612, 1168);  // ›
+    s = await waitFor((s) => s.page === 2, 'Quellen-Seite weitergeblättert');
+  }
+  await page.keyboard.press('Escape');
+  s = await waitFor((s) => s.screen === 'conversation', 'HOME schließt die Quellen-Seite');
+  check(s.page === pageBefore, `Zurück auf derselben Seite (${s.page})`);
 
   // Sprechtaste: Fake-Mikrofon von Chromium (Piepton) → Mock-Transkript → Antwort
   await page.click('#mic');
@@ -91,7 +104,17 @@ function check(cond, what) {
 
   // Echte PC-Tastatur tippt in die Bildschirmtastatur, Enter sendet
   await tap(99, 1152);
-  await waitFor((s) => s.screen === 'keyboard', 'Tastatur geöffnet');
+  s = await waitFor((s) => s.screen === 'keyboard', 'Tastatur geöffnet');
+  check(s.suggestions.length === 0, 'Leeres Feld: Antwortvorschläge statt Wortvorschlägen');
+  // Wortvorschläge: „Wetter“ wurde aus der ersten Frage gelernt
+  await page.keyboard.type('Wet');
+  s = await waitFor((s) => s.suggestions.length > 0, 'Wortvorschläge beim Tippen');
+  check(s.suggestions[0] === 'Wetter', `Erster Vorschlag „${s.suggestions[0]}“`);
+  await shot('e2e_06a_wortvorschlag');
+  await tap(131, 582);  // erster Vorschlag
+  s = await waitFor((s) => s.kb_text === 'Wetter ', 'Vorschlag angetippt ersetzt das Wort');
+  for (let i = 0; i < 7; ++i) await page.keyboard.press('Backspace');
+  await waitFor((s) => s.kb_text === '', 'Feld wieder leer');
   await page.keyboard.type('Danke dir');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
@@ -131,7 +154,7 @@ function check(cond, what) {
   await shot('e2e_09_kacheln');
   await tap(170, 160);  // erste Kachel
   s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 2, 'Kachel stellt die Frage', 20000);
-  check((s.messages[0] || {}).text === 'Wie hat der SC Freiburg gespielt?' && s.messages[1].sources === 1,
+  check((s.messages[0] || {}).text === 'Wie hat der SC Freiburg gespielt?' && s.messages[1].sources === 7,
         'Frage der Kachel mit Websuche gesendet');
   await page.evaluate(() => fetch('../api/device/quick', {method: 'PUT',
     headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: '{"actions":null}'}));

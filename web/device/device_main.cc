@@ -261,6 +261,7 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::Keys: return "keys";
         case ui::Screen::Sleep: return "sleep";
         case ui::Screen::PowerMenu: return "power";
+        case ui::Screen::Sources: return "sources";
     }
     return "?";
 }
@@ -362,6 +363,8 @@ EMSCRIPTEN_KEEPALIVE void owui_set_quick(const char* json) {
 EMSCRIPTEN_KEEPALIVE int owui_kb_input(const char* utf8) { return g_ui && g_ui->KeyboardInput(utf8) ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_kb_back() { return g_ui && g_ui->KeyboardBackspace() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_kb_submit() { return g_ui && g_ui->KeyboardSubmit() ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int owui_kb_choose(int i) { return g_ui && i >= 0 && g_ui->ChooseSuggestion(size_t(i)) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int owui_open_sources() { return g_ui && g_ui->OpenSources() ? 1 : 0; }
 
 // Zustand als JSON (Messwerte-Leiste und Playwright-Tests)
 EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
@@ -383,6 +386,14 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += std::string(",\"speech\":") + (g_app->config().speech ? "true" : "false");
     out += std::string(",\"web_search\":") + (g_app->config().web_search ? "true" : "false");
     out += ",\"images\":" + std::to_string(g_app->images_ready());
+    out += ",\"kb_text\":";
+    Esc(out, g_ui->keyboard_text());
+    out += ",\"suggestions\":[";
+    for (size_t i = 0; i < g_ui->suggestions().size(); ++i) {
+        if (i) out += ",";
+        Esc(out, g_ui->suggestions()[i]);
+    }
+    out += "]";
     {
         const DeviceSettings& ds = g_ui->settings();
         out += ",\"lang\":\"" + std::string(g_app->config().lang == UiLang::De ? "de" : "en") + "\"";

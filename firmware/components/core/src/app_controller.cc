@@ -71,11 +71,14 @@ AppController::AppController(Platform& p, AppConfig cfg)
     p_.audio_out.on_idle = [this] { MaybeSpeechDone(); };
     session_id_ = "owui-ink-" + NewId();
     quick_default_ = DefaultQuickActions();
+    words_.SetLang(cfg_.lang);
+    words_.Load(p_.storage);
     std::string q = p_.storage.Get("quick", "");
     if (!q.empty()) quick_ = ParseQuickActions(q);
 }
 
 AppController::~AppController() {
+    SaveWords(true);
     p_.audio_out.on_idle = nullptr;
     for (uint32_t id : {chat_req_, stt_req_, followup_req_, save_req_, chats_req_, open_req_})
         if (id) p_.http.Cancel(id);
@@ -257,7 +260,18 @@ void AppController::ChooseFollowUp(size_t index) {
     SubmitText(std::move(q));
 }
 
+void AppController::SaveWords(bool force) {
+    if (!words_.dirty()) return;
+    int64_t t = p_.system.NowMs();
+    if (!force && words_saved_ >= 0 && t - words_saved_ < 60000) return;  // Flash schonen
+    words_.Save(p_.storage);
+    words_saved_ = t;
+}
+
 void AppController::StartTurn(std::string text) {
+    // eigene Wörter für die Tastatur merken (getippt oder gesprochen; keine langen Transkripte)
+    if (text.size() <= 400 && turn_display_.empty()) words_.Learn(text);
+    SaveWords(false);
     follow_ups_.clear();
     if (followup_req_) { p_.http.Cancel(followup_req_); followup_req_ = 0; }
 
@@ -651,6 +665,7 @@ void AppController::SaveChat() {
 
 void AppController::Tick(int64_t now_ms) {
     now_ = now_ms;
+    if (words_.dirty()) SaveWords(false);
     if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
@@ -1049,6 +1064,7 @@ void AppController::SetSpeech(bool on) {
 void AppController::SetLanguage(UiLang lang) {
     cfg_.lang = lang;
     SetUiLang(lang);
+    words_.SetLang(lang);
     p_.storage.Set("lang", lang == UiLang::De ? "de" : "en");
     Notify(kDirtyState);
 }

@@ -19,6 +19,7 @@
 #include "owui/platform.h"
 #include "owui/sentence_splitter.h"
 #include "owui/sse_parser.h"
+#include "owui/word_suggest.h"
 #include "owui/quick_actions.h"
 #include "owui/stream_filter.h"
 
@@ -154,6 +155,7 @@ public:
     ConvState state() const { return fsm_.state(); }
     const std::vector<UiMessage>& messages() const { return messages_; }
     const std::vector<std::string>& follow_ups() const { return follow_ups_; }
+    const WordSuggest& words() const { return words_; }  // Wortvorschläge der Tastatur
     const std::vector<ModelInfo>& models() const { return models_; }
     const ModelInfo* current_model() const;
     const std::optional<AppError>& error() const { return error_; }
@@ -241,6 +243,9 @@ private:
     std::vector<ModelInfo> models_;
     std::vector<UiMessage> messages_;
     std::vector<std::string> follow_ups_;
+    WordSuggest words_;
+    int64_t words_saved_ = -1;  // gedrosseltes Speichern des gelernten Wortschatzes
+    void SaveWords(bool force);
     std::optional<AppError> error_;
 
     // laufender Durchlauf
