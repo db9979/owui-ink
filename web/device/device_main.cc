@@ -269,6 +269,7 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::Notes: return "notes";
         case ui::Screen::NoteEdit: return "note_edit";
         case ui::Screen::Library: return "library";
+        case ui::Screen::Workshop: return "workshop";
     }
     return "?";
 }
@@ -458,6 +459,21 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += ",\"chapter\":" + std::to_string(g_app->chapter().index) + ",\"chapter_chars\":" +
            std::to_string(g_app->chapter().text.size());
     out += std::string(",\"photo\":") + (g_app->photo() ? "true" : "false");
+    out += std::string(",\"workshop\":{\"available\":") + (g_app->workshop_available() ? "true" : "false") +
+           ",\"tasks\":" + std::to_string(g_app->workshop_tasks().size()) + ",\"task\":";
+    if (const auto& t = g_app->workshop_task()) {
+        out += "{\"id\":";
+        Esc(out, t->id);
+        out += ",\"state\":";
+        Esc(out, t->state);
+        out += ",\"preview\":" + std::string(t->preview ? "true" : "false") + ",\"actions\":" +
+               std::to_string(t->actions.size()) + ",\"firmware\":";
+        Esc(out, t->firmware);
+        out += "}";
+    } else {
+        out += "null";
+    }
+    out += "}";
     out += ",\"kb_text\":";
     Esc(out, g_ui->keyboard_text());
     out += ",\"suggestions\":[";

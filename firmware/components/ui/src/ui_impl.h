@@ -148,6 +148,17 @@ struct Ui::Impl {
     void OpenLibrary();
     void BuildLibrary();
 
+    // Werkstatt (lokaler Coding-Agent über den Hub)
+    int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern
+    bool ws_detail = false;          // offene Aufgabe statt Liste
+    bool ws_accept_armed = false;    // „Übernehmen“ einmal getippt: zweiter Tipp übernimmt
+    bool ws_qr = false;              // QR-Code zur Vorschau zeigen
+    void OpenWorkshop();
+    void OpenWorkshopTask(const std::string& id);
+    void BuildWorkshop();
+    void BuildWorkshopTask();
+    void RebuildWorkshop();
+
     // Foto vom Handy: Vorschau über dem Textfeld bzw. im leeren Gespräch
     void PhotoStrip(lv_obj_t* parent, int w, int h);
 

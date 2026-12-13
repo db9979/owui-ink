@@ -7,6 +7,7 @@ set(OWUI_UI_SRCS
     src/ui_keyboard.cc
     src/ui_reader.cc
     src/ui_notes.cc
+    src/ui_workshop.cc
     src/ui_screens.cc
     src/ui_settings.cc)
 

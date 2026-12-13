@@ -21,6 +21,8 @@ set(OWUI_CORE_SRCS
     src/provisioning.cc
     src/hid_keyboard.cc
     src/setup_page.cc
+    src/workshop.cc
+    src/app_workshop.cc
     third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.c
     third_party/cjson/cJSON.c

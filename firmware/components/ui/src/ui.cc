@@ -63,11 +63,13 @@ RefreshMode Ui::refresh_hint() const { return impl_->hint; }
 Screen Ui::screen() const { return impl_->screen; }
 
 void Ui::Show(Screen s) {
-    if (s == Screen::Keyboard && impl_->ta && !impl_->kb_search && !impl_->kb_note_search && impl_->screen == Screen::Keyboard)
+    if (s == Screen::Keyboard && impl_->ta && !impl_->kb_search && !impl_->kb_note_search && !impl_->kb_workshop &&
+        impl_->screen == Screen::Keyboard)
         impl_->kb_draft = lv_textarea_get_text(impl_->ta);
     if (s == Screen::Chats) { impl_->OpenChats(); return; }  // Liste frisch laden
     if (s == Screen::Notes) { impl_->OpenNotes(); return; }
     if (s == Screen::Library) { impl_->OpenLibrary(); return; }
+    if (s == Screen::Workshop) { impl_->OpenWorkshop(); return; }
     impl_->screen = s;
     impl_->Build();
 }
@@ -101,7 +103,7 @@ void Ui::OnAppChange(uint32_t dirty) {
     impl_->pending |= dirty;
     // Zustandswechsel und Fehler sofort zeigen (Reaktionszeit); Streaming-Text gebündelt in Tick()
     if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet | kDirtyChats | kDirtyMeeting | kDirtyNotes |
-                 kDirtyBooks | kDirtyNotice | kDirtyPhoto)) {
+                 kDirtyBooks | kDirtyNotice | kDirtyPhoto | kDirtyWorkshop)) {
         impl_->Apply(impl_->pending);
         impl_->pending = 0;
     }
@@ -425,7 +427,10 @@ void Ui::Impl::Build() {
     followups_key.clear();
     hint = RefreshMode::Quality;
     if (!soft_build) RequestFull();
-    if (screen != Screen::Keyboard) kb_search = kb_note_search = false;
+    if (screen != Screen::Keyboard) {
+        kb_search = kb_note_search = false;
+        kb_workshop = 0;
+    }
     switch (screen) {
         case Screen::Conversation: BuildConversation(); break;
         case Screen::Keyboard: BuildKeyboard(); app.WarmUp(); break;
@@ -445,6 +450,7 @@ void Ui::Impl::Build() {
         case Screen::Notes: BuildNotes(); break;
         case Screen::NoteEdit: BuildKeyboard(); break;
         case Screen::Library: BuildLibrary(); break;
+        case Screen::Workshop: BuildWorkshop(); break;
     }
 }
 
@@ -487,8 +493,10 @@ void Ui::Impl::Apply(uint32_t dirty) {
     }
     if (screen == Screen::Notes && (dirty & kDirtyNotes)) { RebuildNotes(); return; }
     if (screen == Screen::Library && (dirty & kDirtyBooks)) { Build(); return; }
+    if (screen == Screen::Workshop && (dirty & kDirtyWorkshop)) { RebuildWorkshop(); return; }
+    if (screen == Screen::Settings && (dirty & kDirtyWorkshop)) { Rebuild(); return; }  // Eintrag ein/aus
     if (dirty & kDirtyPhoto) {
-        if (screen == Screen::Keyboard && !kb_search && !kb_note_search && ta) {
+        if (screen == Screen::Keyboard && !kb_search && !kb_note_search && !kb_workshop && ta) {
             kb_draft = lv_textarea_get_text(ta);
             Build();
             return;
@@ -547,6 +555,13 @@ lv_obj_t* Ui::Impl::Header(lv_obj_t* parent, const std::string& title, bool clos
     OnClick(close, [this] {
         if (screen == Screen::Sources) { CloseSources(); return; }
         if (screen == Screen::Library && !lib_toc.empty()) { lib_toc.clear(); Build(); return; }
+        if (screen == Screen::Workshop && ws_detail) {  // Aufgabe → Liste
+            ws_detail = ws_qr = ws_accept_armed = false;
+            app.CloseWorkshopTask();
+            app.LoadWorkshop();
+            Build();
+            return;
+        }
         // Unterseiten der Einstellungen führen zurück in die Einstellungen
         screen = (screen == Screen::Keys || from_settings) && screen != Screen::Settings ? Screen::Settings : HomeScreen();
         if (screen != Screen::Settings) from_settings = false;

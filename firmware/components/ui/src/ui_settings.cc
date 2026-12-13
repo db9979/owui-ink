@@ -293,6 +293,8 @@ void Ui::Impl::BuildSettings() {
                   [this, save](int i) { ds.sleep_min = DeviceSettings::kSleepChoices[i]; save(); });
     }
     Link(list.obj, Tr(StrId::KeysRow), {}, [this] { screen = Screen::Keys; Build(); });
+    if (app.workshop_available())  // nur, wenn der Hub eine Werkstatt meldet (docs/werkstatt.md)
+        Link(list.obj, Tr(StrId::Workshop), {}, [this] { from_settings = true; OpenWorkshop(); });
     Link(list.obj, Tr(StrId::SetupRow), {}, [this] { from_settings = true; setup_reset_armed = false; screen = Screen::Setup; Build(); });
     {
         lv_obj_t* r = Row(list.obj);

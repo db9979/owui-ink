@@ -67,8 +67,13 @@ jobs:
         run: |
           pip install -r hub/requirements.txt
           python3 -m unittest discover -s hub/tests
+          pip install cryptography
+          python3 -m unittest discover -s werkstatt/tests
           python3 tools/mock_owui/mock_owui.py --port 9200 &
+          python3 tools/mock_werkstatt.py --port 8091 &
+          mkdir -p $RUNNER_TEMP/vorschau && cp -r build/device/dist/. $RUNNER_TEMP/vorschau/
           cd hub && OWUI_INK_DATA_DIR=$RUNNER_TEMP/hubdata OWUI_URL=http://127.0.0.1:9200 OWUI_API_KEY=ci OWUI_INK_DEVICE_DIR=$GITHUB_WORKSPACE/build/device/dist \
+            WERKSTATT_URL=http://127.0.0.1:8091 OWUI_INK_VORSCHAU_DIR=$RUNNER_TEMP/vorschau \
             uvicorn app.main:app --port 8810 &
           for i in $(seq 1 20); do curl -fs localhost:8810/health && break; sleep 1; done
       - name: End-to-End-Test im Browser (Playwright, Fake-Mikrofon)
@@ -81,6 +86,18 @@ jobs:
         with:
           name: virtuelles-geraet
           path: build/e2e
+
+  werkstatt-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Platz schaffen
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - name: Werkstatt-Image bauen (ohne Veröffentlichen) und Werkzeuge prüfen
+        run: |
+          docker build -f docker/Dockerfile.werkstatt -t werkstatt:ci .
+          docker run --rm --entrypoint bash werkstatt:ci -c \
+            'opencode --version && node -e "require(\"playwright\")" && . /opt/emsdk/emsdk_env.sh >/dev/null && emcc --version | head -1 && cmake --version | head -1 && python3 -c "import fastapi, cryptography"'
 
   hub:
     runs-on: ubuntu-latest

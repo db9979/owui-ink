@@ -22,7 +22,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .selftest import measure_speed, run_checks
@@ -70,7 +70,7 @@ VERSION_FILE_URL = os.environ.get(
 # Ohne Login erreichbar: Health-Check, Firmware-Updates und die Kopplung (mit Einmalcode).
 PUBLIC_PREFIXES = ("/health", "/api/ota/", "/api/device/pair")
 # Mit Gerätetoken (aus der Kopplung) erreichbar, auch wenn der Hub ein Passwort hat
-DEVICE_TOKEN_PREFIXES = ("/api/device/", "/api/books")
+DEVICE_TOKEN_PREFIXES = ("/api/device/", "/api/books", "/api/werkstatt/")
 DEVICE_API_KEY = os.environ.get("OWUI_INK_DEVICE_API_KEY", "")  # leer = OWUI_API_KEY
 
 app = FastAPI(title="OWUI Ink Hub", version=VERSION)
@@ -106,7 +106,7 @@ async def require_login(request: Request, call_next):
 async def device_no_cache(request: Request, call_next):
     # Nach einem Update sollen Seite und WebAssembly zusammenpassen: immer neu prüfen (ETag → 304)
     response = await call_next(request)
-    if request.url.path.startswith("/device"):
+    if request.url.path.startswith(("/device", "/vorschau")):
         response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
@@ -1031,6 +1031,69 @@ async def selftest_speed(request: Request):
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in ids):
         raise HTTPException(400, "Bitte 1 bis 4 Modelle wählen")
     return {"results": await measure_speed(OWUI_URL, DEVICE_API_KEY or OWUI_API_KEY, list(dict.fromkeys(ids))[:4])}
+
+# ------------------------------------------------------------------ Werkstatt (lokaler Coding-Agent)
+
+# Optionaler Dienst aus dem Compose-Profil "werkstatt" (docs/werkstatt.md). Ohne WERKSTATT_URL antwortet alles mit
+# 404, und das Gerät blendet den Bildschirm aus.
+WERKSTATT_URL = os.environ.get("WERKSTATT_URL", "").rstrip("/")
+WERKSTATT_TOKEN = os.environ.get("WERKSTATT_TOKEN", "")
+VORSCHAU_DIR = Path(os.environ.get("OWUI_INK_VORSCHAU_DIR", "/data/vorschau"))
+WERKSTATT_PATHS = re.compile(r"^(status|tasks|tasks/\d{1,6}(/(message|accept|discard|abort|events|diff))?|revert/\d{1,6})$")
+
+
+@app.api_route("/api/werkstatt/{path:path}", methods=["GET", "POST"])
+async def werkstatt_proxy(path: str, request: Request):
+    # EventSource im Browser kann keinen Header setzen; lesende Ereignisse schützt die Same-Origin-Regel
+    if not (request.method == "GET" and path.endswith("/events")):
+        _require_header(request)
+    if not WERKSTATT_URL:
+        return JSONResponse({"configured": False, "detail": "Werkstatt ist nicht eingerichtet"}, status_code=404)
+    if not WERKSTATT_PATHS.match(path):
+        raise HTTPException(404, "Unbekannter Werkstatt-Pfad")
+    headers = {"Content-Type": "application/json"}
+    if WERKSTATT_TOKEN:
+        headers["Authorization"] = f"Bearer {WERKSTATT_TOKEN}"
+    body = await request.body() if request.method == "POST" else None
+    params = {k: v for k, v in request.query_params.items() if k in ("limit", "log")}
+    client = _owui_client()
+    try:
+        upstream = await client.send(client.build_request(request.method, f"{WERKSTATT_URL}/{path}", headers=headers,
+                                                          params=params, content=body or None), stream=True)
+    except httpx.HTTPError as e:
+        return JSONResponse({"configured": True, "detail": f"Werkstatt nicht erreichbar: {type(e).__name__}"},
+                            status_code=502)
+
+    async def relay():
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        except httpx.HTTPError:
+            pass
+        finally:
+            await upstream.aclose()
+
+    return StreamingResponse(relay(), status_code=upstream.status_code,
+                             media_type=upstream.headers.get("content-type"),
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.get("/vorschau")
+def vorschau_root():
+    return RedirectResponse("/vorschau/")
+
+
+@app.get("/vorschau/{path:path}")
+def vorschau(path: str):
+    """Vorschau aus der Werkstatt: das virtuelle Gerät mit dem Stand der zuletzt geprüften Aufgabe."""
+    base = VORSCHAU_DIR.resolve()
+    target = (base / (path or "index.html")).resolve()
+    if target.is_dir():
+        target = target / "index.html"
+    if base not in target.parents or not target.is_file():
+        raise HTTPException(404, "Keine Vorschau vorhanden")
+    return FileResponse(target)
+
 
 @app.on_event("shutdown")
 async def _close_clients():

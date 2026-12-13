@@ -22,6 +22,7 @@
 #include "owui/word_suggest.h"
 #include "owui/quick_actions.h"
 #include "owui/stream_filter.h"
+#include "owui/workshop.h"
 
 namespace owui {
 
@@ -110,6 +111,7 @@ enum Dirty : uint32_t {
     kDirtyNotice = 4096,     // kurze Meldung für die UI (TakeNotice), z. B. „Notiz gespeichert“
     kDirtyPhoto = 8192,      // Foto vom Handy angekommen oder verworfen
     kDirtyBooks = 16384,     // Bücherliste oder Kapitel geladen
+    kDirtyWorkshop = 32768,  // Werkstatt: Liste, offene Aufgabe oder Verfügbarkeit geändert
 };
 
 class AppController {
@@ -188,6 +190,21 @@ public:
     struct Chapter { std::string book_id; int index = -1; std::string text; bool loading = false, failed = false; };
     const Chapter& chapter() const { return chapter_; }
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
+    // Werkstatt: Aufträge an den lokalen Coding-Agenten (über den Hub, siehe docs/werkstatt.md)
+    void CheckWorkshop();                          // meldet der Hub eine Werkstatt? (Start, dann alle 10 min)
+    bool workshop_available() const { return ws_available_; }
+    void LoadWorkshop();                           // Aufgabenliste
+    void OpenWorkshopTask(const std::string& id);  // Details laden und live mitlesen
+    void CloseWorkshopTask();
+    void WorkshopSubmit(std::string text);         // neuer Auftrag; danach ist er die offene Aufgabe
+    void WorkshopReply(std::string text);          // Nachbessern der offenen Aufgabe
+    void WorkshopAction(const std::string& action);  // accept | discard | abort | revert (offene Aufgabe)
+    const std::vector<WorkshopTask>& workshop_tasks() const { return ws_tasks_; }
+    const std::string& workshop_preview() const { return ws_preview_; }
+    const std::optional<WorkshopDetail>& workshop_task() const { return ws_task_; }
+    bool workshop_loading() const { return ws_list_req_ != 0 || (ws_task_req_ != 0 && !ws_task_); }
+    bool workshop_busy() const { return ws_action_req_ != 0; }
+    std::string WorkshopPreviewUrl() const;        // Vorschau im Hub (für den QR-Code)
     // „Notiz: …“ gesprochen oder getippt → als Notiz speichern statt fragen
     static bool IsNotePrefix(std::string_view text, std::string* rest);
     void Tick(int64_t now_ms);            // regelmäßig aus der UI-Schleife (liest laufende Antworten mit)
@@ -398,6 +415,22 @@ private:
     void QueueNote(const std::string& id, const std::string& title, const std::string& md);
     void FlushNotes();
     void SetNotice(std::string t) { notice_ = std::move(t); Notify(kDirtyNotice); }
+    // Werkstatt
+    bool ws_available_ = false;
+    int64_t ws_check_due_ = -1;
+    std::vector<WorkshopTask> ws_tasks_;
+    std::string ws_preview_, ws_open_id_;
+    std::optional<WorkshopDetail> ws_task_;
+    uint32_t ws_list_req_ = 0, ws_task_req_ = 0, ws_action_req_ = 0, ws_events_req_ = 0, ws_check_req_ = 0;
+    bool ws_refetch_ = false;
+    int64_t ws_events_due_ = -1;  // Ereignisstrom neu aufbauen (nach Abbruch, solange die Aufgabe läuft)
+    HttpHead ws_events_head_;
+    SseParser ws_sse_{[this](const SseEvent& e) { OnWorkshopEvent(e); }};
+    void FetchWorkshopTask();
+    void StartWorkshopEvents();
+    void OnWorkshopEvent(const SseEvent& e);
+    void WorkshopPost(const std::string& path, std::string body);
+    void TickWorkshop(int64_t now_ms);
 };
 
 // multipart/form-data mit einer Datei (für die Transkription), optional mit Textfeld "language"

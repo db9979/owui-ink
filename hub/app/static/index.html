@@ -45,6 +45,14 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 #books .row,#pair .row,#selftest .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:10px 0;align-items:center}
 #books .row b,#pair .row b,#selftest .row b{display:block}#books .row small,#pair .row small,#selftest .row small{color:#666}
 #wfilter{font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:6px 9px;min-width:200px}
+#werk .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+#werk button,#werk a.btn{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px;color:#111;text-decoration:none;display:inline-flex;align-items:center}
+#werk button.primary{background:#111;color:#fff}#werk .msg{font-size:13px;color:#444}
+#werk textarea{width:100%;box-sizing:border-box;height:70px;font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:7px 9px;margin-top:10px}
+#werk .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:10px 0;align-items:center;cursor:pointer}
+#werk .row b{display:block}#werk .row small{color:#666}#werk .row.sel{background:#F4F4F2}
+#wdetail pre{background:#F4F4F2;border-radius:8px;padding:10px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap}
+#wdetail .checks span{margin-right:12px;font-size:13px}
 </style>
 </head>
 <body>
@@ -103,6 +111,13 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 <div id="spmodels" class="bar"></div>
 <div class="bar"><button id="spgo">Vergleichen</button><span class="msg" id="spmsg" aria-live="polite"></span></div>
 <div id="splist"></div></div>
+</div>
+<div class="card" id="werk" hidden><h2>Werkstatt <span class="tag">lokaler Agent</span></h2>
+<p>Aufträge an den Coding-Agenten auf deinem Server (eigene KI, keine Cloud). Geprüfte Änderungen erscheinen sofort in der <a href="vorschau/">Vorschau</a>, aufs echte Gerät kommen sie erst nach „Übernehmen“ als signiertes Update.</p>
+<textarea id="wtext" placeholder="z. B.: Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“"></textarea>
+<div class="bar"><button class="primary" id="wgo">Auftrag geben</button><span class="msg" id="wmsg" aria-live="polite"></span></div>
+<div id="wlist2"></div>
+<div id="wdetail" hidden></div>
 </div>
 <div class="card" id="pair"><h2>Gerät koppeln</h2>
 <p>Für die Ersteinrichtung: Adressen eintragen, unter denen das Gerät deine OpenWebUI erreicht (nicht die interne Docker-Adresse), dann einen Code erzeugen. Am Gerät auf der Einrichtungsseite „Mit Hub koppeln“ wählen und Hub-Adresse und Code eingeben. Das Gerät bekommt Adressen, API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p>
@@ -389,6 +404,65 @@ $('bfile').onchange = async () => {
   $('bfile').value = '';
   bload();
 };
+const WSTATE = {wartet: '⏳', arbeitet: '⚙️', 'prüft': '🧪', bereit: '✅', fehlgeschlagen: '✗', 'übernimmt': '⬆️', 'übernommen': '✔', verworfen: '–'};
+let wsel = null, wes = null;
+async function wapi(path, opt = {}) {
+  const r = await fetch('/api/werkstatt/' + path, {...opt, headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, cache: 'no-store'});
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(d.detail || r.status), {status: r.status}); }
+  return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();
+}
+async function wload() {
+  let d;
+  try { d = await wapi('tasks'); } catch (e) { $('werk').hidden = e.status === 404; if (e.status !== 404) $('wmsg').textContent = 'Werkstatt: ' + e.message; return; }
+  $('werk').hidden = false;
+  const list = $('wlist2'); list.textContent = '';
+  for (const t of d.tasks) {
+    const row = document.createElement('div'); row.className = 'row' + (t.id === wsel ? ' sel' : '');
+    const a = document.createElement('div'); const b = document.createElement('b'); b.textContent = `#${t.id} ${t.title}`;
+    const sm = document.createElement('small'); sm.textContent = `${WSTATE[t.state] || ''} ${t.state}${t.detail ? ' – ' + t.detail : ''}`;
+    a.append(b, sm); const c = document.createElement('small'); c.textContent = d.preview === t.id ? 'in der Vorschau' : '';
+    row.append(a, c); row.onclick = () => wopen(t.id); list.append(row);
+  }
+  if (wsel) wshow(await wapi('tasks/' + wsel + '?log=200'));
+}
+function wopen(id) {
+  wsel = id; if (wes) wes.close();
+  wes = new EventSource('/api/werkstatt/tasks/' + id + '/events');  // Browser schickt die Hub-Anmeldung mit
+  let pending = null;
+  const refresh = () => { clearTimeout(pending); pending = setTimeout(wload, 300); };
+  wes.addEventListener('task', refresh); wes.addEventListener('line', refresh);
+  wload();
+}
+function wshow(t) {
+  const el = $('wdetail'); el.hidden = false; el.textContent = '';
+  const h = document.createElement('h3'); h.style.cssText = 'margin:14px 0 4px;font-size:15px'; h.textContent = `#${t.id} ${t.title} – ${t.state}`;
+  el.append(h);
+  if (t.summary) { const p = document.createElement('p'); p.textContent = t.summary; el.append(p); }
+  if (t.files.length) { const p = document.createElement('p'); p.className = 'msg';
+    p.textContent = `${t.files_total} Datei(en), +${t.add} −${t.del}: ` + t.files.map(f => f.path).join(', ') + (t.tests_changed ? ' · ⚠ Tests geändert' : ''); el.append(p); }
+  if (t.checks.length) { const c = document.createElement('div'); c.className = 'checks';
+    for (const x of t.checks) { const s = document.createElement('span'); s.textContent = `${x.ok ? '✓' : '✗'} ${x.stage} (${x.secs} s)`; c.append(s); } el.append(c); }
+  const log = document.createElement('pre'); log.textContent = t.log.join('\n') + (t.check_log ? '\n\n' + t.check_log : ''); el.append(log);
+  const bar = document.createElement('div'); bar.className = 'bar';
+  const btn = (label, fn, primary) => { const b = document.createElement('button'); b.textContent = label; if (primary) b.className = 'primary'; b.onclick = fn; bar.append(b); };
+  const act = (path, body) => async () => { try { await wapi(path, {method: 'POST', body: JSON.stringify(body || {})}); wload(); } catch (e) { $('wmsg').textContent = e.message; } };
+  if (t.actions.includes('accept')) btn('Übernehmen', () => { if (confirm('Änderung nach main übernehmen und als Update fürs Gerät bauen?')) act(`tasks/${t.id}/accept`)(); }, true);
+  if (t.actions.includes('message')) btn('Nachbessern …', () => { const x = prompt('Was soll der Agent noch ändern?'); if (x) act(`tasks/${t.id}/message`, {text: x})(); });
+  if (t.actions.includes('discard')) btn('Verwerfen', act(`tasks/${t.id}/discard`));
+  if (t.actions.includes('abort')) btn('Abbrechen', act(`tasks/${t.id}/abort`));
+  if (t.actions.includes('revert')) btn('Zurücknehmen', () => { if (confirm('Diese Änderung mit einer neuen Aufgabe zurücknehmen?')) act(`revert/${t.id}`)(); });
+  if (t.preview) { const a = document.createElement('a'); a.className = 'btn'; a.href = 'vorschau/'; a.target = '_blank'; a.textContent = 'Vorschau öffnen'; bar.append(a); }
+  if (t.files.length) btn('Ganzer Diff', async () => { log.textContent = await wapi(`tasks/${t.id}/diff`); });
+  el.append(bar);
+}
+$('wgo').onclick = async () => {
+  const text = $('wtext').value.trim(); if (!text) return;
+  $('wgo').disabled = true;
+  try { const t = await wapi('tasks', {method: 'POST', body: JSON.stringify({text})}); $('wtext').value = ''; $('wmsg').textContent = 'Auftrag angenommen'; wopen(t.id); }
+  catch (e) { $('wmsg').textContent = e.message; }
+  $('wgo').disabled = false;
+};
+wload();
 mload().then(rload);
 bload();
 pload();

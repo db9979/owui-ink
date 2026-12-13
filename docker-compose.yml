@@ -10,7 +10,10 @@ services:
     build: { context: ., dockerfile: docker/Dockerfile.hub }
     image: ghcr.io/db9979/owui-ink-hub:latest
     ports: ["8800:8000"]
-    volumes: ["./dist/firmware:/data/firmware:ro"]
+    volumes: ["./dist/firmware:/data/firmware:ro", "hub-data:/data"]
+    environment:
+      WERKSTATT_URL: ${WERKSTATT_URL:-}       # http://werkstatt:8090, wenn das Profil "werkstatt" läuft
+      WERKSTATT_TOKEN: ${WERKSTATT_TOKEN:-}
     restart: unless-stopped
 
   build:
@@ -40,3 +43,29 @@ services:
       AUDIO_TTS_OPENAI_API_BASE_URL: http://mock:9100/v1
       AUDIO_TTS_OPENAI_API_KEY: mock
       WEBUI_SECRET_KEY: testbed-only
+
+  # Werkstatt: lokaler Coding-Agent, baut und prüft Änderungen und legt signierte Updates für den Hub ab.
+  #   docker compose --profile hub --profile werkstatt up -d     (Einrichtung: docs/werkstatt.md)
+  werkstatt:
+    profiles: ["werkstatt"]
+    build: { context: ., dockerfile: docker/Dockerfile.werkstatt }
+    image: ghcr.io/db9979/owui-ink-werkstatt:latest
+    environment:
+      WERKSTATT_REPO: ${WERKSTATT_REPO:-}
+      WERKSTATT_GIT_TOKEN: ${WERKSTATT_GIT_TOKEN:-}
+      WERKSTATT_LLM_URL: ${WERKSTATT_LLM_URL:-}
+      WERKSTATT_LLM_KEY: ${WERKSTATT_LLM_KEY:-}
+      WERKSTATT_MODEL: ${WERKSTATT_MODEL:-}
+      WERKSTATT_TOKEN: ${WERKSTATT_TOKEN:-}
+      OTA_SIGNING_KEY: ${OTA_SIGNING_KEY:-}
+      WERKSTATT_VORSCHAU: /hubdata/vorschau
+      WERKSTATT_FIRMWARE: /hubdata/firmware
+    volumes:
+      - werkstatt-data:/data/werkstatt
+      - hub-data:/hubdata
+      - ./dist/firmware:/hubdata/firmware   # derselbe Ordner, aus dem der Hub die Updates anbietet
+    restart: unless-stopped
+
+volumes:
+  werkstatt-data:
+  hub-data:

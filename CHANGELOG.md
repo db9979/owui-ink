@@ -2,6 +2,31 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.15.0] – 2026-12-13
+
+### Hinzugefügt
+- **Werkstatt: OWUI Ink vom Gerät aus weiterentwickeln** – ohne externe KI ([`docs/werkstatt.md`](docs/werkstatt.md)).
+  - **Container `owui-ink-werkstatt`** mit dem Coding-Agenten opencode, der dein eigenes Modell über OpenWebUI
+    nutzt, sowie ESP-IDF, Emscripten und Playwright für die Prüfungen. Veröffentlicht für amd64 und arm64.
+  - **Werkstatt-Dienst:** Aufträge in der Warteschlange; je Auftrag ein Zweig auf deinem Gitea. Live-Statuszeilen
+    zeigen, was der Agent liest, ändert und ausführt. Die Prüfungen sind Host-Tests, Hub-Tests, Simulator, WASM, E2E
+    und IDF-Build; das Prüfskript kommt immer vom Stand `main`. Schlägt eine Prüfung fehl, bessert der Agent einmal
+    automatisch nach. Ändert ein Auftrag Tests, erscheint ein Hinweis.
+  - **Sofort im virtuellen Gerät:** Bestandene Aufträge erscheinen im Hub unter `/vorschau/`; `/device/` bleibt
+    stabil.
+  - **Übernehmen:** Rebase, neue Version, erneute Prüfung, Merge und Push. Danach wird die Firmware signiert und
+    als OTA-Update bereitgestellt. Dazu kommen Nachbessern, Verwerfen, Abbrechen und Zurücknehmen (`git revert` als
+    neuer, geprüfter Auftrag).
+  - **Bildschirm „Werkstatt“ am Gerät** (*Einstellungen → Werkstatt*, nur wenn der Hub sie meldet): Aufträge
+    tippen oder diktieren, live mitlesen, QR-Code zur Vorschau, Übernehmen mit zweitem Tippen.
+  - **Hub-Karte „Werkstatt“** mit Live-Verlauf und ganzem Diff. Der Hub reicht `/api/werkstatt/*` zur
+    Werkstatt durch.
+  - **Sicherheit:** Der Agent läuft als eigener Nutzer ohne Schlüssel, ohne Push, ohne Netz-Werkzeuge und mit
+    eng begrenzter Shell. Gitea-Token und OTA-Schlüssel kennt nur der Dienst.
+- `tools/bump_version.py` setzt die Version an allen Stellen und bricht ab, wenn dabei eine Datei leer würde.
+  `tools/addstr.py` fügt UI-Texte (DE/EN) ein.
+- `AGENTS.md`: Projektregeln für Coding-Agenten.
+
 ## [0.14.2] – 2026-12-13
 
 ### Geändert

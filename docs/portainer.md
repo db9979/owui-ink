@@ -43,6 +43,14 @@ Updates: Stack öffnen → **Pull and redeploy** (Häkchen *Re-pull image* setze
 | `HUB_TAG` | nein | `latest` | Image-Version, z. B. `0.2.0` für eine feste Version |
 | `TZ` | nein | `Europe/Berlin` | Zeitzone für Logs und Anzeige |
 
+## Werkstatt (optional)
+
+Mit dem Stack [`deploy/portainer/docker-compose.werkstatt.yml`](../deploy/portainer/docker-compose.werkstatt.yml)
+läuft neben dem Hub ein lokaler Coding-Agent, mit dem du OWUI Ink vom Gerät aus weiterentwickelst. Er nutzt dein
+eigenes Modell, kein externes. Die zusätzlichen Variablen (`WERKSTATT_TOKEN`, `WERKSTATT_REPO`, `WERKSTATT_GIT_TOKEN`,
+`WERKSTATT_LLM_URL`, `WERKSTATT_LLM_KEY`, `WERKSTATT_MODEL`, `OTA_SIGNING_KEY`) und das Sicherheitsmodell stehen in
+[`werkstatt.md`](werkstatt.md).
+
 ## Update-Button im Hub
 
 Oben auf der Hub-Startseite steht die laufende Version. Gibt es ein neueres Release, erscheint **Jetzt aktualisieren**.

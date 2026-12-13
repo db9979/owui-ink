@@ -186,6 +186,24 @@ def _note_by_id(nid):
     return next((n for n in MOCK_NOTES if n["id"] == nid), None)
 
 
+def _agent_demo(req):
+    """Anfrage eines Coding-Agenten mit dem Auftrag „WERKSTATT-DEMO <datei> <text>“? -> (datei, text)."""
+    if not req.get("tools"):
+        return None
+    names = {(t.get("function") or {}).get("name") for t in req["tools"]}
+    if "write" not in names:
+        return None
+    for m in req.get("messages") or []:
+        c = m.get("content")
+        if isinstance(c, list):
+            c = " ".join(p.get("text", "") for p in c if isinstance(p, dict))
+        if m.get("role") == "user" and isinstance(c, str) and "WERKSTATT-DEMO " in c:
+            rest = c.split("WERKSTATT-DEMO ", 1)[1].strip().split(" ", 1)
+            if len(rest) == 2:
+                return rest[0], rest[1].splitlines()[0]
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "mock-owui/0.1"
     token_delay = 0.02
@@ -339,6 +357,9 @@ class Handler(BaseHTTPRequestHandler):
                                         for m in req.get("messages") or [])
             if path == "/api/chat/completions" and req.get("session_id") and "parent_id" in req:
                 return self._native(req)
+            demo = _agent_demo(req)
+            if demo:
+                return self._agent_reply(req, demo)
             if req.get("stream"):
                 web = bool((req.get("features") or {}).get("web_search"))
                 return self._stream(req.get("model", "mock-llm"), sources=web and path.startswith("/api/"))
@@ -383,6 +404,34 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=_native_run, args=(chat, mid, um.get("content", ""), web, self.token_delay),
                          daemon=True).start()
         return self._json(200, {"status": True, "run_ids": [str(uuid.uuid4())], "chat_id": cid})
+
+    def _agent_reply(self, req, demo):
+        """Werkstatt-Agent nachspielen: erst ein Werkzeugaufruf `write`, nach dessen Ergebnis eine Zusammenfassung."""
+        path, text = demo
+        model = req.get("model", "mock-llm")
+        done_tool = any(m.get("role") == "tool" for m in req.get("messages") or [])
+        if done_tool:
+            delta, finish = {"role": "assistant", "content": f"Fertig: {path} angelegt."}, "stop"
+        else:
+            args = json.dumps({"filePath": path, "content": text + "\n"}, ensure_ascii=False)
+            delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_demo", "type": "function",
+                                                           "function": {"name": "write", "arguments": args}}]}
+            finish = "tool_calls"
+        if not req.get("stream"):
+            msg = dict(delta)
+            if "tool_calls" in msg:
+                msg["tool_calls"] = [{k: v for k, v in c.items() if k != "index"} for c in msg["tool_calls"]]
+            return self._json(200, {"id": "chatcmpl-mock", "object": "chat.completion", "model": model,
+                                    "choices": [{"index": 0, "finish_reason": finish, "message": msg}]})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for chunk in ({"choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
+                      {"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]}):
+            chunk.update({"id": "chatcmpl-mock", "object": "chat.completion.chunk", "model": model})
+            self.wfile.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
 
     def _stream(self, model, sources=False):
         self.send_response(200)

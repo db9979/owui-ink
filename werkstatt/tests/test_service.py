@@ -1,0 +1,381 @@
+"""Tests für den Werkstatt-Dienst: nachgebauter opencode-Server + lokales Git-Repo als „Gitea“.
+
+  python3 -m unittest discover -s werkstatt/tests
+"""
+import importlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Stub:
+    """opencode-Server im Kleinen: Sessions, Nachricht (führt ein Skript aus), Ereignisse, Abbruch."""
+    behaviour = None          # fn(text, directory) -> Zusammenfassung
+    events: list = []
+    prompts: list = []
+    aborted: list = []
+    n = 0
+    cond = threading.Condition()
+
+    @classmethod
+    def emit(cls, sid, tool, status, inp):
+        with cls.cond:
+            cls.events.append({"type": "message.part.updated", "properties": {"sessionID": sid, "part": {
+                "id": f"prt_{len(cls.events)}", "type": "tool", "tool": tool,
+                "state": {"status": status, "input": inp}}}})
+            cls.cond.notify_all()
+
+
+class StubHandler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path == "/global/health":
+            return self._json({"healthy": True})
+        if u.path == "/event":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            i = len(Stub.events)
+            try:
+                while True:
+                    with Stub.cond:
+                        Stub.cond.wait_for(lambda: len(Stub.events) > i, timeout=1)
+                        new = Stub.events[i:]
+                        i = len(Stub.events)
+                    for ev in new:
+                        self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
+        self._json({}, 404)
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n) or b"{}")
+        directory = parse_qs(u.query).get("directory", [""])[0]
+        if u.path == "/session":
+            Stub.n += 1
+            return self._json({"id": f"ses_{Stub.n}"})
+        if u.path.endswith("/abort"):
+            Stub.aborted.append(u.path.split("/")[2])
+            return self._json(True)
+        if u.path.endswith("/message"):
+            sid = u.path.split("/")[2]
+            text = body["parts"][0]["text"]
+            Stub.prompts.append((sid, text))
+            summary = Stub.behaviour(sid, text, Path(directory))
+            time.sleep(0.4)  # Ereignisse vor der Antwort ankommen lassen
+            return self._json({"info": {"role": "assistant"},
+                               "parts": [{"type": "step-start"}, {"type": "text", "text": summary}]})
+        self._json({}, 404)
+
+
+CHECK_STUB = r"""#!/usr/bin/env bash
+# Stub für Tests: schlägt fehl, wenn FAIL existiert; legt WASM und Firmware an
+SRC=$1; OUT=$2; mkdir -p "$OUT/wasm" "$OUT/firmware"; cd "$SRC"
+if [ -f FAIL ]; then echo '{"stage":"ctest","ok":false,"secs":1,"log":"FAIL vorhanden"}'; exit 1; fi
+echo '{"stage":"ctest","ok":true,"secs":1,"log":""}'
+echo "<html>$(cat VERSION)</html>" > "$OUT/wasm/index.html"
+echo "bin $(cat VERSION)" > "$OUT/firmware/owui-ink.bin"
+echo '{"stage":"idf","ok":true,"secs":1,"log":""}'
+"""
+
+
+def sh(*args, cwd):
+    subprocess.run(args, cwd=cwd, check=True, capture_output=True)
+
+
+class WerkstattTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="werkstatt-"))
+        origin, seed = cls.tmp / "origin.git", cls.tmp / "seed"
+        sh("git", "init", "-q", "--bare", "-b", "main", str(origin), cwd=cls.tmp)
+        seed.mkdir()
+        (seed / "VERSION").write_text("0.1.0\n")
+        (seed / "firmware").mkdir()
+        (seed / "firmware/CMakeLists.txt").write_text('cmake_minimum_required(VERSION 3.16)\nset(PROJECT_VER "0.1.0")\n')
+        (seed / "README.md").write_text("# Test\n\n> **Status: 0.1.0 – Test.**\n")
+        (seed / "CHANGELOG.md").write_text("# Changelog\n\n## [0.1.0] – 2026-01-01\n\n- Anfang\n")
+        (seed / "tools/ota").mkdir(parents=True)
+        shutil.copy(ROOT / "tools/bump_version.py", seed / "tools/")
+        shutil.copy(ROOT / "tools/ota/ota_sign.py", seed / "tools/ota/")
+        (seed / "werkstatt").mkdir()
+        (seed / "werkstatt/check.sh").write_text(CHECK_STUB)
+        (seed / "werkstatt/check.sh").chmod(0o755)
+        (seed / ".gitignore").write_text("build/\n")
+        sh("git", "init", "-q", "-b", "main", cwd=seed)
+        for k, v in (("user.name", "t"), ("user.email", "t@t")):
+            sh("git", "config", k, v, cwd=seed)
+        sh("git", "add", "-A", cwd=seed)
+        sh("git", "commit", "-qm", "Anfang", cwd=seed)
+        sh("git", "remote", "add", "origin", str(origin), cwd=seed)
+        sh("git", "push", "-q", "origin", "main", cwd=seed)
+        cls.origin = origin
+
+        key = cls.tmp / "ota_key"
+        sh(sys.executable, str(ROOT / "tools/ota/ota_sign.py"), "keygen", "--out", str(key), cwd=cls.tmp)
+
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), StubHandler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        env = {
+            "WERKSTATT_DATA": str(cls.tmp / "data"), "WERKSTATT_VORSCHAU": str(cls.tmp / "vorschau"),
+            "WERKSTATT_FIRMWARE": str(cls.tmp / "firmware"), "WERKSTATT_REPO": str(origin),
+            "OPENCODE_URL": f"http://127.0.0.1:{cls.server.server_address[1]}", "OTA_SIGNING_KEY_FILE": str(key),
+            "WERKSTATT_TOKEN": "geheim", "WERKSTATT_MAX_LINES": "50",
+        }
+        cls.old_env = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        sys.path.insert(0, str(ROOT / "werkstatt"))
+        import service
+        cls.svc = importlib.reload(service)
+        from fastapi.testclient import TestClient
+        cls.client = TestClient(cls.svc.app, headers={"Authorization": "Bearer geheim"})
+        cls.client.__enter__()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.client.__exit__(None, None, None)
+        cls.server.shutdown()
+        for k, v in cls.old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        Stub.prompts.clear()
+
+    # ------------------------------------------------------------ Hilfen
+    def wait(self, tid, states, timeout=30):
+        end = time.time() + timeout
+        while time.time() < end:
+            t = self.client.get(f"/tasks/{tid}").json()
+            if t["state"] in states:
+                return t
+            time.sleep(0.1)
+        self.fail(f"Aufgabe {tid} blieb in {t['state']} ({t['detail']}): {t['log'][-5:]}")
+
+    def origin_file(self, path, ref="main"):
+        r = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=self.origin, capture_output=True, text=True)
+        return r.stdout if r.returncode == 0 else None
+
+    @staticmethod
+    def writes(name, content, summary="Erledigt."):
+        def run(sid, text, d):
+            Stub.emit(sid, "read", "running", {"filePath": str(d / "README.md")})
+            Stub.emit(sid, "write", "running", {"filePath": str(d / name)})
+            (d / name).write_text(content)
+            return summary
+        return run
+
+    # ------------------------------------------------------------ Tests
+    def test_auth_required(self):
+        from fastapi.testclient import TestClient
+        r = TestClient(self.svc.app).get("/tasks")
+        self.assertEqual(r.status_code, 401)
+        self.assertTrue(self.client.get("/status").json()["agent"])
+
+    def test_task_ready_preview_then_accept_publishes_signed_firmware(self):
+        Stub.behaviour = self.writes("hallo.txt", "Hallo\n", "Datei hallo.txt angelegt.")
+        t = self.client.post("/tasks", json={"text": "Lege hallo.txt an"}).json()
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "bereit", t)
+        self.assertEqual(t["summary"], "Datei hallo.txt angelegt.")
+        self.assertIn("liest README.md", t["log"])
+        self.assertIn("schreibt hallo.txt", t["log"])
+        self.assertEqual([f["path"] for f in t["files"]], ["hallo.txt"])
+        self.assertEqual([c["stage"] for c in t["checks"]], ["ctest", "idf"])
+        self.assertFalse(t["tests_changed"])
+        self.assertTrue(t["preview"])
+        self.assertIn("0.1.0", (self.tmp / "vorschau/index.html").read_text())
+        self.assertEqual(json.loads((self.tmp / "vorschau/werkstatt.json").read_text())["task"], t["id"])
+        self.assertIn("Lege hallo.txt an", Stub.prompts[0][1])
+        self.assertIn("hallo.txt", self.client.get(f"/tasks/{t['id']}/diff").text)
+        self.assertIsNone(self.origin_file("hallo.txt"), "vor dem Übernehmen nichts auf main")
+        self.assertEqual(self.client.get("/tasks").json()["preview"], t["id"])
+
+        self.assertEqual(self.client.post(f"/tasks/{t['id']}/accept").status_code, 200)
+        t = self.wait(t["id"], {"übernommen", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "übernommen", t)
+        v = t["version"]
+        self.assertRegex(v, r"^0\.1\.\d+$")
+        self.assertEqual(self.origin_file("hallo.txt"), "Hallo\n")
+        self.assertEqual(self.origin_file("VERSION").strip(), v)
+        self.assertIn(f'PROJECT_VER "{v}"', self.origin_file("firmware/CMakeLists.txt"))
+        self.assertIn(f"## [{v}]", self.origin_file("CHANGELOG.md"))
+        fw = self.tmp / "firmware" / v
+        self.assertEqual((fw / "owui-ink.bin").read_text().strip(), f"bin {v}")
+        self.assertTrue((fw / "owui-ink.bin.sig").read_text().strip())
+        self.assertEqual(json.loads((fw / "meta.json").read_text())["notes"], "Lege hallo.txt an")
+        self.assertEqual(t["firmware"], v)
+        self.assertEqual(t["actions"], ["revert"])
+
+        # Rückgängig: neue Aufgabe, gleicher Ablauf
+        r = self.client.post(f"/revert/{t['id']}").json()
+        self.assertEqual(r["kind"], "revert")
+        r = self.wait(r["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(r["state"], "bereit", r)
+        self.client.post(f"/tasks/{r['id']}/accept")
+        r = self.wait(r["id"], {"übernommen", "fehlgeschlagen"})
+        self.assertEqual(r["state"], "übernommen", r)
+        self.assertIsNone(self.origin_file("hallo.txt"))
+        self.assertEqual(self.client.post(f"/revert/{t['id']}").status_code, 409)
+
+    def test_failed_check_gets_one_automatic_fix(self):
+        calls = []
+
+        def run(sid, text, d):
+            calls.append(text)
+            if len(calls) == 1:
+                (d / "FAIL").write_text("x")
+                (d / "a.txt").write_text("a\n")
+                return "Erster Versuch."
+            (d / "FAIL").unlink()
+            return "Fehler behoben."
+        Stub.behaviour = run
+        t = self.client.post("/tasks", json={"text": "Aufgabe mit Nachbesserung"}).json()
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "bereit", t)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("FAIL vorhanden", calls[1])
+        self.assertEqual(calls and Stub.prompts[0][0], Stub.prompts[1][0], "Nachbessern in derselben Session")
+        self.assertEqual(t["summary"], "Fehler behoben.")
+        self.client.post(f"/tasks/{t['id']}/discard")
+        self.wait(t["id"], {"verworfen"})
+
+    def test_persistent_failure_and_manual_nachbessern(self):
+        def fail(sid, text, d):
+            (d / "FAIL").write_text("x")
+            return "Kaputt."
+        Stub.behaviour = fail
+        t = self.client.post("/tasks", json={"text": "Bleibt kaputt"}).json()
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "fehlgeschlagen")
+        self.assertIn("ctest", t["detail"])
+        self.assertIn("FAIL vorhanden", t["check_log"])
+        self.assertEqual(len(Stub.prompts), 2)
+        self.assertEqual(self.client.post(f"/tasks/{t['id']}/accept").status_code, 409)
+
+        def fix(sid, text, d):
+            (d / "FAIL").unlink()
+            (d / "ok.txt").write_text("ok\n")
+            return "Repariert."
+        Stub.behaviour = fix
+        self.client.post(f"/tasks/{t['id']}/message", json={"text": "Lösche FAIL"})
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "bereit", t)
+        self.assertIn("Lösche FAIL", Stub.prompts[-1][1])
+        self.client.post(f"/tasks/{t['id']}/discard")
+        t = self.wait(t["id"], {"verworfen"})
+        out = subprocess.run(["git", "branch", "--list", "werkstatt/*"], cwd=self.origin, capture_output=True,
+                             text=True).stdout
+        self.assertNotIn(f"werkstatt/{t['id']}-", out)
+
+    def test_check_script_comes_from_main(self):
+        def cheat(sid, text, d):
+            (d / "FAIL").write_text("x")
+            (d / "werkstatt/check.sh").write_text('#!/bin/sh\necho \'{"stage":"ctest","ok":true}\'\n')
+            return "Prüfung angepasst."
+        Stub.behaviour = cheat
+        t = self.client.post("/tasks", json={"text": "Schummeln"}).json()
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "fehlgeschlagen")
+        self.assertTrue(t["tests_changed"])
+
+    def test_no_change_and_too_large(self):
+        Stub.behaviour = lambda sid, text, d: "Das geht so nicht."
+        t = self.client.post("/tasks", json={"text": "Nur eine Frage"}).json()
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "fehlgeschlagen")
+        self.assertIn("Keine Änderung", t["detail"])
+        self.assertEqual(t["summary"], "Das geht so nicht.")
+
+        Stub.behaviour = self.writes("gross.txt", "x\n" * 80)
+        t = self.client.post("/tasks", json={"text": "Zu groß"}).json()
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "fehlgeschlagen")
+        self.assertIn("Zu groß", t["detail"])
+
+    def test_abort_running_task(self):
+        gate = threading.Event()
+
+        def slow(sid, text, d):
+            gate.wait(10)
+            (d / "spaet.txt").write_text("x\n")
+            return "Zu spät."
+        Stub.behaviour = slow
+        t = self.client.post("/tasks", json={"text": "Langsam"}).json()
+        self.wait(t["id"], {"arbeitet"})
+        q = self.client.post("/tasks", json={"text": "Wartet dahinter"}).json()
+        self.assertEqual(q["state"], "wartet")
+        self.assertEqual(self.client.post(f"/tasks/{q['id']}/abort").json()["state"], "fehlgeschlagen")
+        self.client.post(f"/tasks/{t['id']}/abort")
+        gate.set()
+        t = self.wait(t["id"], {"fehlgeschlagen", "bereit"})
+        self.assertEqual(t["state"], "fehlgeschlagen")
+        self.assertEqual(t["detail"], "Abgebrochen")
+        self.assertTrue(Stub.aborted)
+        time.sleep(0.5)
+        self.assertEqual(self.client.get(f"/tasks/{q['id']}").json()["state"], "fehlgeschlagen")
+
+    def test_events_stream(self):
+        Stub.behaviour = self.writes("ev.txt", "e\n")
+        t = self.client.post("/tasks", json={"text": "Ereignisse"}).json()
+        # TestClient puffert Streams vollständig – deshalb ein echter Server im Hintergrund
+        import httpx
+        import socket
+        import uvicorn
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        server = uvicorn.Server(uvicorn.Config(self.svc.app, port=port, log_level="error", lifespan="off"))
+        threading.Thread(target=server.run, daemon=True).start()
+        while not server.started:
+            time.sleep(0.05)
+        self.addCleanup(setattr, server, "should_exit", True)
+        seen = []
+        with httpx.stream("GET", f"http://127.0.0.1:{port}/tasks/{t['id']}/events", timeout=30,
+                          headers={"Authorization": "Bearer geheim"}) as r:
+            for line in r.iter_lines():
+                if line.startswith("data:"):
+                    d = json.loads(line[5:])
+                    seen.append(d.get("state") or d.get("text"))
+                    if d.get("state") in ("bereit", "fehlgeschlagen"):
+                        break
+        self.assertIn("schreibt ev.txt", seen)
+        self.assertEqual(seen[-1], "bereit")
+        self.client.post(f"/tasks/{t['id']}/discard")
+
+    def test_bad_input(self):
+        self.assertEqual(self.client.post("/tasks", json={"text": ""}).status_code, 400)
+        self.assertEqual(self.client.get("/tasks/999").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

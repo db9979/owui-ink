@@ -16,6 +16,8 @@
 - **LVGL** 9.5.0 (MIT): wird beim Bauen von GitHub geholt (`firmware/cmake/lvgl.cmake`), nicht im Repo abgelegt.
 - **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern.
 - **Emscripten** (MIT/UIUC): erzeugt WebAssembly und Laufzeit-JavaScript des virtuellen Geräts; die Laufzeit steht unter derselben Lizenz.
+- **opencode** (MIT, Anomaly/SST): Coding-Agent im Werkstatt-Container, per npm in fester Version installiert, nicht im Repo.
+- **Playwright** und Chromium (Apache-2.0 bzw. BSD-3-Clause): E2E-Prüfung im Werkstatt-Container und in der CI, nicht im Repo.
 - **freeink-SDK** (MIT) und **CrossPoint Reader** (MIT): nur als Nachschlagewerk genutzt, kein Code übernommen.
 - Weitere Komponenten (ab Phase 2): minimp3 (CC0), Opus (BSD).
 

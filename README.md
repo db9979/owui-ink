@@ -2,7 +2,7 @@
 
 Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-Ink, optional 4G): ein moderner KI-Sprachassistent für **deine eigene [OpenWebUI](https://github.com/open-webui/open-webui)-Instanz**. Sprechen oder tippen, Antworten lesen und hören, mit deinen Modellen, Assistenten, Werkzeugen und Wissensdatenbanken. Oberfläche auf Deutsch und Englisch.
 
-> **Status: 0.14.2 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
+> **Status: 0.15.0 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
 
 ## Was es kann
 Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
@@ -16,6 +16,7 @@ Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
 - **Ersteinrichtung** am Handy (QR-Code, WLAN-Liste) mit **Kopplung über den Hub** per Code oder Eintragen von Hand; **Verbindung prüfen** im Hub.
 - **Bluetooth-Tastatur** (Bedienlogik, DE/US) und **Freihand fragen** bis zur Sprechpause – Treiber folgen mit der Hardware.
 - **Schnell:** Relay über den Hub, offene Verbindungen, Vorlesen ab dem ersten Teilsatz; Geschwindigkeitsvergleich der Modelle im Hub.
+- **Werkstatt:** OWUI Ink vom Gerät aus weiterentwickeln. Ein lokaler Coding-Agent (opencode mit deinem eigenen Modell, ohne externe KI) setzt Aufträge um, alle Prüfungen laufen, das Ergebnis ist sofort im virtuellen Gerät zu sehen und kommt nach „Übernehmen“ als signiertes Update aufs Gerät ([`docs/werkstatt.md`](docs/werkstatt.md)).
 - **Signierte Firmware-Updates** mit automatischem Rückfall ([`docs/updates.md`](docs/updates.md)).
 
 Geplant bzw. erst auf der Hardware prüfbar:
@@ -38,7 +39,8 @@ Hardware und Inbetriebnahme: [`docs/hardware.md`](docs/hardware.md) · Installat
 | `host/` | Host-Tests des Kerns und PC-Simulator (Screenshots aller Bildschirme) |
 | `web/device/` | virtuelles Gerät: Kern + Oberfläche als WebAssembly, läuft im Hub unter `/device/` |
 | `hub/` | Begleit-Server (FastAPI) |
-| `tools/mock_owui/` | OpenAI-kompatibler Mock für Tests |
+| `werkstatt/`, `AGENTS.md` | Werkstatt: Dienst, Prüfskript, opencode-Konfiguration, Regeln für den Agenten |
+| `tools/` | Mocks für Tests (`mock_owui/`, `mock_werkstatt.py`), OTA-Signatur, `addstr.py` (UI-Texte), `bump_version.py` |
 | `docker/`, `docker-compose.yml` | Build-, Hub-, Mock- und Testbed-Container |
 
 ## Schnellstart (Entwicklung)
@@ -60,6 +62,10 @@ emcmake cmake -S web/device -B build/device -DCMAKE_BUILD_TYPE=Release && cmake 
 python3 tools/mock_owui/mock_owui.py --port 9200 &
 (cd hub && OWUI_URL=http://127.0.0.1:9200 OWUI_API_KEY=test OWUI_INK_DEVICE_DIR=../build/device/dist uvicorn app.main:app --port 8810 &)
 node web/device/tests/e2e.cjs http://127.0.0.1:8810/device/ build/e2e
+```
+Werkstatt-Prüfungen wie im Container (Stufen frei wählbar):
+```bash
+WERKSTATT_STAGES=ctest,hub,sim werkstatt/check.sh . build/check
 ```
 Testbed mit OpenWebUI 0.14.0 und Mock (http://localhost:3000):
 ```bash

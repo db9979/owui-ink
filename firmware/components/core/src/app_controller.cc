@@ -83,7 +83,8 @@ AppController::AppController(Platform& p, AppConfig cfg)
 AppController::~AppController() {
     SaveWords(true);
     p_.audio_out.on_idle = nullptr;
-    for (uint32_t id : {chat_req_, stt_req_, followup_req_, save_req_, chats_req_, open_req_})
+    for (uint32_t id : {chat_req_, stt_req_, followup_req_, save_req_, chats_req_, open_req_, ws_list_req_,
+                        ws_task_req_, ws_action_req_, ws_events_req_, ws_check_req_})
         if (id) p_.http.Cancel(id);
     for (auto& t : tts_)
         if (t.req && !t.done) p_.http.Cancel(t.req);
@@ -796,6 +797,7 @@ void AppController::Tick(int64_t now_ms) {
     if (has_hub() && !photo_ && p_.system.NowMs() >= photo_due_) CheckPhoto();
     if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
     if (hf_active_) TickHandsFree();
+    TickWorkshop(now_ms);
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
         if (t - meeting_chunk_start_ >= kMeetingSegmentMs) MeetingCut(false);

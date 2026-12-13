@@ -127,7 +127,7 @@ void Ui::Impl::RefreshSuggestions() {
     bool rec = app.dictating() && (cs == ConvState::Listening || cs == ConvState::Transcribing);
     std::string state = rec ? std::string(cs == ConvState::Listening ? "L" : "T") : text.empty() ? std::string("F") : std::string("W");
     static const std::vector<std::string> kNone;
-    bool plain = kb_search || kb_note_search || screen == Screen::NoteEdit;
+    bool plain = kb_search || kb_note_search || kb_workshop || screen == Screen::NoteEdit;
     const auto& fu = plain ? kNone : app.follow_ups();  // Suche/Notiz: keine Antwortvorschläge
     if (!rec)
         for (const auto& w : text.empty() ? fu : words) state += "|" + w;
@@ -195,6 +195,17 @@ void Ui::Impl::SubmitKeyboard() {
         Build();
         return;
     }
+    if (kb_workshop) {  // Werkstatt: Auftrag oder Nachbesserung
+        int mode = kb_workshop;
+        kb_workshop = 0;
+        if (mode == 1) app.WorkshopSubmit(t);
+        else app.WorkshopReply(t);
+        ws_detail = true;
+        ws_accept_armed = false;
+        screen = Screen::Workshop;
+        Build();
+        return;
+    }
     if (kb_note_search) {
         kb_note_search = false;
         note_menu_id.clear();
@@ -237,6 +248,9 @@ void Ui::Impl::BuildKeyboard() {
             note_draft.clear();
             note_edit_id.clear();
             screen = Screen::Notes;
+        } else if (kb_workshop) {
+            kb_workshop = 0;
+            screen = Screen::Workshop;
         } else if (kb_note_search) {
             kb_note_search = false;
             screen = Screen::Notes;
@@ -263,7 +277,7 @@ void Ui::Impl::BuildKeyboard() {
 
     // Foto vom Handy: Vorschau über dem Textfeld (nur beim Fragen)
     int ta_y = kStatusH + 104;
-    bool ask = !note_edit && !kb_search && !kb_note_search;
+    bool ask = !note_edit && !kb_search && !kb_note_search && !kb_workshop;
     if (ask && app.photo()) {
         lv_obj_t* ph = Box(root);
         lv_obj_set_pos(ph, kPadX, ta_y);
@@ -288,10 +302,12 @@ void Ui::Impl::BuildKeyboard() {
     lv_obj_set_style_anim_duration(ta, 0, LV_PART_CURSOR);  // kein Blinken (E-Ink)
     lv_obj_set_style_text_color(ta, Muted(), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
-    StrId ph_txt = note_edit ? StrId::NotePlaceholder : kb_note_search ? StrId::NoteSearchHint
+    StrId ph_txt = kb_workshop ? (kb_workshop == 1 ? StrId::WsTaskHint : StrId::WsReplyHint)
+                 : note_edit ? StrId::NotePlaceholder : kb_note_search ? StrId::NoteSearchHint
                  : kb_search ? StrId::SearchChats : StrId::TypeMessage;
     lv_textarea_set_placeholder_text(ta, Tr(ph_txt));
-    const std::string& start = note_edit ? note_draft : kb_note_search ? app.note_query()
+    static const std::string kEmpty;
+    const std::string& start = kb_workshop ? kEmpty : note_edit ? note_draft : kb_note_search ? app.note_query()
                              : kb_search ? app.chat_query() : kb_draft;
     lv_textarea_set_text(ta, start.c_str());
     lv_obj_add_state(ta, LV_STATE_FOCUSED);

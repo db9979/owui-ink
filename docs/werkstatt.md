@@ -1,0 +1,126 @@
+# Werkstatt – OWUI Ink vom Gerät aus weiterentwickeln
+
+Die Werkstatt ist ein **lokaler Coding-Agent** für dieses Projekt. Du gibst am Gerät (oder im Hub) einen Auftrag,
+z. B. „Ändere den Hinweis ‚Halten zum Sprechen‘ in ‚Gedrückt halten‘“. Der Agent ändert den Code, alle Prüfungen
+laufen, und das Ergebnis ist **sofort im virtuellen Gerät** zu sehen (`/vorschau/` im Hub). Aufs **echte Gerät**
+kommt es erst, wenn du **Übernehmen** tippst: dann als signiertes Update per OTA, mit dem gewohnten Rückfall.
+
+Es wird **keine externe KI** benutzt. Der Agent ist [opencode](https://opencode.ai) (MIT) und spricht
+mit deinem eigenen Modell, über deine OpenWebUI oder direkt über einen OpenAI-kompatiblen Endpunkt.
+
+```
+Gerät ──(Hub-Token)──► Hub /api/werkstatt/* ──► Werkstatt-Container
+                                                 ├─ Werkstatt-Dienst (steuert alles, hält die Schlüssel)
+                                                 ├─ opencode serve (Agent, eigener Nutzer, ohne Schlüssel)
+                                                 │     └─► dein Modell (OpenWebUI /api, mit Werkzeugaufrufen)
+                                                 ├─ Arbeitskopie deines Gitea-Repos (Zweig werkstatt/<n>-…)
+                                                 └─ Prüfungen: Host-Tests, Hub-Tests, Simulator, WASM, E2E, IDF-Build
+Ergebnis: WASM → /vorschau/ im Hub · Firmware (signiert) → /data/firmware/<version>/ → OTA
+```
+
+## Einrichtung
+
+### 1. Repo auf deinem Gitea
+- Lege das Repo auf deinem Gitea an, z. B. als Spiegel von GitHub oder per Push.
+- Erstelle einen **Zugriffstoken** mit Schreibrecht nur auf dieses Repo, und zwar für einen eigenen Benutzer, z. B. `werkstatt`. Unter Gitea findest du das unter *Einstellungen → Anwendungen → Token*, Bereich `repository: write`.
+- Ein Schutz von `main` ist möglich. Der Werkstatt-Benutzer muss dann aber per Fast-Forward pushen dürfen.
+
+### 2. Modell für den Agenten
+- Der Agent braucht ein Modell, das **Werkzeugaufrufe** (`tool_calls`) beherrscht, z. B. Qwen3 (Coder) auf deinem DGX.
+- Lege in OpenWebUI dafür ein eigenes Modell bzw. einen eigenen Assistenten an:
+  - **mit Denkmodus**, anders als beim Ink-Assistenten fürs Gerät;
+  - **ohne** in OpenWebUI eingetragene Werkzeuge: Die Werkzeuge bringt opencode selbst mit. OpenWebUI reicht sie bei Anfragen ohne Chat unverändert durch, siehe [`api-compat.md`](api-compat.md) §2.
+- Erzeuge für den Agenten einen **eigenen API-Schlüssel**, am besten unter einem eigenen OpenWebUI-Benutzer, damit du ihn jederzeit sperren kannst.
+
+### 3. Stack in Portainer
+- Nimm statt `deploy/portainer/docker-compose.yml` den Stack
+  [`deploy/portainer/docker-compose.werkstatt.yml`](../deploy/portainer/docker-compose.werkstatt.yml). Er enthält Hub und Werkstatt, die sich das Volume `owui-ink-data` teilen.
+- Die Variablen des Hubs bleiben wie in [`portainer.md`](portainer.md). Dazu kommen:
+
+| Variable | Pflicht | Beispiel | Bedeutung |
+|---|---|---|---|
+| `WERKSTATT_TOKEN` | ja | langes Zufallswort | Hub und Werkstatt teilen es; die Werkstatt nimmt nur Anfragen mit diesem Token an |
+| `WERKSTATT_REPO` | ja | `https://gitea.example.lan/ich/owui-ink.git` | dein Gitea-Repo (HTTPS) |
+| `WERKSTATT_GIT_TOKEN` | ja | `…` | Gitea-Token aus Schritt 1, wird nur vom Dienst benutzt |
+| `WERKSTATT_LLM_URL` | ja | `http://open-webui:8080/api` | OpenAI-kompatibler Endpunkt; bei OpenWebUI mit `/api` |
+| `WERKSTATT_LLM_KEY` | ja | `sk-…` | eigener Schlüssel für den Agenten (Schritt 2) |
+| `WERKSTATT_MODEL` | ja | `qwen3-coder` | Modell-ID wie in OpenWebUI |
+| `OTA_SIGNING_KEY` | für echte Updates | 64 Hex-Zeichen | privater OTA-Schlüssel ([`updates.md`](updates.md)); leer = nur virtuelles Gerät |
+| `WERKSTATT_TAG` | nein | `latest` | Image-Version |
+
+Statt als Variable können die Schlüssel auch als Datei kommen, z. B. Docker-Secrets. Dafür gibt es `WERKSTATT_GIT_TOKEN_FILE`, `OTA_SIGNING_KEY_FILE` und `WERKSTATT_LLM_KEY_FILE`. Die Dateien sollte nur root bzw. der Nutzer `werkstatt` (UID 1101) lesen können. Ist eine davon für den Agenten lesbar, warnt der Container beim Start.
+
+Für Container im selben Docker-Netz wie OpenWebUI schaltest du die auskommentierten `networks:`-Zeilen ein. Die
+Werkstatt hat **keinen Port nach außen**, nur der Hub spricht mit ihr.
+
+Beim ersten Start klont die Werkstatt das Repo. Danach erscheint im Hub die Karte **Werkstatt** und am Gerät unter
+*Einstellungen → Werkstatt* der neue Bildschirm.
+
+Lokal geht es auch mit Compose:
+```bash
+docker compose --profile hub --profile werkstatt up -d --build
+```
+Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
+
+## Bedienung
+
+**Am Gerät** (*Einstellungen → Werkstatt*):
+1. **+ Neuer Auftrag**: Tippe den Auftrag oder diktiere ihn und sende ihn ab.
+2. Der Auftrag zeigt live, was der Agent tut, z. B. „liest ui_keyboard.cc“, „ändert i18n.cc“, „Prüfung wasm: bestanden“.
+3. **bereit**:
+   - Du siehst eine Zusammenfassung, die geänderten Dateien mit ± Zeilen und die Prüfungen ✓/×.
+   - **Vorschau** zeigt einen QR-Code zu `/vorschau/` im Hub. Dort läuft das geänderte Gerät im Browser, ohne dass sich das echte Gerät ändert.
+   - Steht dort „**! Tests geändert**“, hat der Agent Tests oder Prüfskripte angefasst. Sieh dir diese Änderung genau an.
+4. **Übernehmen** (zweimal tippen):
+   - Der Zweig wird auf den aktuellen Stand gebracht und erneut geprüft.
+   - Die Version steigt (Patch-Stufe), die Änderung wird gemergt und nach Gitea gepusht.
+   - Die Firmware wird gebaut und signiert. Das Gerät meldet danach wie gewohnt „Update verfügbar“.
+5. **Nachbessern**: Sag dem Agenten, was noch nicht stimmt. Er arbeitet in derselben Sitzung weiter.
+6. **Verwerfen** löscht den Zweig. **Abbrechen** stoppt einen laufenden Auftrag.
+7. **Zurücknehmen** (bei übernommenen Aufträgen) erzeugt einen neuen Auftrag mit `git revert`, der wieder alle Prüfungen durchläuft.
+
+**Im Hub** (Karte *Werkstatt*) geht dasselbe. Zusätzlich gibt es dort den **ganzen Diff** zum Lesen.
+
+### Gute Aufträge
+- Klein und klar umrissen: ein Text, ein Knopf, eine Einstellung, ein Fehler mit Beschreibung.
+- Nenne, wo es sichtbar ist („im Einstellungsbildschirm“, „im Hub auf der Karte Bücher“).
+- Ein lokales Modell mit rund 30 Milliarden Parametern ist kein erfahrener Entwickler. Die Prüfungen fangen Fehler
+  ab; ein fehlgeschlagener Auftrag kostet nichts. Der Agent bekommt das Prüf-Log einmal automatisch zum Nachbessern.
+
+## Sicherheitsmodell
+- **Der Agent hat keine Schlüssel und kein Push-Recht.**
+  - Er läuft als eigener Linux-Nutzer `agent` und bekommt nur Modell-Adresse, Modell-Schlüssel und Modell-ID.
+  - Er darf nur die Arbeitskopie schreiben.
+  - Shell-Befehle sind bis auf Lesebefehle, `git status/diff/log/show`, `tools/addstr.py` und `werkstatt/quick-check.sh` verboten. Kein `git push`, kein Netzwerk, kein Docker.
+  - Websuche und Webabruf sind aus (`werkstatt/opencode.json`).
+- **`main` ändert nur der Dienst.** Er tut das nach bestandenen Prüfungen und nur nach deinem „Übernehmen“.
+  - Das Prüfskript nimmt der Dienst immer vom Stand `main`, nicht aus dem Zweig. So kann der Agent die Prüfungen nicht abschwächen.
+  - Die Projektregeln für den Agenten stehen in [`AGENTS.md`](../AGENTS.md).
+- **Echtes Gerät:**
+  - Es installiert nur Images mit gültiger Ed25519-Signatur und fällt bei einem misslungenen Start zurück.
+  - Den Signaturschlüssel kennt nur der Dienst-Nutzer `werkstatt`.
+- **Zugriff:**
+  - Das Gerät nutzt sein Hub-Token, die Hub-Seite das Hub-Passwort.
+  - Die Werkstatt prüft zusätzlich `WERKSTATT_TOKEN` und ist nur im Docker-Netz erreichbar.
+- **Grenzen:**
+  - Es läuft ein Auftrag gleichzeitig, die anderen warten in der Schlange.
+  - Ein Lauf darf höchstens 30 min dauern (`WERKSTATT_TIMEOUT`).
+  - Eine Änderung darf höchstens 1500 geänderte Zeilen haben (`WERKSTATT_MAX_LINES`).
+
+## Weitere Einstellungen
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `WERKSTATT_BRANCH` | `main` | Hauptzweig |
+| `WERKSTATT_STAGES` | alle | Prüfstufen, z. B. `ctest,hub,sim,wasm,e2e` ohne IDF-Build (schneller, aber ohne Firmware) |
+| `WERKSTATT_AUTO_FIX` | `1` | automatische Nachbesserungen nach einer fehlgeschlagenen Prüfung |
+| `WERKSTATT_PUSH` | `1` | `0` = nicht nach Gitea pushen (zum Ausprobieren) |
+| `WERKSTATT_TIMEOUT` | `1800` | Sekunden je Lauf |
+| `WERKSTATT_MAX_LINES` | `1500` | größte erlaubte Änderung |
+
+## Entwicklung und Tests
+- Der Dienst wird mit einem nachgebauten opencode und einem lokalen Git-Repo getestet:
+  `python -m unittest werkstatt.tests.test_service`.
+- `tools/mock_werkstatt.py` spielt die Werkstatt für Hub und virtuelles Gerät nach. Der E2E-Test
+  (`web/device/tests/e2e.cjs`) gibt damit einen Auftrag, wartet auf „bereit“, öffnet die Vorschau und übernimmt.
+- `tools/mock_owui` kann einen einfachen Werkzeugaufruf vorspielen: Eine Nachricht mit `WERKSTATT-DEMO <pfad> <text>` lässt den echten opencode eine Datei schreiben.
+- Die CI baut das Werkstatt-Image und prüft die eingebauten Werkzeuge. Veröffentlicht wird es beim Release als `ghcr.io/db9979/owui-ink-werkstatt` (amd64 und arm64).

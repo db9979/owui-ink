@@ -909,6 +909,63 @@ int main(int argc, char** argv) {
         std::printf("Tastatur/Freihand-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
+    {
+        // Werkstatt: Auftrag vom Gerät an den lokalen Coding-Agenten, live mitlesen, Vorschau, Übernehmen
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        s.app->Tick(s.f.sys.NowMs());
+        if (auto* st = s.f.http.Find("/api/werkstatt/status")) s.f.http.Respond(st->id, 200, "application/json", {R"J({"ok":true})J"});
+        expect(s.app->workshop_available(), "Hub meldet die Werkstatt");
+        s.ui->Show(ui::Screen::Settings);
+        s.ui->Show(ui::Screen::Workshop);
+        auto* l = s.f.http.Find("/api/werkstatt/tasks?limit=30");
+        expect(l != nullptr, "Aufgabenliste vom Hub");
+        if (l) s.f.http.Respond(l->id, 200, "application/json", {R"J({"tasks":[
+            {"id":"3","title":"Antwortvorschläge größer darstellen","state":"übernommen","detail":"Version 0.14.4"},
+            {"id":"2","title":"Akku-Anzeige in Prozent","state":"fehlgeschlagen","detail":"Prüfung wasm fehlgeschlagen"},
+            {"id":"1","title":"Tippfehler in der Hilfe","state":"verworfen"}],"preview":"3"})J"});
+        Shot("91_werkstatt", "Werkstatt: Aufträge an den lokalen Coding-Agenten");
+        Tap(W / 3, 56 + 96 + 40);  // „+ Neuer Auftrag“
+        expect(s.ui->screen() == ui::Screen::Keyboard, "Neuer Auftrag öffnet die Tastatur");
+        s.ui->SetKeyboardText("Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“");
+        Shot("92_werkstatt_auftrag", "Auftrag tippen oder diktieren");
+        s.ui->KeyboardSubmit();
+        auto* post = s.f.http.Find("/api/werkstatt/tasks");
+        expect(post && post->req.method == "POST", "Auftrag geht an den Hub");
+        expect(s.ui->screen() == ui::Screen::Workshop, "zurück in der Werkstatt");
+        if (post) s.f.http.Respond(post->id, 200, "application/json", {R"J({"id":"4","title":"Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“",
+            "state":"arbeitet","detail":"Agent arbeitet","log":["Aufgabe angelegt","liest firmware/components/core/src/i18n.cc",
+            "ändert firmware/components/core/src/i18n.cc","führt aus: werkstatt/quick-check.sh"],"actions":["abort"]})J"});
+        Shot("93_werkstatt_laeuft", "Agent arbeitet: Schritte live");
+        expect(s.f.http.Find("/api/werkstatt/tasks/4/events") != nullptr, "liest live mit");
+        s.app->OpenWorkshopTask("4");
+        if (auto* d = s.f.http.Find("/api/werkstatt/tasks/4?log=40")) s.f.http.Respond(d->id, 200, "application/json", {R"J({"id":"4",
+            "title":"Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“","state":"bereit","detail":"Prüfungen bestanden",
+            "summary":"Ich habe den Text in i18n.cc (deutsch und englisch) geändert und den i18n-Test angepasst.",
+            "files":[{"path":"firmware/components/core/src/i18n.cc","add":2,"del":2},{"path":"host/tests/test_i18n.cc","add":3,"del":0}],
+            "files_total":2,"add":5,"del":2,"checks":[{"stage":"ctest","ok":true,"secs":44},{"stage":"hub","ok":true,"secs":3},
+            {"stage":"sim","ok":true,"secs":40},{"stage":"wasm","ok":true,"secs":52},{"stage":"e2e","ok":true,"secs":41},
+            {"stage":"idf","ok":true,"secs":190}],"tests_changed":true,"preview":true,
+            "log":["Aufgabe angelegt","liest firmware/components/core/src/i18n.cc","ändert firmware/components/core/src/i18n.cc",
+            "Prüfung ctest: bestanden (44 s)","Prüfung e2e: bestanden (41 s)","Vorschau im virtuellen Gerät bereit"],
+            "actions":["accept","message","discard"]})J"});
+        expect(s.app->workshop_task() && s.app->workshop_task()->state == "bereit", "Aufgabe bereit");
+        Shot("94_werkstatt_bereit", "Bereit: Zusammenfassung, Dateien, Prüfungen, Übernehmen");
+        Tap(32 + 150, 56 + 96 + 40 + 60);  // „Übernehmen“: erster Tipp
+        expect(s.f.http.CountPath("/accept") == 0, "erster Tipp übernimmt noch nicht");
+        Shot("95_werkstatt_uebernehmen", "Übernehmen: zweiter Tipp bestätigt");
+        Tap(32 + 150, 56 + 96 + 40 + 60);
+        expect(s.f.http.Find("/api/werkstatt/tasks/4/accept") != nullptr, "zweiter Tipp übernimmt");
+        if (auto* a = s.f.http.Find("/api/werkstatt/tasks/4/accept")) s.f.http.Respond(a->id, 200, "application/json", {R"J({"id":"4",
+            "title":"Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“","state":"übernimmt","detail":"Übernehmen nach main",
+            "preview":true,"log":["Version 0.14.4"],"actions":[]})J"});
+        Pump(4000);  // Hinweis „Wird übernommen“ ausblenden lassen
+        Tap(32 + 150, 56 + 96 + 40 + 60);  // „Vorschau“ steht jetzt vorn
+        Shot("96_werkstatt_vorschau", "Vorschau: QR-Code zum virtuellen Gerät im Hub");
+        std::printf("Werkstatt-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
     if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen
         std::fputs(SetupPageHtml(), hf);
         std::fclose(hf);
