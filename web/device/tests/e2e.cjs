@@ -111,7 +111,7 @@ function check(cond, what) {
   s = await waitFor((s) => s.suggestions.length > 0, 'Wortvorschläge beim Tippen');
   check(s.suggestions[0] === 'Wetter', `Erster Vorschlag „${s.suggestions[0]}“`);
   await shot('e2e_06a_wortvorschlag');
-  await tap(131, 582);  // erster Vorschlag
+  await tap(120, 790);  // erster Vorschlag (Leiste direkt über der Tastatur)
   s = await waitFor((s) => s.kb_text === 'Wetter ', 'Vorschlag angetippt ersetzt das Wort');
   for (let i = 0; i < 7; ++i) await page.keyboard.press('Backspace');
   await waitFor((s) => s.kb_text === '', 'Feld wieder leer');

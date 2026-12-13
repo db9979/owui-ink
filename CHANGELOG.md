@@ -2,6 +2,15 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.10.1] – 2026-12-13
+
+### Geändert
+- Wortvorschläge sitzen jetzt direkt auf der Tastatur (eine Leiste über die volle Breite mit Tastatur-Hintergrund);
+  das Textfeld ist dadurch größer.
+
+### Behoben
+- Bei englisch gespeicherter Gerätesprache kamen für deutsche Wörter kaum Vorschläge: Die zweite Sprache füllt jetzt auf.
+
 ## [0.10.0] – 2026-12-13
 
 ### Hinzugefügt

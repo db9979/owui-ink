@@ -56,6 +56,12 @@ static void TestBuiltIn() {
     s = w.Suggest("I need some hel");
     CHECK(Has(s, "help"));
     CHECK(!Has(s, "hallo"));
+    s = w.Suggest("I need some help");
+    CHECK(s.empty() || s[0] != "Hallo");
+    // Englisch eingestellt, deutsch getippt: deutsche Liste füllt auf
+    s = w.Suggest("hal");
+    CHECK(s.size() == 3);
+    CHECK(Has(s, "Hallo") || Has(s, "Halb"));
 }
 
 static void TestLearn() {

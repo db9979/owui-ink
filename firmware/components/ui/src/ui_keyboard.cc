@@ -92,12 +92,14 @@ void Ui::Impl::KeyPressed(const char* txt) {
 namespace {
 lv_obj_t* Chip(lv_obj_t* parent, const std::string& text, int w, bool strong, bool compact = false) {
     lv_obj_t* chip = Box(parent);
-    lv_obj_set_size(chip, w, 60);
+    lv_obj_set_size(chip, w, 56);
     lv_obj_set_style_border_width(chip, 2, 0);
     lv_obj_set_style_border_color(chip, strong ? Ink() : Line(), 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(chip, Paper(), 0);
     lv_obj_set_style_radius(chip, 30, 0);
     lv_obj_set_style_pad_hor(chip, 14, 0);
-    lv_obj_set_ext_click_area(chip, 6);  // Leiste ist 72 px hoch: ganze Höhe trifft
+    lv_obj_set_ext_click_area(chip, 8);  // ganze Leistenhöhe trifft
     lv_obj_add_flag(chip, LV_OBJ_FLAG_CLICKABLE);
     constexpr lv_style_selector_t kPressed = uint32_t(LV_PART_MAIN) | uint32_t(LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, kPressed);
@@ -128,13 +130,13 @@ void Ui::Impl::RefreshSuggestions() {
     sugg_words = words;
     lv_obj_clean(sugg);
     hint = RefreshMode::Fast;
-    int full = kW - 2 * kPadX;
+    int full = kW - 2 * 12;
     if (text.empty()) {
         // Antwortvorschläge als Schnelleingabe
         const auto& fu = app.follow_ups();
         for (size_t i = 0; i < fu.size() && i < 2; ++i) {
             std::string t = fu[i];
-            OnClick(Chip(sugg, t, (full - 12) / 2, false, true), [this, t] {
+            OnClick(Chip(sugg, t, (full - 6) / 2, false, true), [this, t] {
                 lv_textarea_set_text(ta, t.c_str());
                 RefreshSuggestions();
             });
@@ -143,7 +145,7 @@ void Ui::Impl::RefreshSuggestions() {
     }
     for (size_t i = 0; i < words.size(); ++i) {
         std::string w = words[i];
-        OnClick(Chip(sugg, w, (full - 24) / 3, i == 0), [this, w] { ChooseWord(w); });
+        OnClick(Chip(sugg, w, (full - 12) / 3, i == 0), [this, w] { ChooseWord(w); });
     }
 }
 
@@ -164,6 +166,11 @@ void Ui::Impl::SubmitKeyboard() {
     Build();
     app.SubmitText(t);
 }
+
+// Tastatur am unteren Rand, Vorschlagsleiste direkt darüber (gleicher Hintergrund)
+constexpr int kKbH = 4 * 84 + 3 * 10 + 24;
+constexpr int kSuggH = 74;
+constexpr int kSuggY = kH - kKbH - kSuggH;
 
 void Ui::Impl::BuildKeyboard() {
     BuildStatusBar(root);
@@ -187,7 +194,7 @@ void Ui::Impl::BuildKeyboard() {
     ta = lv_textarea_create(root);
     lv_obj_remove_style_all(ta);
     lv_obj_set_pos(ta, kPadX, kStatusH + 104);
-    lv_obj_set_size(ta, kW - 2 * kPadX, 380);
+    lv_obj_set_size(ta, kW - 2 * kPadX, kSuggY - (kStatusH + 104) - 16);
     lv_obj_set_style_border_width(ta, 2, 0);
     lv_obj_set_style_border_color(ta, Ink(), 0);
     lv_obj_set_style_radius(ta, 14, 0);
@@ -205,18 +212,24 @@ void Ui::Impl::BuildKeyboard() {
     lv_textarea_set_text(ta, kb_draft.c_str());
     lv_obj_add_state(ta, LV_STATE_FOCUSED);
 
-    // Leiste: Antwortvorschläge (leeres Feld) oder Wortvorschläge (beim Tippen)
+    // Leiste direkt auf der Tastatur: Antwortvorschläge (leeres Feld) oder Wortvorschläge (beim Tippen)
     sugg = Box(root);
-    lv_obj_set_pos(sugg, kPadX, kStatusH + 496);
-    lv_obj_set_size(sugg, kW - 2 * kPadX, 72);
-    SetFlexRow(sugg, 12);
+    lv_obj_set_pos(sugg, 0, kSuggY);
+    lv_obj_set_size(sugg, kW, kSuggH);
+    lv_obj_set_style_bg_opa(sugg, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(sugg, Wash(), 0);
+    lv_obj_set_style_pad_hor(sugg, 12, 0);
+    lv_obj_set_style_pad_top(sugg, 10, 0);
+    lv_obj_set_style_border_side(sugg, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(sugg, 2, 0);
+    lv_obj_set_style_border_color(sugg, Line(), 0);
+    SetFlexRow(sugg, 6);
     RefreshSuggestions();
 
     kb = lv_buttonmatrix_create(root);
     lv_obj_remove_style_all(kb);
-    int kb_h = 4 * 84 + 3 * 10 + 24;
-    lv_obj_set_size(kb, kW, kb_h);
-    lv_obj_set_pos(kb, 0, kH - kb_h);
+    lv_obj_set_size(kb, kW, kKbH);
+    lv_obj_set_pos(kb, 0, kH - kKbH);
     lv_obj_set_style_bg_opa(kb, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(kb, Wash(), 0);
     lv_obj_set_style_pad_all(kb, 12, 0);

@@ -507,7 +507,7 @@ int main(int argc, char** argv) {
         Shot("42_wortvorschlag", "Wortvorschläge über der Tastatur");
         s.ui->SetKeyboardText("Und morgen in hei");
         expect(!s.ui->suggestions().empty() && s.ui->suggestions()[0] == "Heidelberg", "gelerntes Wort zuerst");
-        Tap(32 + (W - 64 - 24) / 6, 56 + 496 + 36);  // erster Vorschlag
+        Tap(12 + (W - 24 - 12) / 6, H - (4 * 84 + 3 * 10 + 24) - 74 + 10 + 28);  // erster Vorschlag
         expect(s.ui->keyboard_text() == "Und morgen in Heidelberg ", "Vorschlag ersetzt das Wort");
         Shot("43_wortvorschlag_gewaehlt", "Vorschlag angetippt");
         s.ui->Show(ui::Screen::Conversation);

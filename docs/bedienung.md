@@ -24,7 +24,7 @@ Im virtuellen Gerät des Hubs: Leertaste = BOOT, Esc = HOME, Pfeil-/Bildtasten =
 
 ## Tastatur und Wortvorschläge
 
-Über der Bildschirmtastatur steht eine Vorschlagsleiste:
+Direkt auf der Bildschirmtastatur sitzt eine Vorschlagsleiste:
 
 - **Leeres Feld:** die Antwortvorschläge des Assistenten. Antippen übernimmt den ganzen Satz.
 - **Beim Tippen:** bis zu drei Wörter, die zum angefangenen Wort passen. Der erste Vorschlag ist fett. Antippen ersetzt das

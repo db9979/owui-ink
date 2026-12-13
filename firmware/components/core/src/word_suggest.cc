@@ -185,18 +185,19 @@ std::vector<std::string> WordSuggest::Suggest(std::string_view text, size_t n) c
     }
     if (fp.empty()) return out;  // ohne Präfix keine Liste raten
 
-    // 2. eingebaute Liste in Häufigkeitsfolge
-    const char* const* b = lang_ == UiLang::De ? std::begin(kWordsDe) : std::begin(kWordsEn);
-    const char* const* e = lang_ == UiLang::De ? std::end(kWordsDe) : std::end(kWordsEn);
-    for (auto p = b; p != e && out.size() < n; ++p) {
-        std::string f = Fold(*p);
-        if (f.size() > fp.size() && f.compare(0, fp.size(), fp) == 0) add(*p);
-    }
+    // 2. eingebaute Liste der Gerätesprache in Häufigkeitsfolge, dann die andere Sprache zum Auffüllen
+    struct List { const char* const* b; const char* const* e; };
+    const List de{std::begin(kWordsDe), std::end(kWordsDe)}, en{std::begin(kWordsEn), std::end(kWordsEn)};
+    const List lists[2] = {lang_ == UiLang::De ? de : en, lang_ == UiLang::De ? en : de};
+    for (const List& l : lists)
+        for (auto p = l.b; p != l.e && out.size() < n; ++p) {
+            std::string f = Fold(*p);
+            if (f.size() > fp.size() && f.compare(0, fp.size(), fp) == 0) add(*p);
+        }
     // 3. Schreibweise korrigieren, wenn das Wort schon vollständig getippt ist (fur → für)
-    if (out.size() < n) {
-        for (auto p = b; p != e && out.size() < n; ++p)
+    for (const List& l : lists)
+        for (auto p = l.b; p != l.e && out.size() < n; ++p)
             if (Fold(*p) == fp && std::string_view(*p) != prefix) add(*p);
-    }
     return out;
 }
 
