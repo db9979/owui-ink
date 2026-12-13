@@ -28,9 +28,14 @@ std::string Truncate(const std::string& s, size_t n) {
 }  // namespace
 
 std::string BuildMultipartFile(std::string_view boundary, std::string_view field, std::string_view filename,
-                               std::string_view content_type, std::string_view data) {
+                               std::string_view content_type, std::string_view data, std::string_view language) {
     std::string b;
-    b.reserve(data.size() + 256);
+    b.reserve(data.size() + 384);
+    if (!language.empty()) {
+        // Sprache vorgeben: Whisper rät sonst bei kurzen Sätzen oft falsch (und übersetzt dann)
+        b.append("--").append(boundary).append("\r\n");
+        b.append("Content-Disposition: form-data; name=\"language\"\r\n\r\n").append(language).append("\r\n");
+    }
     b.append("--").append(boundary).append("\r\n");
     b.append("Content-Disposition: form-data; name=\"").append(field).append("\"; filename=\"")
         .append(filename).append("\"\r\n");
@@ -531,6 +536,11 @@ void AppController::MaybeSpeechDone() {
 
 void AppController::PttDown() {
     if (fsm_.state() == ConvState::Listening) return;
+    if (stt_tail_due_ >= 0) {  // im Nachlauf erneut gedrückt: Aufnahme läuft einfach weiter
+        stt_tail_due_ = -1;
+        fsm_.Handle(ConvEvent::PttDown);
+        return;
+    }
     if (stt_req_) { p_.http.Cancel(stt_req_); stt_req_ = 0; }
     AbortTurn();  // Barge-in
     error_.reset();
@@ -543,10 +553,20 @@ void AppController::PttDown() {
 
 void AppController::PttUp() {
     if (fsm_.state() != ConvState::Listening) return;
-    std::string wav = p_.audio_in.StopAndTakeWav();
     p_.system.Haptic(10);
     turn_start_ = p_.system.NowMs();  // Budget zählt ab Loslassen
-    fsm_.Handle(ConvEvent::PttUp);
+    fsm_.Handle(ConvEvent::PttUp);   // Anzeige wechselt sofort, die Aufnahme läuft kurz nach
+    if (cfg_.stt_tail_ms > 0) {
+        stt_tail_due_ = p_.system.NowMs() + cfg_.stt_tail_ms;
+        return;
+    }
+    FinishRecording();
+}
+
+void AppController::FinishRecording() {
+    stt_tail_due_ = -1;
+    std::string wav = p_.audio_in.StopAndTakeWav();
+    if (fsm_.state() != ConvState::Transcribing) return;  // inzwischen abgebrochen
     if (wav.size() < kMinWavBytes) {
         fsm_.Handle(ConvEvent::TranscriptEmpty);
         return;
@@ -563,7 +583,7 @@ void AppController::Transcribe(std::string wav) {
     char boundary[40];
     std::snprintf(boundary, sizeof boundary, "owuiink%08x%08x", unsigned(p_.system.Random()),
                   unsigned(p_.system.Random()));
-    std::string body = BuildMultipartFile(boundary, "file", "speech.wav", "audio/wav", wav);
+    std::string body = BuildMultipartFile(boundary, "file", "speech.wav", "audio/wav", wav, SttLanguage());
     wav.clear();
     auto req = MakeRequest("POST", "/api/v1/audio/transcriptions", std::move(body),
                            ("multipart/form-data; boundary=" + std::string(boundary)).c_str());
@@ -631,6 +651,7 @@ void AppController::SaveChat() {
 
 void AppController::Tick(int64_t now_ms) {
     now_ = now_ms;
+    if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
         if (t - meeting_chunk_start_ >= kMeetingSegmentMs) MeetingCut(false);

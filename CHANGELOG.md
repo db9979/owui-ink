@@ -2,6 +2,24 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.8.2] – 2026-12-13
+
+### Behoben
+- **WebP-Bilder** (z. B. Kiwix/Wikipedia-Galerien von `kiwix_suchen`) zeigten „Bildformat wird nicht unterstützt“.
+  Das Gerät dekodiert WebP jetzt selbst (libwebp-Decoder, verlustbehaftet, verlustfrei und mit Transparenz),
+  große Bilder werden schon beim Dekodieren verkleinert. Animierte WebP bleiben außen vor.
+- Platzhalter in der Galerie: Die Bildunterschrift steht unter der Kachel und überdeckt den Hinweis nicht mehr;
+  lange Titel werden nach zwei Zeilen gekürzt.
+- Im CHANGELOG fehlten die Überschriften von 0.6.1, 0.7.0 und 0.8.0.
+
+### Verbessert
+- **Spracherkennung:** Das Gerät schickt die Sprache (`language=de` bzw. `en`) mit; Whisper muss sie bei kurzen
+  Sätzen nicht mehr raten (und übersetzt nicht mehr versehentlich). Gilt auch für die Meeting-Aufnahme.
+- Nach dem Loslassen der Sprechtaste läuft die Aufnahme 0,3 s nach, damit die letzte Silbe nicht abgeschnitten
+  wird; erneutes Drücken in dieser Zeit nimmt einfach weiter auf.
+- Virtuelles Gerät: 0,35 s Vorlauf vor dem Drücken (Wortanfang) und sauberes Herunterrechnen von 48/44,1 kHz auf
+  16 kHz mit Tiefpass statt einfachem Auslassen von Abtastwerten (das erzeugte Rückfaltungs-Rauschen).
+
 ## [0.8.1] – 2026-12-13
 
 ### Behoben
@@ -12,7 +30,7 @@ Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](htt
   winzige Bilder (Zählpixel, Symbole) ausgelassen. Gilt auch für alte Chats aus dem Verlauf.
 - Größere Chats (mehrere Galerien) werden bis 16 MB gelesen statt bis 4 MB.
 
- – 2026-12-13
+## [0.8.0] – 2026-12-13
 
 ### Hinzugefügt
 - **Meeting-Aufnahme:** neue Kachel „Meeting“ im Schnellstart. Das Gerät nimmt in 30-Sekunden-Abschnitten auf;
@@ -25,7 +43,7 @@ Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](htt
   (neuer Chat): Thema, wichtigste Punkte, Entscheidungen, Aufgaben mit Verantwortlichen. Im Gespräch steht nur
   „Meeting <Datum> · <Dauer> – Zusammenfassung“; das volle Transkript liegt im Chat in OpenWebUI.
 
- – 2026-12-13
+## [0.7.0] – 2026-12-13
 
 ### Hinzugefügt
 - **Bilder in Antworten:** Markdown-Bilder, eingebettete `data:`-Bilder und von OpenWebUI erzeugte Bilder
@@ -38,7 +56,7 @@ Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](htt
   Heimnetz), höchstens 8 MB, Weiterleitungen werden einzeln geprüft. Der API-Schlüssel geht nie an fremde Hosts.
 - Mock-Server liefert ein Testbild (Temperaturkurve).
 
- – 2026-12-13
+## [0.6.1] – 2026-12-13
 
 ### Hinzugefügt
 - **Vorlesen am Gerät an/aus:** Lautsprecher-Symbol in der Statusleiste (neben der Uhrzeit). Antippen schaltet um,

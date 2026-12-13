@@ -393,13 +393,17 @@ int main(int argc, char** argv) {
         std::string mid = s.app->messages().back().id;
         if (auto* c = s.f.http.Find("/api/chat/completions"))
             s.f.http.Respond(c->id, 200, "application/json", {R"({"status":true,"chat_id":"c-kiwix"})"});
-        std::string img = std::string("data:image/jpeg;base64,") + kSimPhotoB64;
+        // Kiwix liefert WebP; dazu ein SVG (nicht unterstützt, lange Unterschrift) und ein JPEG
+        std::string webp = std::string("data:image/webp;base64,") + kSimPhotoWebpB64;
+        std::string jpg = std::string("data:image/jpeg;base64,") + kSimPhotoB64;
+        std::string svg = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
         const char* caps[] = {"Frauenkirche Dresden", "Entwurf von George Bähr",
                               "Bernardo Bellotto, gen. Canaletto: Der Neumarkt in Dresden vom Jüdenhofe aus (1749)",
                               "Frauenkirche um 1870"};
+        const std::string* srcs[] = {&webp, &webp, &svg, &jpg};
         std::string html = "<div class=\\\"g\\\">";
-        for (const char* c : caps)
-            html += "<figure><img src=\\\"" + img + "\\\" alt=\\\"" + c + "\\\"><figcaption>" + c + "</figcaption></figure>";
+        for (int k = 0; k < 4; ++k)
+            html += "<figure><img src=\\\"" + *srcs[k] + "\\\" alt=\\\"" + caps[k] + "\\\"><figcaption>" + caps[k] + "</figcaption></figure>";
         html += "</div>";
         std::string chat = R"({"id":"c-kiwix","title":"Frauenkirche","chat":{"history":{"messages":{")" + mid + R"(":{"role":"assistant",)"
             R"("content":"Hier ist, was die Offline-Wikipedia (Kiwix) zur **Frauenkirche Dresden** zu erzählen hat – die Bilder dazu siehst du oben.\n\n## Kurzporträt\n\n- **Was:** Evangelisch-lutherischer Sakralbau am Neumarkt, 91 m hoher Kuppelbau.",)"
@@ -410,7 +414,7 @@ int main(int argc, char** argv) {
             s.f.http.Respond(t->id, 200, "audio/mpeg", {"ID3"});
         s.f.out.FinishAll();
         Shot("32_galerie", "Bildergalerie eines Werkzeugs (Kiwix)");
-        bool ok = s.app->messages().back().images.size() == 4 && s.app->images_ready() >= 4;
+        bool ok = s.app->messages().back().images.size() == 4 && s.app->images_ready() >= 3;
         std::printf("Galerie-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }

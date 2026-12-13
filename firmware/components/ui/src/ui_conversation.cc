@@ -589,12 +589,21 @@ void Ui::Impl::FillImage(ImgView& v) {
         RequestFull();  // Bilder brauchen den sauberen 16-Stufen-Refresh
         return;
     }
-    lv_obj_set_height(in, v.max_h < 200 ? v.max_h : 200);
-    lv_obj_set_style_border_width(in, 2, 0);
-    lv_obj_set_style_border_color(in, Line(), 0);
-    lv_obj_set_style_radius(in, 8, 0);
-    lv_obj_set_style_bg_opa(in, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(in, Wash(), 0);
+    // Platzhalter: in der Galerie steht die Bildunterschrift unter der Kachel (wie beim fertigen Bild)
+    bool gallery = v.caption && !v.alt.empty();
+    lv_obj_t* tile = in;
+    if (gallery) {
+        lv_obj_set_height(in, LV_SIZE_CONTENT);
+        tile = Box(in);
+        lv_obj_set_width(tile, lv_pct(100));
+    }
+    int tile_h = gallery ? std::min(v.max_h, 140) : std::min(v.max_h, 200);
+    lv_obj_set_height(tile, tile_h);
+    lv_obj_set_style_border_width(tile, 2, 0);
+    lv_obj_set_style_border_color(tile, Line(), 0);
+    lv_obj_set_style_radius(tile, 8, 0);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(tile, Wash(), 0);
     StrId hint = StrId::ImageLoading;
     bool tap = false;
     if (s && s->state == ImageSlot::State::Deferred) { hint = StrId::ImageTapToLoad; tap = true; }
@@ -604,13 +613,26 @@ void Ui::Impl::FillImage(ImgView& v) {
              : e == ImageError::TooLarge ? StrId::ImageTooLarge : StrId::ImageFailed;
         tap = hint == StrId::ImageFailed;
     }
-    lv_obj_t* l = Label(in, v.alt.empty() ? std::string(Tr(StrId::ImageWord)) : v.alt, F().body_b, Muted());
-    lv_obj_set_width(l, v.max_w - 40);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_align(l, LV_ALIGN_CENTER, 0, -18);
-    lv_obj_t* h = Label(in, Tr(hint), F().small, Muted());
-    lv_obj_align(h, LV_ALIGN_CENTER, 0, 22);
+    lv_obj_t* h = Label(tile, Tr(hint), F().small, Muted());
+    lv_obj_set_width(h, v.max_w - 24);
+    lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+    if (gallery) {
+        lv_obj_align(h, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_t* cap = Label(in, v.alt, F().small, Muted());
+        lv_obj_set_width(cap, lv_pct(100));
+        lv_label_set_long_mode(cap, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_pos(cap, 0, tile_h + 6);
+    } else {
+        // Titel höchstens zwei Zeilen, damit er den Hinweis nie überdeckt
+        lv_obj_t* l = Label(tile, v.alt.empty() ? std::string(Tr(StrId::ImageWord)) : v.alt, F().body_b, Muted());
+        lv_obj_set_width(l, v.max_w - 40);
+        lv_obj_set_height(l, 2 * lv_font_get_line_height(F().body_b));
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_align(l, LV_ALIGN_CENTER, 0, -22);
+        lv_obj_align(h, LV_ALIGN_CENTER, 0, 30);
+    }
     if (tap) {
         lv_obj_add_flag(in, LV_OBJ_FLAG_CLICKABLE);
         OnClick(in, [this, url] { app.LoadImageNow(url); });

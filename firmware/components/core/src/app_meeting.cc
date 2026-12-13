@@ -102,7 +102,7 @@ void AppController::MeetingPump() {
     if (!seg || link_ == NetLink::None) return;
     char boundary[40];
     std::snprintf(boundary, sizeof boundary, "owuiink%08x%08x", unsigned(p_.system.Random()), unsigned(p_.system.Random()));
-    std::string body = BuildMultipartFile(boundary, "file", "meeting.wav", "audio/wav", seg->wav);
+    std::string body = BuildMultipartFile(boundary, "file", "meeting.wav", "audio/wav", seg->wav, SttLanguage());
     auto req = MakeRequest("POST", "/api/v1/audio/transcriptions", std::move(body),
                            ("multipart/form-data; boundary=" + std::string(boundary)).c_str());
     seg->state = MeetingSegment::State::Sending;

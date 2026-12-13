@@ -59,6 +59,9 @@ static void TestErrors() {
     ImageError e;
     const std::string webp("RIFF\x10\0\0\0WEBPVP8 abcdefgh", 24);
     CHECK(!DecodeImage(webp, 100, 100, &e).has_value());
+    CHECK(e == ImageError::Corrupt);  // WebP-Kopf, aber kaputte Daten
+    const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>";
+    CHECK(!DecodeImage(svg, 100, 100, &e).has_value());
     CHECK(e == ImageError::Unsupported);
     std::string bytes = DecodeDataUri(std::string("data:image/jpeg;base64,") + kJpg);
     CHECK(!DecodeImage(bytes, 100, 100, &e, 1000).has_value());
@@ -68,6 +71,50 @@ static void TestErrors() {
     CHECK(DecodeDataUri("data:image/png,abc").empty());
     CHECK(DecodeDataUri("https://x/y.png").empty());
     CHECK_EQ(DecodeDataUri("data:text/plain;base64,SGFsbG8="), std::string("Hallo"));
+}
+
+// Mit Pillow erzeugt: 40×20 verlustbehaftet (links schwarz, rechts Grau 128), 300×100 verlustfrei rot,
+// 16×16 vollständig transparent, 8×8 animiert (2 Bilder)
+static const char* kWebpLossy =
+    "UklGRkIAAABXRUJQVlA4IDYAAADwAgCdASooABQAPjEUiEKiISEYBAAgAwS0gAA5XvbKAAD+/nzm/9pOf/4+B//yCv/x54AAAAA=";
+static const char* kWebpLossless = "UklGRiIAAABXRUJQVlA4TBUAAAAvK8EYAAcQ/Y/+BwAU6f9/iuh/ai0A";
+static const char* kWebpAlpha = "UklGRhoAAABXRUJQVlA4TA0AAAAvD8ADEAcQERGIiP4HAA==";
+static const char* kWebpAnim =
+    "UklGRpQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAAAAAAAAABBTk1GMAAAAAAAAAAAAAcAAAcAAGQAAAJWUDggGAAAADAB"
+    "AJ0BKggACAABQCYlpAADcAD+/TZoAEFOTUYwAAAAAAAAAAAABwAABwAAZAAAAFZQOCAYAAAANAEAnQEqCAAIAAAAJiWkAANwAP789AAA";
+
+static std::string B64(const char* b) { return DecodeDataUri(std::string("data:image/webp;base64,") + b); }
+
+static void TestDecodeWebP() {
+    ImageError e;
+    auto a = DecodeImage(B64(kWebpLossy), 684, 1216, &e);
+    CHECK(a.has_value() && e == ImageError::None);
+    if (a) {
+        CHECK_EQ(a->w, 40);
+        CHECK_EQ(a->h, 20);
+        CHECK(a->px[10 * 40 + 5] < 30);
+        CHECK(a->px[10 * 40 + 35] > 110 && a->px[10 * 40 + 35] < 146);
+    }
+    // verlustfrei + beim Dekodieren auf 150×50 verkleinert, Rot → Grau ≈ 76
+    auto b = DecodeImage(B64(kWebpLossless), 150, 150, &e);
+    CHECK(b.has_value());
+    if (b) {
+        CHECK_EQ(b->w, 150);
+        CHECK_EQ(b->h, 50);
+        CHECK(b->px[25 * 150 + 75] > 70 && b->px[25 * 150 + 75] < 82);
+    }
+    // Transparenz liegt auf weißem Papier
+    auto c = DecodeImage(B64(kWebpAlpha), 100, 100, &e);
+    CHECK(c.has_value());
+    if (c) CHECK_EQ(int(c->px[8 * 16 + 8]), 255);
+    CHECK(!DecodeImage(B64(kWebpAnim), 100, 100, &e).has_value());
+    CHECK(e == ImageError::Unsupported);
+    std::string cut = B64(kWebpLossy);
+    CHECK(!DecodeImage(cut.substr(0, cut.size() - 20), 100, 100, &e).has_value());
+    CHECK(e == ImageError::Corrupt);
+    // Pixelgrenze gilt auch für WebP
+    CHECK(!DecodeImage(B64(kWebpLossless), 100, 100, &e, 1000).has_value());
+    CHECK(e == ImageError::TooLarge);
 }
 
 static void TestFitAndDither() {
@@ -94,6 +141,7 @@ int main() {
     TestDecodePngWithAlpha();
     TestDecodeJpegScaled();
     TestErrors();
+    TestDecodeWebP();
     TestFitAndDither();
     TEST_MAIN_END();
 }

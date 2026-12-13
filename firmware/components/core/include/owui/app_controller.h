@@ -39,6 +39,8 @@ struct AppConfig {
     bool native = true;
     NetMode net_mode = NetMode::Auto;
     DataSaver data_saver = DataSaver::Auto;
+    // Nach dem Loslassen noch kurz weiter aufnehmen, damit die letzte Silbe nicht abgeschnitten wird
+    int stt_tail_ms = 300;
 };
 
 struct UiMessage {
@@ -111,6 +113,7 @@ public:
     void SubmitText(std::string text);    // Tastatur / Antwortvorschlag
     void PttDown();                       // Sprechtaste (unterbricht laufende Antwort)
     void PttUp();
+    bool stt_tail_pending() const { return stt_tail_due_ >= 0; }
     void Cancel();                        // HOME
     void NewChat();
     void SelectModel(const std::string& id);
@@ -200,6 +203,8 @@ private:
     void SaveChat();
     void FetchFollowUps();
     void Transcribe(std::string wav);
+    void FinishRecording();
+    std::string_view SttLanguage() const { return cfg_.lang == UiLang::De ? "de" : "en"; }
     void PollLive();
     void OnLive(const LiveMessage& lm);
     void FinishNativeTurn();
@@ -241,6 +246,7 @@ private:
     ChatStreamDecoder decoder_;
     SentenceSplitter splitter_;
     uint32_t chat_req_ = 0, stt_req_ = 0, followup_req_ = 0, save_req_ = 0;
+    int64_t stt_tail_due_ = -1;  // Nachlauf der Aufnahme nach dem Loslassen
     HttpHead chat_head_;
     std::string chat_error_body_;
     bool stream_done_ = true;
@@ -278,8 +284,9 @@ private:
     bool chats_more_ = false;
 };
 
-// multipart/form-data mit einer Datei (für die Transkription)
+// multipart/form-data mit einer Datei (für die Transkription), optional mit Textfeld "language"
 std::string BuildMultipartFile(std::string_view boundary, std::string_view field, std::string_view filename,
-                               std::string_view content_type, std::string_view data);
+                               std::string_view content_type, std::string_view data,
+                               std::string_view language = {});
 
 }  // namespace owui

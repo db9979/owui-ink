@@ -12,7 +12,58 @@ int stbi_info_from_memory(const unsigned char* buffer, int len, int* x, int* y, 
 void stbi_image_free(void* retval_from_stbi_load);
 }
 
+#include "src/webp/decode.h"
+
 namespace owui {
+
+namespace {
+
+bool IsWebP(std::string_view b) { return b.size() >= 12 && b.substr(0, 4) == "RIFF" && b.substr(8, 4) == "WEBP"; }
+
+// WebP (Kiwix/Wikipedia, OpenWebUI-Uploads): libwebp skaliert schon beim Dekodieren auf die Zielgröße
+std::optional<GrayImage> DecodeWebP(std::string_view bytes, int max_w, int max_h, ImageError* err, uint32_t max_pixels) {
+    auto fail = [err](ImageError e) -> std::optional<GrayImage> { if (err) *err = e; return std::nullopt; };
+    const auto* data = reinterpret_cast<const uint8_t*>(bytes.data());
+    WebPDecoderConfig cfg;
+    if (!WebPInitDecoderConfig(&cfg)) return fail(ImageError::Corrupt);
+    if (WebPGetFeatures(data, bytes.size(), &cfg.input) != VP8_STATUS_OK) return fail(ImageError::Corrupt);
+    int w = cfg.input.width, h = cfg.input.height;
+    if (cfg.input.has_animation) return fail(ImageError::Unsupported);
+    if (w <= 0 || h <= 0 || static_cast<uint64_t>(w) * static_cast<uint64_t>(h) > max_pixels)
+        return fail(ImageError::TooLarge);
+    if (max_w > 0 && max_h > 0 && (w > max_w || h > max_h)) {
+        double s = std::min(static_cast<double>(max_w) / w, static_cast<double>(max_h) / h);
+        cfg.options.use_scaling = 1;
+        cfg.options.scaled_width = std::max(1, static_cast<int>(w * s + 0.5));
+        cfg.options.scaled_height = std::max(1, static_cast<int>(h * s + 0.5));
+        w = cfg.options.scaled_width;
+        h = cfg.options.scaled_height;
+    }
+    cfg.output.colorspace = MODE_RGBA;
+    if (WebPDecode(data, bytes.size(), &cfg) != VP8_STATUS_OK) {
+        WebPFreeDecBuffer(&cfg.output);
+        return fail(ImageError::Corrupt);
+    }
+    GrayImage g;
+    g.w = w;
+    g.h = h;
+    g.px.resize(static_cast<size_t>(w) * h);
+    const uint8_t* rgba = cfg.output.u.RGBA.rgba;
+    int stride = cfg.output.u.RGBA.stride;
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = rgba + static_cast<size_t>(y) * stride;
+        for (int x = 0; x < w; ++x) {
+            const uint8_t* q = row + x * 4;
+            unsigned v = (299u * q[0] + 587u * q[1] + 114u * q[2] + 500u) / 1000u;  // Rec. 601
+            unsigned a = q[3];
+            g.px[static_cast<size_t>(y) * w + x] = static_cast<uint8_t>((v * a + 255u * (255u - a)) / 255u);
+        }
+    }
+    WebPFreeDecBuffer(&cfg.output);
+    return g;
+}
+
+}  // namespace
 
 std::optional<GrayImage> DecodeImage(std::string_view bytes, int max_w, int max_h, ImageError* err,
                                      uint32_t max_pixels) {
@@ -21,9 +72,10 @@ std::optional<GrayImage> DecodeImage(std::string_view bytes, int max_w, int max_
     if (bytes.size() < 8 || bytes.size() > 0x7fffffff) return fail(ImageError::Corrupt);
     const auto* data = reinterpret_cast<const unsigned char*>(bytes.data());
     int len = static_cast<int>(bytes.size());
+    if (IsWebP(bytes)) return DecodeWebP(bytes, max_w, max_h, err, max_pixels);
     int w = 0, h = 0, comp = 0;
     if (!stbi_info_from_memory(data, len, &w, &h, &comp)) {
-        // WebP, AVIF, SVG … erkennt stb nicht
+        // AVIF, SVG … erkennt weder stb noch libwebp
         bool known = bytes.substr(0, 4) == "\x89PNG" || bytes.substr(0, 2) == "\xff\xd8" ||
                      bytes.substr(0, 3) == "GIF" || bytes.substr(0, 2) == "BM";
         return fail(known ? ImageError::Corrupt : ImageError::Unsupported);

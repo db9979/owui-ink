@@ -15,6 +15,7 @@ static AppConfig Cfg() {
     c.url_secondary = "https://owui.example.org";
     c.api_key = "sk-test";
     c.native = false;  // Legacy-SSE-Ablauf; nativ siehe TestNative*
+    c.stt_tail_ms = 0;  // Nachlauf siehe TestSttTailAndLanguage
     return c;
 }
 
@@ -155,6 +156,34 @@ static void TestBargeIn() {
     CHECK(app.state() == ConvState::Thinking);
     CHECK_EQ(app.messages().back().role, std::string("assistant"));
     CHECK_EQ(app.messages()[app.messages().size() - 2].text, std::string("Wie spät ist es?"));
+}
+
+static void TestSttTailAndLanguage() {
+    FakePlatform f;
+    AppConfig c = Cfg();
+    c.stt_tail_ms = 300;
+    AppController app(f.platform, c);
+    LoadModels(f, app);
+    app.PttDown();
+    app.PttUp();
+    CHECK(app.state() == ConvState::Transcribing);  // Anzeige sofort
+    CHECK(f.in.recording);                           // Aufnahme läuft nach
+    CHECK_EQ(f.http.CountPath("/api/v1/audio/transcriptions"), size_t{0});
+    f.sys.now += 200;
+    app.Tick(f.sys.now);
+    CHECK(f.in.recording);
+    // im Nachlauf erneut gedrückt: weiter aufnehmen statt neu anfangen
+    app.PttDown();
+    CHECK(app.state() == ConvState::Listening && f.in.recording && !app.stt_tail_pending());
+    app.PttUp();
+    f.sys.now += 300;
+    app.Tick(f.sys.now);
+    CHECK(!f.in.recording);
+    auto* stt = f.http.Find("/api/v1/audio/transcriptions");
+    CHECK(stt != nullptr);
+    if (!stt) return;
+    CHECK(Contains(stt->req.body, "name=\"language\"\r\n\r\nde\r\n"));
+    CHECK(stt->req.body.find("name=\"language\"") < stt->req.body.find("name=\"file\""));
 }
 
 static void TestShortPressAndEmptyTranscript() {
@@ -648,6 +677,7 @@ int main() {
     TestHtmlInsteadOfApi();
     TestTextTurnWithSpeech();
     TestBargeIn();
+    TestSttTailAndLanguage();
     TestShortPressAndEmptyTranscript();
     TestErrors();
     TestTtsMissingKeepsText();

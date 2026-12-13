@@ -138,7 +138,7 @@
   const audioBusy = () => !!playing || playQueue.length > 0 || decoding > 0;
 
   // Mikrofon: Stream bleibt nach der Freigabe offen, damit die Aufnahme ohne Verzögerung startet
-  let micStream = null, micNode = null, recording = false, chunks = [], micRate = 48000, wav = new Uint8Array(0);
+  let micStream = null, micNode = null, recording = false, chunks = [], preroll = [], micRate = 48000, wav = new Uint8Array(0);
   async function micEnable() {
     if (micStream) return true;
     try {
@@ -147,7 +147,15 @@
       micRate = c.sampleRate;
       const srcNode = c.createMediaStreamSource(micStream);
       micNode = c.createScriptProcessor(4096, 1, 1);
-      micNode.onaudioprocess = (e) => { if (recording) chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+      micNode.onaudioprocess = (e) => {
+        const d = new Float32Array(e.inputBuffer.getChannelData(0));
+        if (recording) { chunks.push(d); return; }
+        // Vorlauf: die letzten ~0,35 s vor dem Drücken mitnehmen, damit der Wortanfang nicht fehlt
+        preroll.push(d);
+        let n = 0;
+        for (const p of preroll) n += p.length;
+        while (preroll.length > 1 && n - preroll[0].length >= micRate * 0.35) n -= preroll.shift().length;
+      };
       srcNode.connect(micNode);
       micNode.connect(c.destination);  // nötig, damit der Knoten läuft (gibt Stille aus)
       $('micstate').textContent = 'bereit';
@@ -158,7 +166,22 @@
       return false;
     }
   }
-  function micStart() { chunks = []; recording = true; if (!micStream) micEnable(); }
+  function micStart() {
+    chunks = [];
+    if (preroll.length) {
+      // nur das Ende des Vorlaufs (0,35 s)
+      let n = 0;
+      for (const p of preroll) n += p.length;
+      const keep = Math.floor(micRate * 0.35);
+      const all = new Float32Array(n);
+      let o = 0;
+      for (const p of preroll) { all.set(p, o); o += p.length; }
+      chunks.push(all.subarray(Math.max(0, n - keep)));
+      preroll = [];
+    }
+    recording = true;
+    if (!micStream) micEnable();
+  }
   function micStop() {
     recording = false;
     wav = encodeWav(chunks, micRate);
@@ -180,11 +203,38 @@
     v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
     v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     str(36, 'data'); v.setUint32(40, out * 2, true);
+    const sample = resampler(all, rate);
     for (let i = 0; i < out; i++) {
-      const s = Math.max(-1, Math.min(1, all[Math.floor(i * rate / 16000)]));
+      const s = Math.max(-1, Math.min(1, sample(i)));
       v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
     }
     return new Uint8Array(buf);
+  }
+  // 48/44,1 kHz → 16 kHz mit Tiefpass (gefensterter Sinc, 7 kHz), sonst entstehen Rückfaltungen,
+  // die Whisper als Rauschen hört. Gefiltert wird nur an den gebrauchten Stellen.
+  function resampler(x, rate) {
+    if (rate === 16000) return (i) => x[i] || 0;
+    const taps = 63, half = (taps - 1) / 2, fc = 7000 / rate, h = new Float32Array(taps);
+    let sum = 0;
+    for (let k = 0; k < taps; k++) {
+      const t = k - half;
+      const sinc = t === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * t) / (Math.PI * t);
+      h[k] = sinc * (0.54 - 0.46 * Math.cos(2 * Math.PI * k / (taps - 1)));  // Hamming
+      sum += h[k];
+    }
+    for (let k = 0; k < taps; k++) h[k] /= sum;
+    const at = (j) => {
+      let acc = 0;
+      for (let k = 0; k < taps; k++) {
+        const q = j + k - half;
+        if (q >= 0 && q < x.length) acc += x[q] * h[k];
+      }
+      return acc;
+    };
+    return (i) => {
+      const pos = i * rate / 16000, j = Math.floor(pos), f = pos - j;
+      return f < 1e-6 ? at(j) : at(j) * (1 - f) + at(j + 1) * f;
+    };
   }
 
   // ------------------------------------------------------------------ Sonstiges
