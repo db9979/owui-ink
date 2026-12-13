@@ -275,7 +275,7 @@ void Ui::Impl::BuildSettings() {
            [this] { app.SetWebSearch(!app.config().web_search); Rebuild(); });
 
     Section(list.obj, Tr(StrId::Connection));
-    std::string link = app.link() == NetLink::Wifi ? (dev.ssid.empty() ? "WLAN" : dev.ssid)
+    std::string link = app.link() == NetLink::Wifi ? (dev.ssid.empty() ? std::string(Tr(StrId::WifiNetwork)) : dev.ssid)
                      : app.link() == NetLink::Cellular ? std::string("4G")
                                                       : std::string(Tr(StrId::NoNetwork));
     Link(list.obj, Tr(StrId::Network), link, [this] { from_settings = true; screen = Screen::Network; Build(); });

@@ -585,6 +585,55 @@ int main(int argc, char** argv) {
         std::printf("Chat-Verlauf-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
+    {
+        // Englische Oberfläche: neue Bildschirme durchsehen (Längen, Umbrüche)
+        Session s(disp, UiLang::En);
+        auto tick = [&](int ms) { g_ms += ms; s.f.sys.now += ms; s.ui->Tick(g_ms); lv_timer_handler(); };
+        s.sources_json = kSources8;
+        s.Ask("What's on today?", kAnswerEn, true);
+        s.ui->Show(ui::Screen::Settings);
+        Shot("55_en_settings", "English: settings, page 1");
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, false);
+        Shot("56_en_settings2", "English: settings, page 2");
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, false);
+        Shot("57_en_settings3", "English: settings, page 3");
+        s.ui->Show(ui::Screen::Keys);
+        Shot("58_en_keys", "English: buttons");
+        s.ui->Show(ui::Screen::Conversation);
+        s.ui->OnKey(ui::Key::Home, true);
+        tick(800);
+        s.ui->OnKey(ui::Key::Home, false);
+        Shot("59_en_quick", "English: quick settings");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        s.ui->Show(ui::Screen::Conversation);
+        Shot("60_en_sources_short", "English: answer with sources");
+        s.ui->OpenSources();
+        Shot("61_en_sources", "English: sources page");
+        s.ui->Show(ui::Screen::PowerMenu);
+        Shot("62_en_power", "English: power menu");
+        s.ui->Show(ui::Screen::Keyboard);
+        s.ui->SetKeyboardText("Will the weathre");
+        Shot("63_en_keyboard_typo", "English: typo correction");
+        s.ui->SetKeyboardText("What is the ");
+        Shot("64_en_keyboard_next", "English: next word");
+        s.ui->Show(ui::Screen::Conversation);
+        Tap(W - 24 - 75, H - 64);  // „Chats“
+        int64_t now = s.f.sys.unix_s;
+        if (auto* r = s.f.http.Find("/api/v1/chats/pinned"))
+            s.f.http.Respond(r->id, 200, "application/json",
+                             {"[{\"id\":\"p1\",\"title\":\"Shopping list\",\"updated_at\":" + std::to_string(now - 3 * 86400) + "}]"});
+        if (auto* r = s.f.http.Find("/api/v1/chats/?page=1"))
+            s.f.http.Respond(r->id, 200, "application/json",
+                             {"[{\"id\":\"c1\",\"title\":\"Train to Vienna\",\"updated_at\":" + std::to_string(now - 3600) + "}]"});
+        Tap(W - 24 - 40, g_tap_y_first_pinned);
+        Tap(32 + 180 + 12 + 114, g_tap_y_first_pinned + 102);
+        Shot("65_en_chats", "English: chats with actions");
+        s.ui->Show(ui::Screen::Sleep);
+        Shot("66_en_sleep", "English: standby");
+    }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());
     return 0;

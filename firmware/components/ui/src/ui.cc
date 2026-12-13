@@ -532,7 +532,7 @@ void Ui::Impl::RefreshStatusBar() {
     lv_obj_clean(st_net);
     switch (app.link()) {
         case NetLink::Wifi:
-            Label(st_net, "WLAN", F().small_b, Text());
+            Label(st_net, Tr(StrId::WifiNetwork), F().small_b, Text());
             SignalBars(st_net, dev.wifi_bars);
             break;
         case NetLink::Cellular:
