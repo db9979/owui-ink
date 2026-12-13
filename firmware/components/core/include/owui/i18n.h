@@ -34,6 +34,22 @@ enum class StrId : unsigned {
     CellularOnly,
     DataSaver,
     SetupScanQr,
+    NotOpenWebUi,
+    RequestFailed,
+    NothingUnderstood,
+    Interrupted,
+    Sources,
+    Suggestions,
+    TypeMessage,
+    Keyboard,
+    Microphone,
+    Settings,
+    Network,
+    DataUsedThisMonth,
+    Retry,
+    Assistants,
+    Models,
+    Close,
     Count  // muss letzter Eintrag bleiben
 };
 

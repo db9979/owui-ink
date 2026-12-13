@@ -7,6 +7,7 @@ set(OWUI_CORE_SRCS
     src/i18n.cc
     src/owui_protocol.cc
     src/net_policy.cc
+    src/app_controller.cc
     third_party/cjson/cJSON.c)
 
 if(ESP_PLATFORM)

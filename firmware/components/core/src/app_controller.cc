@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: MIT
+#include "owui/app_controller.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+
+namespace owui {
+namespace {
+
+constexpr size_t kMaxTtsInFlight = 2;      // Satz n+1 wird schon synthetisiert, während n spielt
+constexpr size_t kMinWavBytes = 44 + 16000 * 2 * 3 / 10;  // < 0,3 s Aufnahme = versehentlich
+constexpr size_t kMaxErrorBody = 4096;
+constexpr size_t kTitleChars = 48;
+
+bool StartsWith(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
+
+std::string Truncate(const std::string& s, size_t n) {
+    if (s.size() <= n) return s;
+    size_t cut = n;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;  // UTF-8 nicht zerschneiden
+    size_t space = s.rfind(' ', cut);
+    if (space != std::string::npos && space > n / 2) cut = space;
+    return s.substr(0, cut) + " …";
+}
+
+}  // namespace
+
+std::string BuildMultipartFile(std::string_view boundary, std::string_view field, std::string_view filename,
+                               std::string_view content_type, std::string_view data) {
+    std::string b;
+    b.reserve(data.size() + 256);
+    b.append("--").append(boundary).append("\r\n");
+    b.append("Content-Disposition: form-data; name=\"").append(field).append("\"; filename=\"")
+        .append(filename).append("\"\r\n");
+    b.append("Content-Type: ").append(content_type).append("\r\n\r\n");
+    b.append(data);
+    b.append("\r\n--").append(boundary).append("--\r\n");
+    return b;
+}
+
+AppController::AppController(Platform& p, AppConfig cfg)
+    : p_(p),
+      cfg_(std::move(cfg)),
+      fsm_([this](ConvState, ConvState, ConvEvent) { Notify(kDirtyState); }),
+      urls_(cfg_.url_primary, cfg_.url_secondary),
+      sse_([this](const SseEvent& e) {
+          if (!decoder_.HandleData(e.data)) return;  // Kommentare/Unlesbares überspringen
+      }),
+      splitter_(cfg_.lang == UiLang::De ? Lang::De : Lang::En,
+                [this](const std::string& s) { QueueSentence(s); }) {
+    SetUiLang(cfg_.lang);
+    link_state_.wifi_up = true;
+    link_ = SelectLink(cfg_.net_mode, link_state_);
+    policy_ = MakeTransferPolicy(link_, cfg_.data_saver);
+    fsm_.set_speech_enabled(cfg_.speech);
+    decoder_.on_delta = [this](std::string_view d) { OnDelta(d); };
+    decoder_.on_sources = [this](const std::vector<Source>& s) {
+        if (!messages_.empty() && messages_.back().streaming) {
+            messages_.back().sources = s;
+            Notify(kDirtyMessages);
+        }
+    };
+    decoder_.on_error = [this](std::string_view m) { chat_error_body_ = std::string(m); };
+    p_.audio_out.on_idle = [this] { MaybeSpeechDone(); };
+}
+
+AppController::~AppController() {
+    p_.audio_out.on_idle = nullptr;
+    for (uint32_t id : {chat_req_, stt_req_, followup_req_, save_req_})
+        if (id) p_.http.Cancel(id);
+    for (auto& t : tts_)
+        if (t.req && !t.done) p_.http.Cancel(t.req);
+}
+
+// ---------------------------------------------------------------- Hilfen
+
+std::string AppController::NewId() {
+    // UUID v4 (OpenWebUI erwartet IDs in diesem Format)
+    uint32_t r[4] = {p_.system.Random(), p_.system.Random(), p_.system.Random(), p_.system.Random()};
+    char buf[37];
+    std::snprintf(buf, sizeof buf, "%08x-%04x-4%03x-%04x-%04x%08x", r[0], r[1] >> 16, r[1] & 0xFFF,
+                  (r[2] >> 16 & 0x3FFF) | 0x8000, r[2] & 0xFFFF, r[3]);
+    return buf;
+}
+
+int AppController::MonthKey() const {
+    std::time_t t = static_cast<std::time_t>(p_.system.UnixSeconds());
+    std::tm tm{};
+#if defined(_WIN32)
+    gmtime_s(&tm, &t);
+#else
+    gmtime_r(&t, &tm);
+#endif
+    return (tm.tm_year + 1900) * 100 + tm.tm_mon + 1;
+}
+
+HttpRequest AppController::MakeRequest(const char* method, const std::string& path, std::string body,
+                                       const char* content_type) {
+    HttpRequest r;
+    r.method = method;
+    r.url = urls_.Current(link_) + path;
+    r.headers.emplace_back("Authorization", "Bearer " + cfg_.api_key);
+    if (!body.empty()) r.headers.emplace_back("Content-Type", content_type);
+    r.body = std::move(body);
+    return r;
+}
+
+uint32_t AppController::Send(HttpRequest req, HttpHandlers h) {
+    // Datenzähler: gesendete und empfangene Bytes (zählt nur über 4G)
+    usage_.Add(link_, req.body.size() + req.url.size() + 200, MonthKey());
+    auto on_data = std::move(h.on_data);
+    h.on_data = [this, on_data](std::string_view d) {
+        usage_.Add(link_, d.size(), MonthKey());
+        if (on_data) on_data(d);
+    };
+    auto on_done = std::move(h.on_done);
+    h.on_done = [this, on_done](HttpError e) {
+        if (e == HttpError::None) urls_.ReportSuccess(link_);
+        else if (e == HttpError::Connect || e == HttpError::Timeout) urls_.ReportFailure(link_);
+        auto w = usage_.TakeWarning();
+        if (w != DataUsage::Warn::None) Notify(kDirtyNet);
+        if (on_done) on_done(e);
+    };
+    return p_.http.Send(std::move(req), std::move(h));
+}
+
+bool AppController::CheckNetwork() {
+    if (link_ != NetLink::None) return true;
+    SetError(StrId::NoNetwork);
+    return false;
+}
+
+void AppController::SetError(StrId id, std::string detail, bool fatal) {
+    error_ = AppError{id, std::move(detail), fatal};
+    Notify(kDirtyError);
+}
+
+void AppController::DismissError() {
+    if (!error_) return;
+    error_.reset();
+    if (fsm_.state() == ConvState::Error) fsm_.Handle(ConvEvent::Cancel);
+    Notify(kDirtyError);
+}
+
+// Ordnet einen fehlgeschlagenen Aufruf einer verständlichen Meldung zu.
+void AppController::HandleHttpFailure(int status, HttpError err, const std::string& body, StrId missing_feature) {
+    if (err != HttpError::None) {
+        SetError(StrId::InstanceUnreachable, err == HttpError::Tls ? "TLS" : "");
+        return;
+    }
+    if (status == 401 || status == 403) {
+        SetError(StrId::InvalidApiKey);
+        return;
+    }
+    std::string detail;
+    if (auto msg = ParseCompletionText(body, &detail); !msg && detail.empty()) detail = body.substr(0, 200);
+    if (status == 404 || status == 501 || status == 503 || (status >= 500 && missing_feature != StrId::RequestFailed)) {
+        SetError(missing_feature, detail);
+        return;
+    }
+    SetError(StrId::RequestFailed, std::to_string(status) + (detail.empty() ? "" : ": " + detail));
+}
+
+const ModelInfo* AppController::current_model() const {
+    for (const auto& m : models_)
+        if (m.id == cfg_.model) return &m;
+    return nullptr;
+}
+
+// ---------------------------------------------------------------- Modelle
+
+void AppController::Start() { LoadModels(); }
+
+void AppController::LoadModels() {
+    if (!CheckNetwork()) return;
+    auto body = std::make_shared<std::string>();
+    auto head = std::make_shared<HttpHead>();
+    Send(MakeRequest("GET", "/api/models"),
+         {[head](const HttpHead& h) { *head = h; },
+          [body](std::string_view d) { if (body->size() < (8u << 20)) body->append(d); },
+          [this, body, head](HttpError e) {
+              if (e != HttpError::None || head->status != 200) {
+                  HandleHttpFailure(head->status, e, *body, StrId::RequestFailed);
+                  return;
+              }
+              if (!IsJsonContentType(head->content_type)) {
+                  SetError(StrId::NotOpenWebUi);  // OpenWebUI liefert für unbekannte Pfade HTML mit 200
+                  return;
+              }
+              models_ = ParseModels(*body);
+              if (!models_.empty() && !current_model()) cfg_.model = models_.front().id;
+              if (error_ && error_->fatal) error_.reset();
+              Notify(kDirtyModels | kDirtyError);
+          }});
+}
+
+void AppController::SelectModel(const std::string& id) {
+    if (cfg_.model == id) return;
+    cfg_.model = id;
+    p_.storage.Set("model", id);
+    NewChat();  // neuer Assistent = neues Gespräch (wie in der Weboberfläche)
+    Notify(kDirtyModels);
+}
+
+// ---------------------------------------------------------------- Gespräch
+
+void AppController::SubmitText(std::string text) {
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\n')) text.pop_back();
+    if (text.empty()) return;
+    if (fsm_.state() == ConvState::Answering || fsm_.state() == ConvState::Thinking) AbortTurn();
+    if (fsm_.state() != ConvState::Idle && fsm_.state() != ConvState::Error) fsm_.Handle(ConvEvent::Cancel);
+    if (!CheckNetwork()) return;
+    error_.reset();
+    turn_start_ = p_.system.NowMs();
+    latency_ = {};
+    fsm_.Handle(ConvEvent::TextSubmitted);
+    StartTurn(std::move(text));
+}
+
+void AppController::ChooseFollowUp(size_t index) {
+    if (index >= follow_ups_.size()) return;
+    std::string q = follow_ups_[index];
+    SubmitText(std::move(q));
+}
+
+void AppController::StartTurn(std::string text) {
+    follow_ups_.clear();
+    if (followup_req_) { p_.http.Cancel(followup_req_); followup_req_ = 0; }
+
+    ChatRequestOptions opt;
+    opt.model = cfg_.model;
+    opt.web_search = cfg_.web_search;
+    opt.voice_optimized = cfg_.voice_optimized && cfg_.speech;
+    opt.language = cfg_.lang == UiLang::De ? "de" : "en";
+    for (const auto& m : messages_)
+        if (!m.text.empty()) opt.messages.push_back({m.role, m.text});
+    opt.messages.push_back({"user", text});
+
+    messages_.push_back({NewId(), "user", std::move(text), {}, false, false});
+    messages_.push_back({NewId(), "assistant", "", {}, true, false});
+    Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
+
+    sse_.Reset();
+    decoder_.Reset();
+    splitter_.Reset();
+    tts_.clear();
+    next_play_ = 0;
+    stream_done_ = false;
+    speech_this_turn_ = cfg_.speech;
+    fsm_.set_speech_enabled(speech_this_turn_);
+    chat_head_ = {};
+    chat_error_body_.clear();
+
+    auto req = MakeRequest("POST", "/api/chat/completions", BuildChatRequest(opt));
+    req.headers.emplace_back("Accept", "text/event-stream");
+    chat_req_ = Send(std::move(req),
+        {[this](const HttpHead& h) { chat_head_ = h; },
+         [this](std::string_view d) {
+             if (chat_head_.status == 200 && StartsWith(chat_head_.content_type, "text/event-stream")) sse_.Feed(d);
+             else if (chat_error_body_.size() < kMaxErrorBody) chat_error_body_.append(d);
+         },
+         [this](HttpError e) {
+             chat_req_ = 0;
+             if (e == HttpError::None && chat_head_.status == 200 &&
+                 StartsWith(chat_head_.content_type, "text/event-stream")) {
+                 sse_.Finish();
+                 OnStreamEnd(chat_error_body_.empty());
+                 return;
+             }
+             if (e == HttpError::None && chat_head_.status == 200 && IsJsonContentType(chat_head_.content_type)) {
+                 // Fallback: Server antwortet ohne Streaming
+                 if (auto t = ParseCompletionText(chat_error_body_)) {
+                     chat_error_body_.clear();
+                     OnDelta(*t);
+                     OnStreamEnd(true);
+                     return;
+                 }
+             }
+             if (e == HttpError::None && chat_head_.status == 200 && !chat_head_.content_type.empty() &&
+                 !IsJsonContentType(chat_head_.content_type)) {
+                 AbortTurn();
+                 SetError(StrId::NotOpenWebUi);
+                 fsm_.Handle(ConvEvent::Failure);
+                 return;
+             }
+             std::string body = chat_error_body_;
+             AbortTurn();
+             HandleHttpFailure(chat_head_.status, e, body, StrId::RequestFailed);
+             fsm_.Handle(ConvEvent::Failure);
+         }});
+}
+
+void AppController::OnDelta(std::string_view d) {
+    if (messages_.empty() || !messages_.back().streaming) return;
+    if (messages_.back().text.empty() && latency_.first_token < 0) {
+        latency_.first_token = p_.system.NowMs() - turn_start_;
+        fsm_.Handle(ConvEvent::FirstToken);
+    }
+    messages_.back().text.append(d);
+    if (speech_this_turn_) splitter_.Feed(d);
+    Notify(kDirtyMessages);
+}
+
+void AppController::OnStreamEnd(bool ok) {
+    if (messages_.empty()) return;
+    UiMessage& a = messages_.back();
+    a.streaming = false;
+    if (!ok) {
+        // Fehler-Ereignis mitten im Stream: Text behalten, Fehler zeigen
+        std::string msg = chat_error_body_;
+        AbortTurn();
+        SetError(StrId::RequestFailed, msg);
+        fsm_.Handle(ConvEvent::Failure);
+        return;
+    }
+    if (speech_this_turn_) splitter_.Flush();
+    stream_done_ = true;
+    Notify(kDirtyMessages);
+
+    if (!a.text.empty()) {
+        const UiMessage& u = messages_[messages_.size() - 2];
+        turns_.push_back({u.id, u.text, a.id, a.text, p_.system.UnixSeconds()});
+        SaveChat();
+        if (policy_.follow_ups) FetchFollowUps();
+    }
+    fsm_.Handle(ConvEvent::StreamDone);
+    MaybeSpeechDone();
+}
+
+void AppController::AbortTurn() {
+    if (chat_req_) { p_.http.Cancel(chat_req_); chat_req_ = 0; }
+    for (auto& t : tts_)
+        if (t.req && !t.done) p_.http.Cancel(t.req);
+    tts_.clear();
+    next_play_ = 0;
+    p_.audio_out.Stop();
+    sse_.Reset();
+    splitter_.Reset();
+    stream_done_ = true;
+    if (!messages_.empty() && messages_.back().streaming) {
+        UiMessage& a = messages_.back();
+        a.streaming = false;
+        a.interrupted = true;
+        if (a.text.empty()) {
+            messages_.pop_back();  // leere Antwort nicht anzeigen
+        } else {
+            const UiMessage& u = messages_[messages_.size() - 2];
+            turns_.push_back({u.id, u.text, a.id, a.text, p_.system.UnixSeconds()});
+            SaveChat();
+        }
+        Notify(kDirtyMessages);
+    }
+}
+
+void AppController::Cancel() {
+    if (fsm_.state() == ConvState::Listening) p_.audio_in.StopAndTakeWav();
+    if (stt_req_) { p_.http.Cancel(stt_req_); stt_req_ = 0; }
+    AbortTurn();
+    fsm_.Handle(ConvEvent::Cancel);
+}
+
+void AppController::NewChat() {
+    Cancel();
+    messages_.clear();
+    follow_ups_.clear();
+    turns_.clear();
+    chat_id_.clear();
+    save_pending_ = false;
+    error_.reset();
+    Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
+}
+
+// ---------------------------------------------------------------- Sprachausgabe
+
+void AppController::QueueSentence(const std::string& s) {
+    if (!speech_this_turn_) return;
+    TtsItem item;
+    item.text = s;
+    tts_.push_back(std::move(item));
+    PumpTts();
+}
+
+void AppController::PumpTts() {
+    size_t in_flight = 0;
+    for (const auto& t : tts_) in_flight += t.requested && !t.done;
+    std::string voice = cfg_.voice;
+    if (voice.empty())
+        if (const ModelInfo* m = current_model()) voice = m->voice;
+    for (size_t i = next_play_; i < tts_.size() && in_flight < kMaxTtsInFlight; ++i) {
+        TtsItem& t = tts_[i];
+        if (t.requested) continue;
+        t.requested = true;
+        ++in_flight;
+        size_t idx = i;
+        // Der Index bleibt gültig: tts_ wird nur am Ende ergänzt und nur in AbortTurn geleert
+        // (dort werden alle offenen Anfragen abgebrochen).
+        t.req = Send(MakeRequest("POST", "/api/v1/audio/speech", BuildSpeechRequest(t.text, voice)),
+            {[this, idx](const HttpHead& h) { tts_[idx].status = h.status; },
+             [this, idx](std::string_view d) { tts_[idx].audio.append(d); },
+             [this, idx](HttpError e) {
+                 TtsItem& item = tts_[idx];
+                 item.done = true;
+                 if (e != HttpError::None || item.status != 200 || item.audio.empty()) {
+                     item.failed = true;
+                     if (item.status == 404 || item.status >= 500 || item.status == 401 || item.status == 403) {
+                         // Sprachausgabe fehlt auf der Instanz: Text läuft weiter, nur ein Hinweis
+                         speech_this_turn_ = false;
+                         SetError(StrId::TtsMissing, {}, false);
+                     }
+                 }
+                 PumpPlayback();
+                 PumpTts();
+                 MaybeSpeechDone();
+             }});
+    }
+}
+
+void AppController::PumpPlayback() {
+    while (next_play_ < tts_.size() && tts_[next_play_].done) {
+        TtsItem& t = tts_[next_play_++];
+        if (t.failed) continue;
+        if (latency_.first_audio < 0) latency_.first_audio = p_.system.NowMs() - turn_start_;
+        p_.audio_out.Enqueue(std::move(t.audio));
+        t.audio.clear();
+        t.audio.shrink_to_fit();
+    }
+}
+
+void AppController::MaybeSpeechDone() {
+    if (fsm_.state() != ConvState::Answering || !stream_done_) return;
+    bool tts_left = next_play_ < tts_.size() && speech_this_turn_;
+    if (tts_left || p_.audio_out.Busy()) return;
+    fsm_.Handle(ConvEvent::SpeechDone);
+}
+
+// ---------------------------------------------------------------- Spracheingabe
+
+void AppController::PttDown() {
+    if (fsm_.state() == ConvState::Listening) return;
+    if (stt_req_) { p_.http.Cancel(stt_req_); stt_req_ = 0; }
+    AbortTurn();  // Barge-in
+    error_.reset();
+    p_.system.Haptic(20);
+    p_.audio_in.Start();
+    turn_start_ = p_.system.NowMs();
+    latency_ = {};
+    fsm_.Handle(ConvEvent::PttDown);
+}
+
+void AppController::PttUp() {
+    if (fsm_.state() != ConvState::Listening) return;
+    std::string wav = p_.audio_in.StopAndTakeWav();
+    p_.system.Haptic(10);
+    turn_start_ = p_.system.NowMs();  // Budget zählt ab Loslassen
+    fsm_.Handle(ConvEvent::PttUp);
+    if (wav.size() < kMinWavBytes) {
+        fsm_.Handle(ConvEvent::TranscriptEmpty);
+        return;
+    }
+    if (!CheckNetwork()) {
+        fsm_.Handle(ConvEvent::Failure);
+        return;
+    }
+    Transcribe(std::move(wav));
+}
+
+void AppController::Transcribe(std::string wav) {
+    // OpenWebUI 0.14 verlangt einen audio/*-Typ und die Endung .wav/.ogg (siehe docs/api-compat.md)
+    char boundary[40];
+    std::snprintf(boundary, sizeof boundary, "owuiink%08x%08x", p_.system.Random(), p_.system.Random());
+    std::string body = BuildMultipartFile(boundary, "file", "speech.wav", "audio/wav", wav);
+    wav.clear();
+    auto req = MakeRequest("POST", "/api/v1/audio/transcriptions", std::move(body),
+                           ("multipart/form-data; boundary=" + std::string(boundary)).c_str());
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    stt_req_ = Send(std::move(req),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < kMaxErrorBody * 4) resp->append(d); },
+         [this, head, resp](HttpError e) {
+             stt_req_ = 0;
+             if (e != HttpError::None || head->status != 200) {
+                 HandleHttpFailure(head->status, e, *resp, StrId::SttMissing);
+                 fsm_.Handle(ConvEvent::Failure);
+                 return;
+             }
+             auto text = ParseTranscription(*resp);
+             std::string t = text ? *text : "";
+             while (!t.empty() && (t.back() == ' ' || t.back() == '\n')) t.pop_back();
+             while (!t.empty() && t.front() == ' ') t.erase(0, 1);
+             latency_.transcript = p_.system.NowMs() - turn_start_;
+             if (t.empty()) {
+                 fsm_.Handle(ConvEvent::TranscriptEmpty);
+                 SetError(StrId::NothingUnderstood, {}, false);
+                 return;
+             }
+             fsm_.Handle(ConvEvent::TranscriptReady);
+             StartTurn(std::move(t));
+         }});
+}
+
+// ---------------------------------------------------------------- Verlauf & Vorschläge
+
+void AppController::SaveChat() {
+    if (turns_.empty()) return;
+    if (save_req_) {  // eine Speicherung läuft: danach den neuesten Stand nachschieben
+        save_pending_ = true;
+        return;
+    }
+    save_pending_ = false;
+    std::string title = Truncate(turns_.front().user_content, kTitleChars);
+    std::string path = chat_id_.empty() ? "/api/v1/chats/new" : "/api/v1/chats/" + chat_id_;
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    bool is_new = chat_id_.empty();
+    save_req_ = Send(MakeRequest("POST", path, BuildChatSave(title, cfg_.model, turns_)),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
+         [this, head, resp, is_new](HttpError e) {
+             save_req_ = 0;
+             if (e == HttpError::None && head->status == 200 && is_new)
+                 if (auto id = ParseChatId(*resp)) chat_id_ = *id;
+             // Fehler beim Speichern stören das Gespräch nicht; nächster Durchlauf speichert erneut.
+             if (save_pending_) SaveChat();
+         }});
+}
+
+void AppController::FetchFollowUps() {
+    std::vector<ChatMessage> msgs;
+    for (const auto& m : messages_)
+        if (!m.text.empty()) msgs.push_back({m.role, m.text});
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    followup_req_ = Send(MakeRequest("POST", "/api/v1/system_model/follow_up/completions",
+                                     BuildFollowUpRequest(cfg_.model, msgs)),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < kMaxErrorBody * 4) resp->append(d); },
+         [this, head, resp](HttpError e) {
+             followup_req_ = 0;
+             if (e != HttpError::None || head->status != 200) return;  // Vorschläge sind optional
+             follow_ups_ = ParseFollowUps(*resp);
+             Notify(kDirtyFollowUps);
+         }});
+}
+
+// ---------------------------------------------------------------- Netz
+
+void AppController::SetLinkState(const LinkState& s) {
+    link_state_ = s;
+    NetLink before = link_;
+    link_ = SelectLink(cfg_.net_mode, s);
+    if (link_ != before) urls_.OnLinkChanged();
+    policy_ = MakeTransferPolicy(link_, cfg_.data_saver);
+    Notify(kDirtyNet);
+}
+
+}  // namespace owui

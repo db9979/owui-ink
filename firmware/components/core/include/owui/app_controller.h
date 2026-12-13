@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: MIT
+// Herz der App: verbindet Gesprächsablauf, OpenWebUI-Protokoll, Satz-TTS und Netzregeln.
+// Die Oberfläche liest nur den Zustand (Getter) und ruft die Aktionen; on_change meldet, was neu ist.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "owui/conversation_fsm.h"
+#include "owui/i18n.h"
+#include "owui/net_policy.h"
+#include "owui/owui_protocol.h"
+#include "owui/platform.h"
+#include "owui/sentence_splitter.h"
+#include "owui/sse_parser.h"
+
+namespace owui {
+
+struct AppConfig {
+    std::string url_primary;        // z. B. http://owui.lan:8080
+    std::string url_secondary;      // öffentlich, für unterwegs (optional)
+    std::string api_key;
+    std::string model;              // leer = erster Assistent
+    std::string voice;              // leer = Stimme des Assistenten
+    UiLang lang = UiLang::De;
+    bool speech = true;             // Antworten vorlesen
+    bool web_search = false;
+    bool voice_optimized = true;
+    NetMode net_mode = NetMode::Auto;
+    DataSaver data_saver = DataSaver::Auto;
+};
+
+struct UiMessage {
+    std::string id;
+    std::string role;  // "user" | "assistant"
+    std::string text;
+    std::vector<Source> sources;
+    bool streaming = false;
+    bool interrupted = false;
+};
+
+struct AppError {
+    StrId id;
+    std::string detail;
+    bool fatal = true;  // false: Hinweis, Gespräch läuft weiter (z. B. TTS fehlt)
+};
+
+enum Dirty : uint32_t {
+    kDirtyState = 1, kDirtyMessages = 2, kDirtyFollowUps = 4, kDirtyModels = 8,
+    kDirtyError = 16, kDirtyNet = 32,
+};
+
+class AppController {
+public:
+    AppController(Platform& p, AppConfig cfg);
+    ~AppController();
+
+    std::function<void(uint32_t dirty)> on_change;
+
+    // Aktionen
+    void Start();                         // Modelle laden
+    void SubmitText(std::string text);    // Tastatur / Antwortvorschlag
+    void PttDown();                       // Sprechtaste (unterbricht laufende Antwort)
+    void PttUp();
+    void Cancel();                        // HOME
+    void NewChat();
+    void SelectModel(const std::string& id);
+    void ChooseFollowUp(size_t index);
+    void SetLinkState(const LinkState& s);
+    void DismissError();
+
+    // Zustand
+    ConvState state() const { return fsm_.state(); }
+    const std::vector<UiMessage>& messages() const { return messages_; }
+    const std::vector<std::string>& follow_ups() const { return follow_ups_; }
+    const std::vector<ModelInfo>& models() const { return models_; }
+    const ModelInfo* current_model() const;
+    const std::optional<AppError>& error() const { return error_; }
+    NetLink link() const { return link_; }
+    const TransferPolicy& policy() const { return policy_; }
+    const DataUsage& data_usage() const { return usage_; }
+    const std::string& chat_id() const { return chat_id_; }
+    const AppConfig& config() const { return cfg_; }
+
+    // Messpunkte für das Latenz-Budget (ms seit Start des Durchlaufs, -1 = noch nicht)
+    struct Latency { int64_t transcript = -1, first_token = -1, first_audio = -1; };
+    const Latency& latency() const { return latency_; }
+
+private:
+    struct TtsItem {
+        std::string text;
+        std::string audio;
+        uint32_t req = 0;
+        bool requested = false, done = false, failed = false;
+        int status = 0;
+    };
+
+    void Notify(uint32_t d) { if (on_change) on_change(d); }
+    HttpRequest MakeRequest(const char* method, const std::string& path, std::string body = {},
+                            const char* content_type = "application/json");
+    uint32_t Send(HttpRequest req, HttpHandlers h);
+    bool CheckNetwork();
+    void SetError(StrId id, std::string detail = {}, bool fatal = true);
+    void HandleHttpFailure(int status, HttpError err, const std::string& body, StrId missing_feature);
+    std::string NewId();
+
+    void LoadModels();
+    void StartTurn(std::string text);
+    void OnDelta(std::string_view d);
+    void OnStreamEnd(bool ok);
+    void AbortTurn();
+    void QueueSentence(const std::string& s);
+    void PumpTts();
+    void PumpPlayback();
+    void MaybeSpeechDone();
+    void SaveChat();
+    void FetchFollowUps();
+    void Transcribe(std::string wav);
+    int MonthKey() const;
+
+    Platform& p_;
+    AppConfig cfg_;
+    ConversationFsm fsm_;
+    UrlSelector urls_;
+    LinkState link_state_;
+    NetLink link_ = NetLink::Wifi;
+    TransferPolicy policy_;
+    DataUsage usage_;
+
+    std::vector<ModelInfo> models_;
+    std::vector<UiMessage> messages_;
+    std::vector<std::string> follow_ups_;
+    std::optional<AppError> error_;
+
+    // laufender Durchlauf
+    SseParser sse_;
+    ChatStreamDecoder decoder_;
+    SentenceSplitter splitter_;
+    uint32_t chat_req_ = 0, stt_req_ = 0, followup_req_ = 0, save_req_ = 0;
+    HttpHead chat_head_;
+    std::string chat_error_body_;
+    bool stream_done_ = true;
+    bool speech_this_turn_ = false;
+    std::deque<TtsItem> tts_;
+    size_t next_play_ = 0;
+    int64_t turn_start_ = 0;
+    Latency latency_;
+
+    // Verlauf in OpenWebUI
+    std::string chat_id_;
+    std::vector<ChatTurn> turns_;
+    bool save_pending_ = false;
+    std::vector<uint32_t> owned_reqs_;  // zum Aufräumen im Destruktor
+};
+
+// multipart/form-data mit einer Datei (für die Transkription)
+std::string BuildMultipartFile(std::string_view boundary, std::string_view field, std::string_view filename,
+                               std::string_view content_type, std::string_view data);
+
+}  // namespace owui

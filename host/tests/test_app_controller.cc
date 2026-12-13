@@ -1,0 +1,290 @@
+// Abläufe des AppControllers gegen eine nachgebaute Plattform.
+#include "owui/app_controller.h"
+
+#include "../fakes/fake_platform.h"
+#include "check.h"
+
+using namespace owui;
+using namespace owui::fake;
+
+static bool Contains(const std::string& s, const char* sub) { return s.find(sub) != std::string::npos; }
+
+static AppConfig Cfg() {
+    AppConfig c;
+    c.url_primary = "http://owui.lan:8080";
+    c.url_secondary = "https://owui.example.org";
+    c.api_key = "sk-test";
+    return c;
+}
+
+static void LoadModels(FakePlatform& f, AppController& app) {
+    app.Start();
+    auto* r = f.http.Find("/api/models");
+    CHECK(r != nullptr);
+    if (r) f.http.Respond(r->id, 200, "application/json", {kModelsJson});
+}
+
+static void TestModelsAndHeaders() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    CHECK_EQ(app.models().size(), size_t{2});
+    CHECK(app.current_model() && app.current_model()->id == "ink-assistant");  // Assistent zuerst
+    CHECK_EQ(f.http.reqs[0].header("Authorization"), std::string("Bearer sk-test"));
+    CHECK_EQ(f.http.reqs[0].req.url, std::string("http://owui.lan:8080/api/models"));
+}
+
+static void TestHtmlInsteadOfApi() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    app.Start();
+    f.http.Respond(1, 200, "text/html; charset=utf-8", {"<!doctype html>"});
+    CHECK(app.error() && app.error()->id == StrId::NotOpenWebUi);
+}
+
+static void TestTextTurnWithSpeech() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    std::vector<ConvState> states;
+    app.on_change = [&](uint32_t d) { if (d & kDirtyState) states.push_back(app.state()); };
+
+    app.SubmitText("Wie wird das Wetter?");
+    CHECK(app.state() == ConvState::Thinking);
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat != nullptr);
+    if (!chat) return;
+    CHECK(Contains(chat->req.body, "\"model\":\"ink-assistant\""));
+    CHECK(Contains(chat->req.body, "Wie wird das Wetter?"));
+    CHECK_EQ(chat->header("Accept"), std::string("text/event-stream"));
+    uint32_t chat_id = chat->id;
+
+    f.sys.now += 800;
+    // Teilstücke an beliebigen Grenzen
+    std::string stream = Sse("Morgen wird es sonnig und warm. ") + Sse("Am Abend zieht Regen auf, nimm einen Schirm mit.") + kSseEnd;
+    f.http.Respond(chat_id, 200, "text/event-stream; charset=utf-8",
+                   {stream.substr(0, 37), stream.substr(37, 100), stream.substr(137)});
+    CHECK_EQ(app.messages().size(), size_t{2});
+    CHECK_EQ(app.messages()[1].text, std::string("Morgen wird es sonnig und warm. Am Abend zieht Regen auf, nimm einen Schirm mit."));
+    CHECK(!app.messages()[1].streaming);
+    CHECK_EQ(app.latency().first_token, int64_t{800});
+    CHECK(app.state() == ConvState::Answering);  // Sprachausgabe läuft noch
+
+    // TTS: zwei Sätze, höchstens zwei gleichzeitig, Stimme des Assistenten
+    CHECK_EQ(f.http.CountPath("/api/v1/audio/speech"), size_t{2});
+    auto* t1 = &f.http.reqs[f.http.reqs.size() - 1];
+    for (auto& r : f.http.reqs) if (Contains(r.req.url, "/audio/speech")) { t1 = &r; break; }
+    CHECK(Contains(t1->req.body, "\"voice\":\"nova\""));
+    CHECK(Contains(t1->req.body, "Morgen wird es sonnig"));
+
+    // Verlauf speichern + Vorschläge laufen parallel
+    auto* save = f.http.Find("/api/v1/chats/new");
+    CHECK(save != nullptr);
+    auto* fu = f.http.Find("/api/v1/system_model/follow_up/completions");
+    CHECK(fu != nullptr);
+    if (save) {
+        CHECK(Contains(save->req.body, "\"title\":\"Wie wird das Wetter?\""));
+        f.http.Respond(save->id, 200, "application/json", {R"({"id":"chat-123","title":"x"})"});
+    }
+    CHECK_EQ(app.chat_id(), std::string("chat-123"));
+    if (fu) f.http.Respond(fu->id, 200, "application/json",
+                           {R"({"choices":[{"message":{"content":"{\"follow_ups\":[\"Und übermorgen?\"]}"}}]})"});
+    CHECK_EQ(app.follow_ups().size(), size_t{1});
+
+    // Zweiter Satz kommt zuerst zurück: Wiedergabe bleibt in Reihenfolge
+    std::vector<uint32_t> tts_ids;
+    for (auto& r : f.http.reqs) if (Contains(r.req.url, "/audio/speech")) tts_ids.push_back(r.id);
+    f.http.Respond(tts_ids[1], 200, "audio/mpeg", {"MP3-2"});
+    CHECK(f.out.played.empty());
+    f.sys.now += 400;
+    f.http.Respond(tts_ids[0], 200, "audio/mpeg", {"MP3-", "1"});
+    CHECK_EQ(f.out.played.size(), size_t{2});
+    if (f.out.played.size() == 2) {
+        CHECK_EQ(f.out.played[0], std::string("MP3-1"));
+        CHECK_EQ(f.out.played[1], std::string("MP3-2"));
+    }
+    CHECK_EQ(app.latency().first_audio, int64_t{1200});
+    CHECK(app.state() == ConvState::Answering);
+    f.out.FinishAll();
+    CHECK(app.state() == ConvState::Idle);
+
+    // Zweiter Durchlauf aktualisiert denselben Chat und schickt den Verlauf mit
+    app.ChooseFollowUp(0);
+    auto* chat2 = f.http.Find("/api/chat/completions");
+    CHECK(chat2 && Contains(chat2->req.body, "Morgen wird es sonnig"));
+    CHECK(chat2 && Contains(chat2->req.body, "Und übermorgen?"));
+    if (chat2) f.http.Respond(chat2->id, 200, "text/event-stream", {Sse("Auch sonnig."), kSseEnd});
+    auto* save2 = f.http.Find("/api/v1/chats/chat-123");
+    CHECK(save2 != nullptr);
+    if (save2) CHECK(Contains(save2->req.body, "\"currentId\""));
+}
+
+static void TestBargeIn() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.SubmitText("Erzähl eine lange Geschichte");
+    auto* chat = f.http.Find("/api/chat/completions");
+    uint32_t chat_id = chat->id;
+    // nur ein Teil kommt an, dann drückt der Nutzer die Sprechtaste
+    PendingRequest r = *chat;
+    r.h.on_head({200, "text/event-stream"});
+    r.h.on_data(Sse("Es war einmal ein kleiner Drache. "));
+    CHECK(app.state() == ConvState::Answering);
+    app.PttDown();
+    CHECK(f.http.reqs[chat_id - 1].cancelled);
+    CHECK(f.out.stops >= 1);
+    CHECK(app.state() == ConvState::Listening);
+    CHECK(f.in.recording);
+    CHECK(app.messages().back().interrupted);
+    CHECK(f.http.Find("/api/v1/chats/new") != nullptr);  // angefangene Antwort wird trotzdem gespeichert
+
+    // Loslassen → Transkription als multipart/WAV
+    app.PttUp();
+    CHECK(app.state() == ConvState::Transcribing);
+    auto* stt = f.http.Find("/api/v1/audio/transcriptions");
+    CHECK(stt != nullptr);
+    if (!stt) return;
+    CHECK(Contains(stt->header("Content-Type"), "multipart/form-data; boundary=owuiink"));
+    CHECK(Contains(stt->req.body, "filename=\"speech.wav\""));
+    CHECK(Contains(stt->req.body, "Content-Type: audio/wav"));
+    f.sys.now += 900;
+    f.http.Respond(stt->id, 200, "application/json", {R"({"text":" Wie spät ist es? "})"});
+    CHECK_EQ(app.latency().transcript, int64_t{900});
+    CHECK(app.state() == ConvState::Thinking);
+    CHECK_EQ(app.messages().back().role, std::string("assistant"));
+    CHECK_EQ(app.messages()[app.messages().size() - 2].text, std::string("Wie spät ist es?"));
+}
+
+static void TestShortPressAndEmptyTranscript() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    f.in.seconds_x10 = 1;  // 0,1 s: versehentlich gedrückt
+    app.PttDown();
+    app.PttUp();
+    CHECK(app.state() == ConvState::Idle);
+    CHECK_EQ(f.http.CountPath("/api/v1/audio/transcriptions"), size_t{0});
+
+    f.in.seconds_x10 = 20;
+    app.PttDown();
+    app.PttUp();
+    auto* stt = f.http.Find("/api/v1/audio/transcriptions");
+    f.http.Respond(stt->id, 200, "application/json", {R"({"text":""})"});
+    CHECK(app.state() == ConvState::Idle);
+    CHECK(app.error() && app.error()->id == StrId::NothingUnderstood && !app.error()->fatal);
+}
+
+static void TestErrors() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.SubmitText("Hallo");
+    auto* chat = f.http.Find("/api/chat/completions");
+    f.http.Respond(chat->id, 401, "application/json", {R"({"detail":"Not authenticated"})"});
+    CHECK(app.state() == ConvState::Error);
+    CHECK(app.error() && app.error()->id == StrId::InvalidApiKey);
+    CHECK_EQ(app.messages().size(), size_t{1});  // leere Antwort entfernt, Frage bleibt
+
+    // STT nicht eingerichtet
+    app.PttDown();
+    app.PttUp();
+    auto* stt = f.http.Find("/api/v1/audio/transcriptions");
+    f.http.Respond(stt->id, 500, "application/json", {R"({"detail":"STT engine not configured"})"});
+    CHECK(app.error() && app.error()->id == StrId::SttMissing);
+
+    // Verbindungsfehler zweimal → zweite URL
+    app.DismissError();
+    CHECK(app.state() == ConvState::Idle);
+    for (int i = 0; i < 2; ++i) {
+        app.SubmitText("Test");
+        auto* c = f.http.Find("/api/chat/completions");
+        CHECK(Contains(c->req.url, "owui.lan"));
+        f.http.Respond(c->id, 0, "", {}, HttpError::Connect);
+        CHECK(app.error() && app.error()->id == StrId::InstanceUnreachable);
+    }
+    app.SubmitText("Test");
+    CHECK(Contains(f.http.Find("/api/chat/completions")->req.url, "owui.example.org"));
+}
+
+static void TestTtsMissingKeepsText() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.SubmitText("Hallo");
+    auto* chat = f.http.Find("/api/chat/completions");
+    f.http.Respond(chat->id, 200, "text/event-stream", {Sse("Hallo, schön dich zu hören! Wie kann ich helfen?"), kSseEnd});
+    auto* tts = f.http.Find("/api/v1/audio/speech");
+    CHECK(tts != nullptr);
+    if (tts) f.http.Respond(tts->id, 500, "application/json", {R"({"detail":"TTS not configured"})"});
+    CHECK(app.error() && app.error()->id == StrId::TtsMissing && !app.error()->fatal);
+    CHECK(app.state() == ConvState::Idle);
+    CHECK_EQ(app.messages().back().text, std::string("Hallo, schön dich zu hören! Wie kann ich helfen?"));
+}
+
+static void TestNoSpeechAndNetwork() {
+    FakePlatform f;
+    AppConfig c = Cfg();
+    c.speech = false;
+    AppController app(f.platform, c);
+    LoadModels(f, app);
+    app.SubmitText("Hallo");
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(!Contains(chat->req.body, "\"system\""));  // ohne Vorlesen kein Sprach-Hinweis
+    f.http.Respond(chat->id, 200, "text/event-stream", {Sse("Hi!"), kSseEnd});
+    CHECK(app.state() == ConvState::Idle);
+    CHECK_EQ(f.http.CountPath("/api/v1/audio/speech"), size_t{0});
+
+    // Über 4G: öffentliche URL, Datensparmodus, Datenzähler
+    LinkState s;
+    s.cellular_up = true;
+    app.SetLinkState(s);
+    CHECK(app.link() == NetLink::Cellular);
+    CHECK(app.policy().saving);
+    app.SubmitText("Über 4G");
+    auto* c4 = f.http.Find("/api/chat/completions");
+    CHECK(Contains(c4->req.url, "https://owui.example.org/"));
+    f.http.Respond(c4->id, 200, "text/event-stream", {Sse("Ok."), kSseEnd});
+    CHECK(app.data_usage().used(202612) > 0);
+
+    // Kein Netz
+    app.SetLinkState(LinkState{false, false, true});
+    app.SubmitText("Hallo?");
+    CHECK(app.error() && app.error()->id == StrId::NoNetwork);
+}
+
+static void TestNewChatAndModelSwitch() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    app.SubmitText("Hallo");
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "text/event-stream", {Sse("Hi."), kSseEnd});
+    f.http.Respond(f.http.Find("/api/v1/chats/new")->id, 200, "application/json", {R"({"id":"c1"})"});
+    app.SelectModel("mock-gpt");
+    CHECK(app.messages().empty());
+    CHECK(app.chat_id().empty());
+    CHECK_EQ(f.storage.Get("model", ""), std::string("mock-gpt"));
+    app.SubmitText("Neu");
+    CHECK(Contains(f.http.Find("/api/chat/completions")->req.body, "\"model\":\"mock-gpt\""));
+}
+
+static void TestMultipart() {
+    std::string m = BuildMultipartFile("B", "file", "a.wav", "audio/wav", std::string("x\0y", 3));
+    static const char kExpected[] = "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n"
+                                    "Content-Type: audio/wav\r\n\r\nx\0y\r\n--B--\r\n";
+    CHECK_EQ(m, std::string(kExpected, sizeof kExpected - 1));
+}
+
+int main() {
+    TestModelsAndHeaders();
+    TestHtmlInsteadOfApi();
+    TestTextTurnWithSpeech();
+    TestBargeIn();
+    TestShortPressAndEmptyTranscript();
+    TestErrors();
+    TestTtsMissingKeepsText();
+    TestNoSpeechAndNetwork();
+    TestNewChatAndModelSwitch();
+    TestMultipart();
+    TEST_MAIN_END();
+}
