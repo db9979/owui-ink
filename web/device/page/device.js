@@ -104,10 +104,20 @@
 
   // ------------------------------------------------------------------ Audio
   let actx = null;
+  let master = null, volume = 0.6;
   function audioCtx() {
-    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      master = actx.createGain();  // Lautstärke des Geräts (Vol+/−, Einstellungen)
+      master.gain.value = volume * volume;
+      master.connect(actx.destination);
+    }
     if (actx.state === 'suspended') actx.resume();
     return actx;
+  }
+  function setVolume(v) {
+    volume = Math.max(0, Math.min(100, v)) / 100;
+    if (master) master.gain.value = volume * volume;  // ungefähr gehörrichtig
   }
   const playQueue = [];
   let playing = null, decoding = 0;
@@ -126,7 +136,7 @@
     if (!playQueue[0].ready) return;
     const src = audioCtx().createBufferSource();
     src.buffer = playQueue.shift().buffer;
-    src.connect(actx.destination);
+    src.connect(master);
     src.onended = () => { if (playing === src) { playing = null; pump(); } };
     playing = src;
     src.start();
@@ -269,6 +279,10 @@
     $('m-state').textContent = (STATE[s.state] || s.state) + (s.error ? ' – ' + s.error.text : '');
     $('m-model').textContent = s.model || '–';
     if (typeof s.speech === 'boolean') $('speech').checked = s.speech;  // am Gerät umgeschaltet
+    if (typeof s.web_search === 'boolean') $('websearch').checked = s.web_search;
+    const dl = s.lang === 'en' ? 1 : s.lang === 'de' ? 0 : null;
+    if (dl !== null && dl !== lang) { lang = dl; setLangButtons(); sendClock(true); }  // in den Einstellungen gewechselt
+    if (typeof s.volume === 'number') $('m-vol').textContent = s.volume + ' %';
     $('m-link').textContent = LINK[s.link] || '–';
     $('m-tr').textContent = ms(s.latency.transcript);
     $('m-ft').textContent = ms(s.latency.first_token);
@@ -288,7 +302,46 @@
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
 
-  function key(k, pressed) { if (pressed) audioCtx(); call('owui_key', k, pressed ? 1 : 0); }
+  function key(k, pressed) {
+    if (pressed) audioCtx();
+    if (poweredOff) {  // ausgeschaltet: nur POWER schaltet wieder ein
+      if (pressed && k === KEY.Power) restart();
+      return;
+    }
+    call('owui_key', k, pressed ? 1 : 0);
+  }
+
+  // ------------------------------------------------------------------ Licht, Standby, Aus
+  // Frontlight: ohne Licht wirkt E-Ink-Papier leicht grau; mit Licht heller und je nach Lichtfarbe getönt
+  let poweredOff = false;
+  function setFrontlight(level, warmth) {
+    const l = Math.max(0, Math.min(100, level)) / 100, w = Math.max(0, Math.min(100, warmth)) / 100;
+    canvas.style.filter = `brightness(${(0.9 + 0.1 * l).toFixed(3)})`;
+    const mix = (a, b) => Math.round(a + (b - a) * w);
+    const light = $('light');
+    light.style.background = `rgb(${mix(205, 255)},${mix(225, 196)},${mix(255, 140)})`;
+    light.style.opacity = (0.22 * l).toFixed(3);
+    $('m-light').textContent = level > 0 ? `${level} % · Farbe ${warmth} %` : 'aus';
+  }
+  function setStandby(on) {
+    $('devstate').textContent = on ? 'Standby – eine Taste oder den Bildschirm drücken weckt das Gerät' : '';
+  }
+  function powerOff() {
+    poweredOff = true;
+    audioStop();
+    $('devstate').textContent = 'Ausgeschaltet – POWER drücken zum Einschalten';
+    $('screen-wrap').classList.add('off');
+  }
+  function restart() {
+    // nicht aus einem Ereignis der Firmware heraus neu starten (die Oberfläche würde sich selbst löschen)
+    setTimeout(() => {
+      poweredOff = false;
+      $('screen-wrap').classList.remove('off');
+      $('devstate').textContent = '';
+      $('banner').hidden = true;
+      call('owui_restart', lang); sendClock(true); sendPower(); sendNet();
+    }, 0);
+  }
   document.querySelectorAll('.hw').forEach((b) => {
     const k = Number(b.dataset.key);
     b.addEventListener('pointerdown', () => key(k, true));
@@ -306,6 +359,10 @@
   talk.addEventListener('pointerdown', (e) => { talk.setPointerCapture(e.pointerId); setTalk(true); });
   talk.addEventListener('pointerup', () => setTalk(false));
   talk.addEventListener('pointercancel', () => setTalk(false));
+  // Tasten der echten Tastatur: Drücken und Loslassen werden weitergegeben, damit Halten wirkt
+  const HOLD = {PageDown: KEY.Next, ArrowDown: KEY.Next, ArrowRight: KEY.Next, PageUp: KEY.Prev, ArrowUp: KEY.Prev,
+                ArrowLeft: KEY.Prev, Escape: KEY.Home, Equal: KEY.VolUp, NumpadAdd: KEY.VolUp, Minus: KEY.VolDown,
+                NumpadSubtract: KEY.VolDown, KeyP: KEY.Power};
   const typing = (e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) && e.target.type !== 'checkbox';
   document.addEventListener('keydown', (e) => {
     if (typing(e)) return;
@@ -319,18 +376,22 @@
     }
     if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
     if (e.code === 'Space') { e.preventDefault(); setTalk(true); }
-    else if (e.code === 'PageDown' || e.code === 'ArrowDown') { e.preventDefault(); key(KEY.Next, true); key(KEY.Next, false); }
-    else if (e.code === 'PageUp' || e.code === 'ArrowUp') { e.preventDefault(); key(KEY.Prev, true); key(KEY.Prev, false); }
-    else if (e.code === 'Escape') { key(KEY.Home, true); key(KEY.Home, false); }
+    else if (HOLD[e.code] !== undefined) { e.preventDefault(); key(HOLD[e.code], true); }
   });
-  document.addEventListener('keyup', (e) => { if (e.code === 'Space' && !typing(e)) { e.preventDefault(); setTalk(false); } });
+  document.addEventListener('keyup', (e) => {
+    if (typing(e)) return;
+    if (e.code === 'Space') { e.preventDefault(); setTalk(false); }
+    else if (HOLD[e.code] !== undefined) { e.preventDefault(); key(HOLD[e.code], false); }
+  });
   window.addEventListener('blur', () => setTalk(false));
 
   // Szenario-Regler
-  let lang = Number(storageGet('lang') || (navigator.language.startsWith('de') ? 0 : 1));
+  // Gleicher Schlüssel wie die Firmware (Einstellungen → Sprache): "de"/"en", ältere Seiten speicherten 0/1
+  const parseLang = (v) => (v === 'en' || v === '1' ? 1 : v === 'de' || v === '0' ? 0 : null);
+  let lang = parseLang(storageGet('lang')) ?? (navigator.language.startsWith('de') ? 0 : 1);
   function setLangButtons() { document.querySelectorAll('#lang button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === lang)); }
   document.querySelectorAll('#lang button').forEach((b) => b.addEventListener('click', () => {
-    lang = Number(b.dataset.v); storageSet('lang', String(lang)); setLangButtons();
+    lang = Number(b.dataset.v); storageSet('lang', lang ? 'en' : 'de'); setLangButtons();
     call('owui_restart', lang); sendClock(true); sendPower(); sendNet();
   }));
   $('mic').addEventListener('click', () => { audioCtx(); micEnable(); });
@@ -370,7 +431,7 @@
 
   // ------------------------------------------------------------------ Start
   const dev = {httpSend, httpCancel, audioEnqueue, audioStop, audioBusy, micStart, micStop, micTake, haptic, present,
-               storageGet, storageSet, changed: scheduleMetrics};
+               storageGet, storageSet, changed: scheduleMetrics, setVolume, setFrontlight, setStandby, powerOff, restart};
 
   // Schnellstart-Kacheln aus dem Hub übernehmen (beim Start und wenn die Seite wieder sichtbar wird)
   async function syncQuick() {
@@ -395,7 +456,8 @@
     call('owui_set_data_saver', Number($('saver').value));
     await syncQuick();
     setInterval(() => sendClock(false), 1000);
-    window.owuiDevice = {state, refreshes, submit: (t) => M.ccall('owui_submit_text', null, ['string'], [t])};  // für Tests
+    window.owuiDevice = {state, refreshes, submit: (t) => M.ccall('owui_submit_text', null, ['string'], [t]),
+                         show: (n) => call('owui_show', n)};  // für Tests
     document.body.dataset.ready = '1';
   };
 })();

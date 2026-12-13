@@ -123,6 +123,8 @@ public:
     void SetDataSaver(DataSaver d);
     void SetSpeech(bool on);
     void SetWebSearch(bool on);
+    void SetLanguage(UiLang lang);        // Oberfläche + Spracherkennung + Antwortsprache
+    Platform& platform() { return p_; }   // UI steuert darüber Licht, Lautstärke, Standby
     void DismissError();
     void Retry();                         // letzte Frage nach einem Fehler erneut senden
     // Verlauf aus OpenWebUI

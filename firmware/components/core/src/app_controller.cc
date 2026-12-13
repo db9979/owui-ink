@@ -1046,6 +1046,13 @@ void AppController::SetSpeech(bool on) {
     Notify(kDirtyState);
 }
 
+void AppController::SetLanguage(UiLang lang) {
+    cfg_.lang = lang;
+    SetUiLang(lang);
+    p_.storage.Set("lang", lang == UiLang::De ? "de" : "en");
+    Notify(kDirtyState);
+}
+
 void AppController::SetWebSearch(bool on) {
     cfg_.web_search = on;
     p_.storage.Set("web_search", on ? "1" : "0");

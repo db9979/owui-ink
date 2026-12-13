@@ -5,7 +5,8 @@ set(OWUI_UI_SRCS
     src/ui.cc
     src/ui_conversation.cc
     src/ui_keyboard.cc
-    src/ui_screens.cc)
+    src/ui_screens.cc
+    src/ui_settings.cc)
 
 if(ESP_PLATFORM)
     file(GLOB_RECURSE _lv_src "${OWUI_LVGL_DIR}/src/*.c")
@@ -16,6 +17,8 @@ if(ESP_PLATFORM)
         EMBED_FILES assets/fonts/Inter-Regular.ttf assets/fonts/Inter-SemiBold.ttf)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC LV_CONF_INCLUDE_SIMPLE=1)
     set_source_files_properties(${_lv_src} PROPERTIES COMPILE_OPTIONS "-w")
+    # Version wie die Firmware (PROJECT_VER aus firmware/CMakeLists.txt)
+    set_source_files_properties(src/ui_settings.cc PROPERTIES COMPILE_DEFINITIONS "OWUI_VERSION=\"${PROJECT_VER}\"")
 else()
     # Schriften als C-Arrays einbetten (auf dem Gerät übernimmt das EMBED_FILES)
     set(_gen "${CMAKE_CURRENT_BINARY_DIR}/fonts_embed_gen.c")
@@ -39,4 +42,11 @@ else()
     target_include_directories(owui_ui PUBLIC include)
     target_link_libraries(owui_ui PUBLIC owui_core lvgl)
     target_compile_features(owui_ui PUBLIC cxx_std_17)
+    # Simulator/WebAssembly: Version aus der Datei VERSION im Repo
+    set(_ver_file "${CMAKE_CURRENT_SOURCE_DIR}/../../../VERSION")
+    if(EXISTS "${_ver_file}")
+        file(STRINGS "${_ver_file}" _ver LIMIT_COUNT 1)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_ver_file}")
+        set_source_files_properties(src/ui_settings.cc PROPERTIES COMPILE_DEFINITIONS "OWUI_VERSION=\"${_ver}\"")
+    endif()
 endif()

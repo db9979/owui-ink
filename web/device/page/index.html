@@ -17,25 +17,27 @@
   <section class="device-col">
     <div class="device" id="device">
       <div class="side-keys">
-        <button class="hw" data-key="4" title="Lauter (Vol+)">＋</button>
-        <button class="hw" data-key="5" title="Leiser (Vol−)">−</button>
-        <button class="hw" data-key="6" title="Ein/Aus (POWER)">⏻</button>
+        <button class="hw" data-key="4" title="Lauter (Vol+) – halten: Licht heller · Taste +">＋</button>
+        <button class="hw" data-key="5" title="Leiser (Vol−) – halten: Licht dunkler · Taste −">−</button>
+        <button class="hw" data-key="6" title="POWER: Standby – 2 s halten: Ausschalten · Taste P">⏻</button>
       </div>
-      <div class="screen-wrap">
+      <div class="screen-wrap" id="screen-wrap">
         <canvas id="screen" width="684" height="1216" aria-label="Display des Geräts (684 × 1216)"></canvas>
+        <div id="light" class="light"></div>
         <div id="flash" class="flash"></div>
         <div id="haptic" class="haptic"></div>
       </div>
       <div class="bezel-keys">
-        <button class="hw" data-key="3" title="Zurück blättern (PREV)">‹</button>
-        <button class="hw" data-key="1" title="Startseite (HOME)">⌂</button>
-        <button class="hw" data-key="2" title="Weiter blättern (NEXT)">›</button>
+        <button class="hw" data-key="2" title="Zurück blättern (PREV) – halten: zum Anfang">‹</button>
+        <button class="hw" data-key="1" title="HOME: zurück – halten: Schnelleinstellungen · Esc">⌂</button>
+        <button class="hw" data-key="3" title="Weiter blättern (NEXT) – halten: zum Ende">›</button>
       </div>
     </div>
     <button id="talk" class="talk" title="Halten zum Sprechen (BOOT-Taste) – auch Leertaste halten">
       <span class="dot"></span> BOOT halten zum Sprechen
     </button>
-    <p class="hint">Bildschirm mit der Maus oder per Touch bedienen · <kbd>Leertaste</kbd> halten = sprechen · <kbd>Bild ↑/↓</kbd> blättern · <kbd>Esc</kbd> = Home</p>
+    <p id="devstate" class="devstate" aria-live="polite"></p>
+    <p class="hint">Bildschirm mit der Maus oder per Touch bedienen · <kbd>Leertaste</kbd> halten = sprechen · <kbd>Bild ↑/↓</kbd> blättern · <kbd>Esc</kbd> = Home (halten: Schnelleinstellungen) · <kbd>+</kbd>/<kbd>−</kbd> Lautstärke (halten: Licht) · <kbd>P</kbd> = POWER</p>
   </section>
 
   <aside class="panel">
@@ -87,6 +89,8 @@
         <dt>Zustand</dt><dd id="m-state">–</dd>
         <dt>Assistent</dt><dd id="m-model">–</dd>
         <dt>Verbindung</dt><dd id="m-link">–</dd>
+        <dt>Licht</dt><dd id="m-light">–</dd>
+        <dt>Lautstärke</dt><dd id="m-vol">–</dd>
         <dt>Loslassen → Transkript</dt><dd id="m-tr">–</dd>
         <dt>→ erstes Token</dt><dd id="m-ft">–</dd>
         <dt>→ erste Sprachausgabe</dt><dd id="m-fa">–</dd>

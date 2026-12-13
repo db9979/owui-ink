@@ -31,6 +31,11 @@ void js_mic_start();
 size_t js_mic_stop();
 void js_mic_copy(uint8_t* dst);
 void js_haptic(int ms);
+void js_volume(int v);
+void js_frontlight(int level, int warmth);
+void js_standby(int on);
+void js_power_off();
+void js_restart();
 void js_present(const uint8_t* fb, int stride, int x, int y, int w, int h, int mode);
 char* js_storage_get(const char* key);
 void js_storage_set(const char* key, const char* value);
@@ -125,6 +130,12 @@ public:
     int64_t UnixSeconds() const override { return static_cast<int64_t>(emscripten_date_now() / 1000.0); }
     uint32_t Random() override { return rd_(); }
     void Haptic(int ms) override { js_haptic(ms); }
+    void SetVolume(int v) override { volume = v; js_volume(v); }
+    void SetFrontlight(int l, int w) override { light = l; js_frontlight(l, w); }
+    void Standby(bool on) override { js_standby(on ? 1 : 0); }
+    void PowerOff() override { js_power_off(); }
+    void Restart() override { js_restart(); }
+    int volume = 0, light = 0;
 
 private:
     std::random_device rd_;
@@ -246,6 +257,10 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::Chats: return "chats";
         case ui::Screen::Image: return "image";
         case ui::Screen::Meeting: return "meeting";
+        case ui::Screen::Settings: return "settings";
+        case ui::Screen::Keys: return "keys";
+        case ui::Screen::Sleep: return "sleep";
+        case ui::Screen::PowerMenu: return "power";
     }
     return "?";
 }
@@ -366,7 +381,15 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += ",\"chat_id\":";
     Esc(out, g_app->chat_id());
     out += std::string(",\"speech\":") + (g_app->config().speech ? "true" : "false");
+    out += std::string(",\"web_search\":") + (g_app->config().web_search ? "true" : "false");
     out += ",\"images\":" + std::to_string(g_app->images_ready());
+    {
+        const DeviceSettings& ds = g_ui->settings();
+        out += ",\"lang\":\"" + std::string(g_app->config().lang == UiLang::De ? "de" : "en") + "\"";
+        out += ",\"volume\":" + std::to_string(ds.volume) + ",\"light\":" + std::to_string(g_sys.light) +
+               ",\"light_setting\":" + std::to_string(ds.light) + ",\"warmth\":" + std::to_string(ds.warmth) +
+               ",\"font\":" + std::to_string(ds.font) + ",\"quick_open\":" + (g_ui->quick_open() ? "true" : "false");
+    }
     {
         const MeetingState& mt = g_app->meeting();
         out += ",\"meeting\":{\"active\":" + std::string(mt.active ? "true" : "false") +

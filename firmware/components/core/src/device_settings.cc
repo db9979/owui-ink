@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+#include "owui/device_settings.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <string>
+
+namespace owui {
+
+namespace {
+int GetInt(const Storage& s, const char* key, int fallback) {
+    std::string v = s.Get(key, "");
+    if (v.empty()) return fallback;
+    char* end = nullptr;
+    long n = std::strtol(v.c_str(), &end, 10);
+    return end && *end == '\0' ? static_cast<int>(n) : fallback;
+}
+}  // namespace
+
+void DeviceSettings::Load(const Storage& s) {
+    DeviceSettings d;
+    volume = GetInt(s, "volume", d.volume);
+    light = GetInt(s, "light", d.light);
+    warmth = GetInt(s, "warmth", d.warmth);
+    light_off_s = GetInt(s, "light_off_s", d.light_off_s);
+    font = GetInt(s, "font", d.font);
+    sleep_min = GetInt(s, "sleep_min", d.sleep_min);
+    dock_light = GetInt(s, "dock_light", d.dock_light ? 1 : 0) != 0;
+    Clamp();
+}
+
+void DeviceSettings::Save(Storage& s) const {
+    s.Set("volume", std::to_string(volume));
+    s.Set("light", std::to_string(light));
+    s.Set("warmth", std::to_string(warmth));
+    s.Set("light_off_s", std::to_string(light_off_s));
+    s.Set("font", std::to_string(font));
+    s.Set("sleep_min", std::to_string(sleep_min));
+    s.Set("dock_light", dock_light ? "1" : "0");
+}
+
+void DeviceSettings::Clamp() {
+    volume = std::clamp(volume, 0, 100);
+    light = std::clamp(light, 0, 100);
+    warmth = std::clamp(warmth, 0, 100);
+    light_off_s = std::clamp(light_off_s, 0, 3600);
+    font = std::clamp(font, 0, 2);
+    sleep_min = std::clamp(sleep_min, 0, 240);
+}
+
+int PowerPolicy::LightLevel(int64_t now_ms) const {
+    if (asleep_ || s_.light <= 0) return 0;
+    if (docked_ && s_.dock_light) return s_.light;
+    if (busy_ || s_.light_off_s <= 0) return s_.light;
+    return now_ms - last_ < static_cast<int64_t>(s_.light_off_s) * 1000 ? s_.light : 0;
+}
+
+bool PowerPolicy::ShouldSleep(int64_t now_ms) const {
+    if (asleep_ || docked_ || busy_ || s_.sleep_min <= 0) return false;
+    return now_ms - last_ >= static_cast<int64_t>(s_.sleep_min) * 60000;
+}
+
+}  // namespace owui

@@ -75,6 +75,12 @@ public:
     virtual int64_t UnixSeconds() const = 0;  // Uhrzeit (0, solange unbekannt)
     virtual uint32_t Random() = 0;            // für IDs
     virtual void Haptic(int ms) { (void)ms; }
+    // Hardware, die die UI steuert (Gerät: BT-Audio-Chip, Frontlight GPIO6/7, Power-ICs)
+    virtual void SetVolume(int percent) { (void)percent; }                  // 0–100
+    virtual void SetFrontlight(int level, int warmth) { (void)level; (void)warmth; }  // je 0–100
+    virtual void Standby(bool on) { (void)on; }  // Display bleibt stehen, Funk/CPU sparen (aufwecken per Taste)
+    virtual void PowerOff() {}
+    virtual void Restart() {}
 };
 
 struct Platform {

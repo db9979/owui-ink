@@ -153,6 +153,46 @@ function check(cond, what) {
   await tap(375, 26);
   await waitFor((s) => s.speech === before, 'Vorlesen wieder zurückgeschaltet');
 
+  // Hardwaretasten: Lautstärke, Licht, Schnelleinstellungen, Standby, Ausschalten-Menü, Blättern
+  const hold = async (sel, ms) => {
+    const b = page.locator(sel);
+    await b.dispatchEvent('pointerdown');
+    await page.waitForTimeout(ms);
+    await b.dispatchEvent('pointerup');
+  };
+  const vol0 = (await state()).volume;
+  await hold('.hw[data-key="4"]', 50);
+  s = await waitFor((s) => s.volume === Math.min(100, vol0 + 10), 'Lauter-Taste erhöht die Lautstärke');
+  check(s.volume === Math.min(100, vol0 + 10), `Lautstärke ${vol0} → ${s.volume} %`);
+  const light0 = (await state()).light_setting;
+  await hold('.hw[data-key="5"]', 900);  // halten: Licht dunkler
+  s = await waitFor((s) => s.light_setting < light0 || light0 === 0, 'Leiser halten dimmt das Licht');
+  check(s.volume === Math.min(100, vol0 + 10), 'Halten ändert nur das Licht, nicht die Lautstärke');
+  await page.keyboard.down('Escape');
+  await page.waitForTimeout(900);
+  await page.keyboard.up('Escape');
+  s = await waitFor((s) => s.quick_open, 'Esc halten öffnet die Schnelleinstellungen');
+  await shot('e2e_11_schnelleinstellungen');
+  await page.keyboard.press('Escape');
+  s = await waitFor((s) => !s.quick_open, 'Esc schließt die Schnelleinstellungen');
+  await hold('.hw[data-key="6"]', 50);
+  s = await waitFor((s) => s.screen === 'sleep', 'POWER kurz: Standby');
+  check(/Standby/.test(await page.textContent('#devstate')), 'Hinweis „Standby“ unter dem Gerät');
+  await hold('.hw[data-key="6"]', 50);
+  s = await waitFor((s) => s.screen !== 'sleep', 'POWER weckt wieder auf');
+  await hold('.hw[data-key="6"]', 2300);
+  s = await waitFor((s) => s.screen === 'power', 'POWER 2 s halten: Ausschalten-Menü');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.owuiDevice.show(9));  // Einstellungen
+  s = await waitFor((s) => s.screen === 'settings' && s.pages >= 2, 'Einstellungen mit mehreren Seiten');
+  await shot('e2e_12_einstellungen');
+  await hold('.bezel-keys .hw[data-key="3"]', 50);  // › weiter
+  s = await waitFor((s) => s.page === 2, 'Taste › blättert vorwärts');
+  await hold('.bezel-keys .hw[data-key="2"]', 50);  // ‹ zurück
+  s = await waitFor((s) => s.page === 1, 'Taste ‹ blättert zurück');
+  await page.keyboard.press('Escape');
+  s = await waitFor((s) => s.screen === 'conversation', 'HOME schließt die Einstellungen');
+
   // Meeting: neuer Chat → Kachel „Meeting“ → aufnehmen → beenden → zusammenfassen
   await tap(585, 1152);
   await waitFor((s) => s.screen === 'chats', 'Chat-Liste für neuen Chat');

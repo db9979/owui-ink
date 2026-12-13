@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+// Geräteeinstellungen (Licht, Ton, Schrift, Energie) und die Logik dahinter – portabel und host-testbar.
+#pragma once
+#include <cstdint>
+
+#include "owui/platform.h"
+
+namespace owui {
+
+struct DeviceSettings {
+    int volume = 60;          // 0–100 (Sprachausgabe)
+    int light = 30;           // Frontlight 0–100, 0 = aus
+    int warmth = 40;          // 0 = kalt, 100 = warm
+    int light_off_s = 30;     // Akku: Licht nach so vielen Sekunden ohne Bedienung aus, 0 = nie
+    int font = 1;             // 0 klein, 1 normal, 2 groß
+    int sleep_min = 5;        // Akku: Standby nach so vielen Minuten ohne Bedienung, 0 = nie
+    bool dock_light = true;   // angedockt: Licht bleibt an (sonst wie im Akkubetrieb)
+
+    static constexpr int kStep = 10;
+    static constexpr int kLightOffChoices[] = {0, 15, 30, 60, 300};
+    static constexpr int kSleepChoices[] = {0, 2, 5, 15, 30};
+
+    void Load(const Storage& s);
+    void Save(Storage& s) const;
+    void Clamp();
+};
+
+// Entscheidet, wann Licht und Standby greifen. Die UI meldet Bedienungen, die Plattform setzt um.
+class PowerPolicy {
+public:
+    explicit PowerPolicy(const DeviceSettings& s) : s_(s) {}
+
+    void Activity(int64_t now_ms) { last_ = now_ms; asleep_ = false; }
+    void SetDocked(bool d) { docked_ = d; }
+    void SetBusy(bool b) { busy_ = b; }  // Gespräch/Meeting läuft: kein Standby
+    void Sleep() { asleep_ = true; }
+    bool asleep() const { return asleep_; }
+
+    // Licht, das jetzt brennen soll (0 = aus)
+    int LightLevel(int64_t now_ms) const;
+    // true, wenn der Standby jetzt beginnen soll
+    bool ShouldSleep(int64_t now_ms) const;
+
+private:
+    const DeviceSettings& s_;
+    int64_t last_ = 0;
+    bool docked_ = false, busy_ = false, asleep_ = false;
+};
+
+}  // namespace owui

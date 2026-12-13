@@ -22,7 +22,7 @@ constexpr int kContentH = kH - kStatusH - kBottomH;
 lv_color_t Paper();     // #FFFFFF
 lv_color_t Ink();       // #111111
 lv_color_t Text();      // #1A1A1A
-lv_color_t Muted();     // #7A7A7A
+lv_color_t Muted();     // #5C5C5C (auf E-Ink noch gut lesbar)
 lv_color_t Line();      // #CCCCCC
 lv_color_t Wash();      // #EEEEEE
 
@@ -40,6 +40,8 @@ struct Fonts {
     lv_font_t* big;       // 44 halbfett
 };
 const Fonts& F();
+void SetFontScale(int scale);  // 0 klein, 1 normal, 2 groß (Lesetext)
+int FontScale();
 
 // ---- Helfer ----
 lv_obj_t* Box(lv_obj_t* parent);                       // leerer Container ohne Stil
@@ -51,6 +53,10 @@ void OnEvent(lv_obj_t* obj, lv_event_code_t code, std::function<void(lv_event_t*
 lv_obj_t* SignalBars(lv_obj_t* parent, int bars);      // 4 Balken
 void SetFlexCol(lv_obj_t* obj, int gap);
 void SetFlexRow(lv_obj_t* obj, int gap);
+// Listen-Bildschirme (Einstellungen, Netz, Assistenten)
+lv_obj_t* ListBox(lv_obj_t* root, int y);                // blätterbarer Inhalt ab y
+lv_obj_t* Section(lv_obj_t* parent, const char* title);  // Abschnittsüberschrift
+lv_obj_t* Row(lv_obj_t* parent);                         // Zeile mit Trennlinie
 
 // Seitenweises Blättern in einem Container (kein Scrollen auf E-Ink)
 struct Pager {

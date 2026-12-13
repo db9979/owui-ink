@@ -13,7 +13,7 @@ Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-
 - **Einrichtung per QR-Code** am Handy oder über den Hub – ohne Tippen am Gerät.
 - **owui-ink-hub** (Docker): virtuelles Gerät im Browser, Web-Flasher mit Backup der Originalfirmware, Updates, Relay für schnellere Antworten.
 
-Installation mit Portainer: [`docs/portainer.md`](docs/portainer.md) · Ausführlich: [`docs/konzept.md`](docs/konzept.md) · Architektur: [`docs/architektur.md`](docs/architektur.md) · OpenWebUI-API: [`docs/api-compat.md`](docs/api-compat.md)
+Installation mit Portainer: [`docs/portainer.md`](docs/portainer.md) · Bedienung und Tasten: [`docs/bedienung.md`](docs/bedienung.md) · Ausführlich: [`docs/konzept.md`](docs/konzept.md) · Architektur: [`docs/architektur.md`](docs/architektur.md) · OpenWebUI-API: [`docs/api-compat.md`](docs/api-compat.md)
 
 ## Aufbau
 | Pfad | Inhalt |

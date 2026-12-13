@@ -7,8 +7,6 @@
 #include "ui_impl.h"
 
 namespace owui::ui {
-namespace {
-
 lv_obj_t* ListBox(lv_obj_t* root, int y) {
     lv_obj_t* l = Box(root);
     lv_obj_set_pos(l, 0, y);
@@ -40,6 +38,8 @@ lv_obj_t* Row(lv_obj_t* parent) {
     lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
     return r;
 }
+
+namespace {
 
 std::string FormatBytes(uint64_t b) {
     char buf[32];

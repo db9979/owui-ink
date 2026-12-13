@@ -8,13 +8,14 @@
 
 #include "lvgl.h"
 #include "owui/app_controller.h"
+#include "owui/device_settings.h"
 #include "owui/eink_refresh.h"
 
 namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
-enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting };
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu };
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
 struct DeviceStatus {
@@ -30,6 +31,7 @@ struct DeviceStatus {
     std::string operator_name;
     std::string setup_ssid = "OWUI-Ink";
     std::string setup_password;
+    std::string version;       // Firmware-Version (leer = aus dem Build)
 };
 
 class Ui {
@@ -47,6 +49,10 @@ public:
     void Relayout();                   // nach Sprachwechsel
     // Für den Display-Treiber: wie die gerade gezeichneten Bereiche auf das Panel sollen
     RefreshMode refresh_hint() const;
+    // Geräteeinstellungen (Licht, Lautstärke, Schrift, Standby) – für Hub-Anzeige und Tests
+    const DeviceSettings& settings() const;
+    bool quick_open() const;
+    void SetSettings(const DeviceSettings& s);  // z. B. aus dem Hub; speichert und zeichnet neu
 
     // Für Simulator und Tests
     int page() const;

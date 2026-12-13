@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "owui_ui/ui.h"
 
+#include <algorithm>
+
 #include "ui_impl.h"
 
 namespace owui::ui {
@@ -22,10 +24,36 @@ Ui::Ui(AppController& app, lv_display_t* disp, RefreshPlanner* planner)
     // Dock: Tippen irgendwo startet bzw. beendet das Zuhören (einmal registriert, gilt nur im Dock)
     lv_obj_add_flag(impl_->root, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(impl_->root, DockTap, LV_EVENT_CLICKED, impl_.get());
+    impl_->LoadSettings();
+    impl_->power.Activity(0);
     impl_->Build();
+    impl_->ApplyHardware(true);
 }
 
+const DeviceSettings& Ui::settings() const { return impl_->ds; }
+bool Ui::quick_open() const { return impl_->quick != nullptr; }
+
+void Ui::SetSettings(const DeviceSettings& s) {
+    Impl& m = *impl_;
+    bool font = s.font != m.ds.font;
+    m.ds = s;
+    SetFontScale(m.ds.font);
+    m.SaveSettings();
+    if (font && m.screen != Screen::Sleep) m.Build();
+}
+
+// Jede Berührung zählt als Bedienung (Licht an, Standby-Uhr neu)
+static void TouchActivity(lv_event_t* e) {
+    auto* m = static_cast<Ui::Impl*>(lv_event_get_user_data(e));
+    bool lit = m->power.LightLevel(m->now) > 0;
+    m->power.Activity(m->now);
+    if (!lit) m->ApplyHardware();
+}
+
+static void TouchActivity(lv_event_t* e);
+
 Ui::~Ui() {
+    for (lv_indev_t* i : impl_->watched) lv_indev_remove_event_cb_with_user_data(i, TouchActivity, impl_.get());
     lv_obj_clean(impl_->root);
     lv_obj_remove_event_cb_with_user_data(impl_->root, DockTap, impl_.get());
 }
@@ -72,6 +100,38 @@ void Ui::OnAppChange(uint32_t dirty) {
 void Ui::Tick(int64_t now_ms) {
     Impl& m = *impl_;
     m.now = now_ms;
+    // Touch-Eingaben beobachten (Eingabegeräte entstehen evtl. erst nach der UI)
+    for (lv_indev_t* i = lv_indev_get_next(nullptr); i; i = lv_indev_get_next(i)) {
+        if (std::find(m.watched.begin(), m.watched.end(), i) != m.watched.end()) continue;
+        m.watched.push_back(i);
+        lv_indev_add_event_cb(i, TouchActivity, LV_EVENT_PRESSED, impl_.get());
+    }
+    // Tasten halten: nach 0,7 s (POWER 2 s) die Halten-Belegung, Lautstärketasten wiederholen
+    for (int k = 0; k < 7; ++k) {
+        if (m.key_down[k] < 0 || static_cast<Key>(k) == Key::Talk) continue;
+        int64_t held = now_ms - m.key_down[k];
+        int64_t need = static_cast<Key>(k) == Key::Power ? 2000 : 700;
+        if (!m.key_long[k] && held >= need) {
+            m.key_long[k] = true;
+            m.key_repeat = now_ms + 400;
+            m.KeyLong(static_cast<Key>(k));
+        } else if (m.key_long[k] && (static_cast<Key>(k) == Key::VolUp || static_cast<Key>(k) == Key::VolDown) &&
+                   now_ms >= m.key_repeat) {
+            m.key_repeat = now_ms + 400;
+            m.KeyLong(static_cast<Key>(k));
+        }
+    }
+    // Licht und Standby
+    ConvState cs = m.app.state();
+    m.power.SetDocked(m.dev.docked);
+    m.power.SetBusy((cs != ConvState::Idle && cs != ConvState::Error) || m.app.meeting().active);
+    if (m.screen != Screen::Sleep && m.power.ShouldSleep(now_ms)) m.GoToSleep();
+    m.ApplyHardware();
+    if (m.toast_box && now_ms >= m.toast_hide) {
+        lv_obj_delete(m.toast_box);
+        m.toast_box = nullptr;
+        m.hint = RefreshMode::Fast;
+    }
     m.app.Tick(now_ms);  // laufende Antwort in OpenWebUI mitlesen
     if (m.pending) {
         bool streaming = !m.app.messages().empty() && m.app.messages().back().streaming;
@@ -124,42 +184,115 @@ bool Ui::KeyboardSubmit() {
     return true;
 }
 
+// Tastenbelegung (siehe auch Bildschirm „Tastenbelegung“ und docs/bedienung.md):
+//   BOOT   halten = sprechen · im Meeting kurz = Pause/Weiter
+//   HOME   kurz = zurück/stoppen · halten = Schnelleinstellungen
+//   ‹ ›    kurz = blättern · halten = Anfang/Ende
+//   + −    kurz = Lautstärke · halten = Licht (wiederholt)
+//   POWER  kurz = Standby/aufwecken · 2 s = Ausschalten-Menü
+// Im Standby weckt jede Taste nur auf (der Druck löst sonst nichts aus).
 void Ui::OnKey(Key k, bool pressed) {
     Impl& m = *impl_;
-    ConvState st = m.app.state();
-    switch (k) {
-        case Key::Talk:
-            if (m.screen == Screen::Meeting) return;  // Aufnahme läuft: Sprechtaste ruht
-            if (pressed) {
-                if (m.screen != Screen::Conversation && m.screen != Screen::Dock) Show(Screen::Conversation);
-                m.app.PttDown();
-            } else {
-                m.app.PttUp();
-            }
+    int i = static_cast<int>(k);
+    if (i < 0 || i >= 7) return;
+    m.power.Activity(m.now);
+    if (m.screen == Screen::Sleep) {
+        if (pressed) { m.Wake(); m.key_swallow[i] = true; }
+        else m.key_swallow[i] = false;
+        return;
+    }
+    if (m.key_swallow[i]) { if (!pressed) m.key_swallow[i] = false; return; }
+    m.ApplyHardware();
+    if (k == Key::Talk) {
+        if (m.screen == Screen::Meeting) {  // kurz drücken: Pause/Weiter
+            if (pressed) { m.key_down[i] = m.now; return; }
+            bool shortp = m.key_down[i] >= 0 && m.now - m.key_down[i] < 700;
+            m.key_down[i] = -1;
+            const MeetingState& mt = m.app.meeting();
+            if (shortp && mt.active) m.app.MeetingPause(!mt.paused);
             return;
+        }
+        if (pressed) {
+            m.CloseQuick();
+            if (m.screen != Screen::Conversation && m.screen != Screen::Dock) Show(Screen::Conversation);
+            m.app.PttDown();
+        } else {
+            m.app.PttUp();
+        }
+        return;
+    }
+    // Blättern reagiert sofort beim Drücken (Lesegerät), Halten springt zusätzlich an Anfang/Ende.
+    // Die übrigen Tasten wirken beim Loslassen, weil Halten bei ihnen etwas anderes bedeutet.
+    bool page_key = k == Key::Next || k == Key::Prev;
+    if (pressed) {
+        m.key_down[i] = m.now;
+        m.key_long[i] = false;
+        if (page_key) m.KeyShort(k);
+        return;
+    }
+    if (page_key) { m.key_down[i] = -1; m.key_long[i] = false; return; }
+    bool was_long = m.key_long[i];
+    bool was_down = m.key_down[i] >= 0;
+    m.key_down[i] = -1;
+    m.key_long[i] = false;
+    if (!was_long && was_down) m.KeyShort(k);
+}
+
+void Ui::Impl::KeyShort(Key k) {
+    ConvState st = app.state();
+    switch (k) {
         case Key::Home:
-            if (!pressed) return;
-            if (m.screen == Screen::Meeting) return;  // nur über Beenden/Verwerfen verlassen
-            if (m.app.error()) { m.app.DismissError(); return; }
-            if (st != ConvState::Idle && st != ConvState::Error) { m.app.Cancel(); return; }
-            if (m.screen != Screen::Conversation) Show(m.dev.docked ? Screen::Dock : Screen::Conversation);
-            else if (m.dev.docked) Show(Screen::Dock);
+            if (quick) { CloseQuick(); return; }
+            if (screen == Screen::Meeting) return;  // nur über Beenden/Verwerfen verlassen
+            if (app.error()) { app.DismissError(); return; }
+            if (st != ConvState::Idle && st != ConvState::Error) { app.Cancel(); return; }
+            if (screen == Screen::Keys) { screen = Screen::Settings; Build(); return; }
+            if (screen != Screen::Conversation) { screen = HomeScreen(); Build(); }
+            else if (dev.docked) { screen = Screen::Dock; Build(); }
             return;
         case Key::Next:
-        case Key::Prev:
-            if (!pressed) return;
-            {
-                Pager* p = m.content ? &m.pager : (m.list.obj ? &m.list : nullptr);
-                if (!p) return;
-                m.follow_anchor = false;  // selbst geblättert: Seite nicht mehr an der Frage festhalten
-                int before = p->Page();
-                k == Key::Next ? p->Next() : p->Prev();
-                if (p->Page() != before) m.RequestFull();  // Seitenwechsel: sauberes Bild
-                m.UpdatePage();
-            }
+        case Key::Prev: {
+            if (quick) return;
+            Pager* p = content ? &pager : (list.obj ? &list : nullptr);
+            if (!p) return;
+            follow_anchor = false;  // selbst geblättert: Seite nicht mehr an der Frage festhalten
+            int before = p->Page();
+            k == Key::Next ? p->Next() : p->Prev();
+            if (p->Page() != before) RequestFull();  // Seitenwechsel: sauberes Bild
+            UpdatePage();
             return;
-        default:
-            return;  // Lautstärke/Power übernimmt die Plattform
+        }
+        case Key::VolUp: ChangeVolume(DeviceSettings::kStep); return;
+        case Key::VolDown: ChangeVolume(-DeviceSettings::kStep); return;
+        case Key::Power: GoToSleep(); return;
+        default: return;
+    }
+}
+
+void Ui::Impl::KeyLong(Key k) {
+    switch (k) {
+        case Key::Home:
+            if (screen == Screen::Meeting) return;
+            quick ? CloseQuick() : OpenQuick();
+            return;
+        case Key::Next:
+        case Key::Prev: {
+            Pager* p = content ? &pager : (list.obj ? &list : nullptr);
+            if (!p) return;
+            follow_anchor = false;
+            k == Key::Next ? p->Last() : p->ScrollTo(0);
+            RequestFull();
+            UpdatePage();
+            return;
+        }
+        case Key::VolUp: ChangeLight(DeviceSettings::kStep); return;
+        case Key::VolDown: ChangeLight(-DeviceSettings::kStep); return;
+        case Key::Power:
+            CloseQuick();
+            screen = Screen::PowerMenu;
+            Build();
+            return;
+        default: return;
     }
 }
 
@@ -167,6 +300,7 @@ void Ui::OnKey(Key k, bool pressed) {
 
 void Ui::Impl::Build() {
     lv_obj_clean(root);
+    quick = quick_sheet = toast_box = nullptr;
     content = nullptr;
     followups = strip = strip_label = strip_stop = page_label = listen = error_box = talk_label = nullptr;
     st_time = st_net = st_batt = st_model = st_speech = nullptr;
@@ -182,7 +316,7 @@ void Ui::Impl::Build() {
     last_user_id.clear();
     followups_key.clear();
     hint = RefreshMode::Quality;
-    RequestFull();
+    if (!soft_build) RequestFull();
     switch (screen) {
         case Screen::Conversation: BuildConversation(); break;
         case Screen::Keyboard: BuildKeyboard(); break;
@@ -193,6 +327,10 @@ void Ui::Impl::Build() {
         case Screen::Chats: BuildChats(); break;
         case Screen::Image: BuildImageViewer(); break;
         case Screen::Meeting: BuildMeeting(); break;
+        case Screen::Settings: BuildSettings(); break;
+        case Screen::Keys: BuildKeys(); break;
+        case Screen::Sleep: BuildSleep(); break;
+        case Screen::PowerMenu: BuildPowerMenu(); break;
     }
 }
 
@@ -261,7 +399,9 @@ lv_obj_t* Ui::Impl::Header(lv_obj_t* parent, const std::string& title, bool clos
     lv_obj_t* close = Button(h, Tr(StrId::Close), false, 170, 60);
     lv_obj_align(close, LV_ALIGN_RIGHT_MID, 0, 0);
     OnClick(close, [this] {
-        screen = dev.docked ? Screen::Dock : Screen::Conversation;
+        // Unterseiten der Einstellungen führen zurück in die Einstellungen
+        screen = (screen == Screen::Keys || from_settings) && screen != Screen::Settings ? Screen::Settings : HomeScreen();
+        if (screen != Screen::Settings) from_settings = false;
         Build();
     });
     return h;
@@ -303,6 +443,12 @@ void Ui::Impl::BuildStatusBar(lv_obj_t* parent) {
     lv_obj_add_flag(st_net, LV_OBJ_FLAG_CLICKABLE);
     OnClick(st_net, [this] { screen = Screen::Network; Build(); });
     st_batt = Label(right, "", F().status, Text());
+    // Uhrzeit und Akku antippen: Schnelleinstellungen (wie das Kontrollzentrum oben rechts)
+    for (lv_obj_t* o : {st_time, st_batt}) {
+        lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(o, 16);
+        OnClick(o, [this] { quick ? CloseQuick() : OpenQuick(); });
+    }
     RefreshStatusBar();
 }
 

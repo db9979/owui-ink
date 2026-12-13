@@ -36,7 +36,7 @@
 #define LV_USE_QRCODE 1
 #define LV_USE_SPAN 1
 #define LV_TXT_BREAK_CHARS " ,.;:-_)]}/"
-#define LV_TXT_LINE_BREAK_LONG_LEN 18   /* sehr lange Wörter/URLs umbrechen */
+#define LV_TXT_LINE_BREAK_LONG_LEN 28   /* nur sehr lange Wörter/URLs umbrechen (deutsche Komposita bleiben ganz) */
 
 /* Eigenes Theme (theme.cc) statt der farbigen Standard-Themes */
 #define LV_USE_THEME_DEFAULT 0

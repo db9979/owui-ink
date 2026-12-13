@@ -22,4 +22,9 @@ addToLibrary({
   js_storage_set__deps: ['$UTF8ToString'],
   js_storage_set: (key, value) => Module.dev.storageSet(UTF8ToString(key), UTF8ToString(value)),
   js_changed: () => Module.dev.changed(),
+  js_volume: (v) => Module.dev.setVolume(v),
+  js_frontlight: (level, warmth) => Module.dev.setFrontlight(level, warmth),
+  js_standby: (on) => Module.dev.setStandby(on),
+  js_power_off: () => Module.dev.powerOff(),
+  js_restart: () => Module.dev.restart(),
 });

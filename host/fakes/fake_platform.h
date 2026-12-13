@@ -104,6 +104,13 @@ public:
     int64_t UnixSeconds() const override { return unix_s; }
     uint32_t Random() override { seed = seed * 1664525u + 1013904223u; return seed; }
     void Haptic(int) override { ++haptics; }
+    int volume = -1, light = -1, warmth = -1, power_offs = 0, restarts = 0;
+    bool standby = false;
+    void SetVolume(int v) override { volume = v; }
+    void SetFrontlight(int l, int w) override { light = l; warmth = w; }
+    void Standby(bool on) override { standby = on; }
+    void PowerOff() override { ++power_offs; }
+    void Restart() override { ++restarts; }
 };
 
 struct FakePlatform {

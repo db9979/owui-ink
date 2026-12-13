@@ -2,6 +2,34 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.9.0] – 2026-12-13
+
+### Hinzugefügt
+- **Einstellungen am Gerät** (blätterbar): Beleuchtung, Lichtfarbe, Licht-aus-Zeit, Licht im Dock, drei
+  Schriftgrößen, Lautstärke, Vorlesen, Sprache, Assistent, Websuche, Netzwerk, Datensparmodus, Standby-Zeit,
+  Tastenbelegung, Einrichtung, Version, Neu starten und Ausschalten. Gespeichert auf dem Gerät.
+- **Schnelleinstellungen** (HOME halten oder Uhrzeit/Akku antippen): Licht, Lautstärke, Vorlesen, Websuche.
+- **Alle Hardwaretasten belegt:** + / − Lautstärke (halten: Licht), POWER Standby (2 s halten: Ausschalten-Menü),
+  HOME halten = Schnelleinstellungen, ‹ › halten = Anfang/Ende, BOOT im Meeting = Pause/Weiter. Übersicht in
+  `docs/bedienung.md` und am Gerät unter *Einstellungen → Tastenbelegung*.
+- **Frontlight-Steuerung:** Licht geht im Akkubetrieb nach der eingestellten Zeit aus und bei jeder Bedienung wieder
+  an; angedockt bleibt es an. **Standby** nach einstellbarer Zeit mit stromlos stehendem Uhr-Bild.
+- Plattform-Schnittstelle für Lautstärke, Frontlight (Helligkeit + Farbe), Standby, Ausschalten und Neustart.
+- Virtuelles Gerät: Seitentasten funktionieren (auch mit Halten), Lichtsimulation mit Farbe, Lautstärke wirkt auf
+  die Sprachausgabe, Standby/Aus-Anzeige, Tastenkürzel `+` `−` `P`, Messwerte „Licht“ und „Lautstärke“.
+
+### Verbessert (GUI-Review aus Handheld-, iOS- und Frontend-Sicht)
+- Fingerziele: Knöpfe unter 80 px Höhe bekommen einen erweiterten Klickbereich (≈ 7 mm).
+- Kontrast: Grau für Nebentexte von #7A7A7A auf #5C5C5C (E-Ink zeigt helles Grau sehr blass).
+- Deutsche Komposita werden nicht mehr mitten im Wort umbrochen („Schnellei-nstellungen“): Zwangsumbruch erst ab
+  28 Zeichen.
+- Blättern bricht an Zeilen um statt durch sie hindurch (Listen, Einstellungen).
+- Schalter, Segmente und Stufenregler im iOS-Stil, alle mindestens 72 px hoch.
+
+### Behoben
+- Virtuelles Gerät: Die Tasten ‹ und › waren vertauscht.
+- Sprache: Seite und Firmware speicherten die Sprache unterschiedlich unter demselben Schlüssel.
+
 ## [0.8.2] – 2026-12-13
 
 ### Behoben

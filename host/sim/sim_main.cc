@@ -420,6 +420,65 @@ int main(int argc, char** argv) {
         std::printf("Galerie-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
+    {
+        // Einstellungen, Schnelleinstellungen, Tasten, Licht, Standby, Ausschalten
+        Session s(disp, UiLang::De);
+        bool ok = true;
+        auto tick = [&](int ms) { g_ms += ms; s.f.sys.now += ms; s.ui->Tick(g_ms); lv_timer_handler(); };  // UI-Takt = g_ms
+        auto press = [&](ui::Key k, int hold_ms) {
+            s.ui->OnKey(k, true);
+            for (int t = 0; t < hold_ms; t += 100) tick(100);
+            s.ui->OnKey(k, false);
+        };
+        s.Ask("Was steht heute an?", kAnswerDe, true);
+        tick(100);
+        ok = ok && s.f.sys.volume == 60 && s.f.sys.light == 30;  // Vorgaben beim Start angewendet
+        press(ui::Key::VolUp, 0);
+        if (!(s.f.sys.volume == 70 && s.ui->settings().volume == 70)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.f.sys.volume == 70 && s.ui->settings().volume == 70"); }
+        Shot("33_lautstaerke", "Lauter-Taste: Lautstärke mit kurzer Einblendung");
+        press(ui::Key::VolUp, 1300);  // halten: Licht heller, wiederholt
+        if (!(s.ui->settings().light >= 50 && s.f.sys.light == s.ui->settings().light)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->settings().light >= 50 && s.f.sys.light == s.ui->settings().light"); }
+        tick(2000);
+        press(ui::Key::Home, 800);  // halten: Schnelleinstellungen
+        if (!(s.ui->quick_open())) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->quick_open()"); }
+        Shot("34_schnelleinstellungen", "HOME halten oder Uhrzeit antippen: Schnelleinstellungen");
+        press(ui::Key::Home, 0);
+        if (!(!s.ui->quick_open())) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "!s.ui->quick_open()"); }
+        s.ui->Show(ui::Screen::Settings);
+        Shot("35_einstellungen", "Einstellungen – Anzeige & Licht, Ton & Sprache");
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, false);
+        Shot("36_einstellungen_s2", "Einstellungen – Assistent, Verbindung, Gerät");
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, false);
+        Shot("37_einstellungen_s3", "Einstellungen – Ende (Version, Neustart, Ausschalten)");
+        s.ui->Show(ui::Screen::Keys);
+        Shot("38_tastenbelegung", "Tastenbelegung");
+        s.ui->Show(ui::Screen::Conversation);
+        press(ui::Key::Power, 0);  // kurz: Standby
+        if (!(s.ui->screen() == ui::Screen::Sleep && s.f.sys.standby && s.f.sys.light == 0)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->screen() == ui::Screen::Sleep && s.f.sys.standby && s.f.sys.light == 0"); }
+        Shot("39_standby", "POWER kurz: Standby (Bild bleibt stromlos stehen)");
+        press(ui::Key::Next, 0);  // jede Taste weckt, ohne zu blättern
+        if (!(s.ui->screen() == ui::Screen::Conversation && !s.f.sys.standby && s.f.sys.light > 0)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->screen() == ui::Screen::Conversation && !s.f.sys.standby && s.f.sys.light > 0"); }
+        press(ui::Key::Power, 2100);  // halten: Ausschalten-Menü
+        if (!(s.ui->screen() == ui::Screen::PowerMenu)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->screen() == ui::Screen::PowerMenu"); }
+        Shot("40_ausschalten", "POWER 2 s halten: Ausschalten oder neu starten");
+        s.ui->Show(ui::Screen::Conversation);
+        // Licht geht im Akkubetrieb nach 30 s ohne Bedienung aus, Standby nach 5 Min.
+        tick(31000);
+        if (!(s.f.sys.light == 0)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.f.sys.light == 0"); }
+        tick(300000);
+        if (!(s.ui->screen() == ui::Screen::Sleep)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->screen() == ui::Screen::Sleep"); }
+        press(ui::Key::Home, 0);
+        DeviceSettings big = s.ui->settings();
+        big.font = 2;
+        s.ui->SetSettings(big);
+        Shot("41_schrift_gross", "Schriftgröße „Groß“");
+        big.font = 1;
+        s.ui->SetSettings(big);
+        std::printf("Einstellungs-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());
     return 0;

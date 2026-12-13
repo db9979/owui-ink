@@ -91,6 +91,43 @@ struct Ui::Impl {
     // Listen
     Pager list;
 
+    // Geräteeinstellungen, Licht, Standby
+    DeviceSettings ds;
+    PowerPolicy power{ds};
+    int hw_light = -1, hw_warmth = -1, hw_volume = -1;
+    Screen sleep_return = Screen::Conversation;
+    bool soft_build = false;
+    bool from_settings = false;  // Assistenten/Netz aus den Einstellungen geöffnet  // Neuaufbau ohne Vollrefresh (Einstellung geändert)
+    lv_obj_t* quick = nullptr;
+    lv_obj_t* quick_sheet = nullptr;
+    lv_obj_t* toast_box = nullptr;
+    int64_t toast_hide = 0;
+    // Tasten: Halten erkennen (Index = Key)
+    int64_t key_down[7] = {-1, -1, -1, -1, -1, -1, -1};
+    bool key_long[7] = {};
+    bool key_swallow[7] = {};
+    int64_t key_repeat = 0;
+    std::vector<lv_indev_t*> watched;
+    Screen HomeScreen() const { return dev.docked ? Screen::Dock : Screen::Conversation; }
+    void LoadSettings();
+    void SaveSettings();
+    void ApplyHardware(bool force = false);
+    void ChangeVolume(int delta);
+    void ChangeLight(int delta);
+    void ShowToast(const std::string& text);
+    void OpenQuick();
+    void CloseQuick();
+    void FillQuick();
+    void GoToSleep();
+    void Wake();
+    void KeyShort(Key k);
+    void KeyLong(Key k);
+    void Rebuild();  // gleiche Seite neu, Blätterstand bleibt
+    void BuildSettings();
+    void BuildKeys();
+    void BuildSleep();
+    void BuildPowerMenu();
+
     // Takt
     uint32_t pending = 0;
     int64_t now = 0;

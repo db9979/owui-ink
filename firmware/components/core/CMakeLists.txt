@@ -14,6 +14,7 @@ set(OWUI_CORE_SRCS
     src/stream_filter.cc
     src/quick_actions.cc
     src/image_pipeline.cc
+    src/device_settings.cc
     third_party/cjson/cJSON.c
     third_party/stb/stb_image_impl.c)
 # libwebp: nur Decoder, ohne SIMD/Threads (siehe third_party/libwebp/README.owui.md)

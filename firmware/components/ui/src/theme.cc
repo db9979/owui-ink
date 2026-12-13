@@ -8,7 +8,7 @@ namespace owui::ui {
 lv_color_t Paper() { return lv_color_hex(0xFFFFFF); }
 lv_color_t Ink() { return lv_color_hex(0x111111); }
 lv_color_t Text() { return lv_color_hex(0x1A1A1A); }
-lv_color_t Muted() { return lv_color_hex(0x7A7A7A); }
+lv_color_t Muted() { return lv_color_hex(0x5C5C5C); }
 lv_color_t Line() { return lv_color_hex(0xCCCCCC); }
 lv_color_t Wash() { return lv_color_hex(0xEEEEEE); }
 
@@ -39,6 +39,8 @@ lv_obj_t* Button(lv_obj_t* parent, const std::string& text, bool filled, int w, 
     lv_obj_set_style_bg_color(b, filled ? Ink() : Paper(), 0);
     lv_obj_set_style_bg_color(b, filled ? Muted() : Wash(), LV_STATE_PRESSED);  // sofort sichtbares Feedback
     lv_obj_set_style_pad_hor(b, 16, 0);
+    // Fingerziel mindestens ~80 px (≈ 7 mm), auch wenn der Knopf schmaler gezeichnet ist
+    if (h < 80) lv_obj_set_ext_click_area(b, (80 - h) / 2 + 2);
     lv_obj_t* l = Label(b, text, F().button, filled ? Paper() : Ink());
     lv_obj_center(l);
     return b;
@@ -137,7 +139,22 @@ void Pager::ScrollTo(int y) {
     lv_obj_scroll_to_y(obj, y, LV_ANIM_OFF);
 }
 
-void Pager::Next() { ScrollTo(lv_obj_get_scroll_y(obj) + Step()); }
+void Pager::Next() {
+    // Seitenumbruch an einer Zeile statt mitten hindurch: Zeile, die unten angeschnitten wäre, kommt nach oben
+    lv_obj_update_layout(obj);
+    int y = lv_obj_get_scroll_y(obj), view = lv_obj_get_content_height(obj);
+    int target = y + Step();
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        lv_obj_t* c = lv_obj_get_child(obj, static_cast<int32_t>(i));
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) continue;
+        int top = lv_obj_get_y(c), bottom = top + lv_obj_get_height(c);
+        if (top < y + view && bottom > y + view) {
+            if (top > y + view / 2) target = top;  // nur bei kleinen Zeilen, große Blöcke normal blättern
+            break;
+        }
+    }
+    ScrollTo(target);
+}
 void Pager::Prev() { ScrollTo(lv_obj_get_scroll_y(obj) - Step()); }
 void Pager::Last() { ScrollTo(1 << 28); }
 

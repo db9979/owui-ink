@@ -14,6 +14,9 @@ main{display:flex;gap:28px;padding:20px 24px;align-items:flex-start;justify-cont
 .device{width:max-content}
 .screen-wrap{--h:min(72vh,1216px);position:relative;height:var(--h);width:calc(var(--h) * 684 / 1216);background:#fff;border-radius:6px;overflow:hidden}
 #screen{position:absolute;inset:0;width:100%;height:100%;display:block;image-rendering:auto;touch-action:none;cursor:pointer}
+.light{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;opacity:0;transition:opacity .25s}
+.screen-wrap.off #screen{filter:brightness(.88)!important}
+.devstate{min-height:1.2em;margin:8px 0 0;font-weight:600;text-align:center}
 .flash{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
 .flash.go{animation:eink .32s steps(3,end)}
 @keyframes eink{0%{opacity:1;background:#000}50%{opacity:1;background:#fff}100%{opacity:0}}
