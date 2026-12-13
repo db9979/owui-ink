@@ -63,6 +63,9 @@ AppController::AppController(Platform& p, AppConfig cfg)
     };
     decoder_.on_error = [this](std::string_view m) { chat_error_body_ = std::string(m); };
     p_.audio_out.on_idle = [this] { MaybeSpeechDone(); };
+    quick_default_ = DefaultQuickActions();
+    std::string q = p_.storage.Get("quick", "");
+    if (!q.empty()) quick_ = ParseQuickActions(q);
 }
 
 AppController::~AppController() {
@@ -229,10 +232,16 @@ void AppController::SubmitText(std::string text) {
     StartTurn(std::move(text));
 }
 
-void AppController::AskNews() {
-    force_web_ = true;
-    SubmitText(Tr(StrId::NewsPrompt));
-    if (fsm_.state() != ConvState::Thinking) force_web_ = false;  // nicht gesendet (z. B. kein Netz)
+void AppController::Ask(std::string text, bool force_web) {
+    force_web_ = force_web;
+    SubmitText(std::move(text));
+    force_web_ = false;  // gilt nur für diese eine Frage (StartTurn hat ihn schon übernommen)
+}
+
+void AppController::SetQuickActions(std::string_view json) {
+    quick_ = ParseQuickActions(json);
+    p_.storage.Set("quick", quick_.empty() ? "" : SerializeQuickActions(quick_));
+    Notify(kDirtyQuick);
 }
 
 void AppController::ChooseFollowUp(size_t index) {

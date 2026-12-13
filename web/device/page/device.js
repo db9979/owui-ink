@@ -317,6 +317,15 @@
   const dev = {httpSend, httpCancel, audioEnqueue, audioStop, audioBusy, micStart, micStop, micTake, haptic, present,
                storageGet, storageSet, changed: scheduleMetrics};
 
+  // Schnellstart-Kacheln aus dem Hub übernehmen (beim Start und wenn die Seite wieder sichtbar wird)
+  async function syncQuick() {
+    try {
+      const d = await (await fetch('../api/device/quick', {cache: 'no-store'})).json();
+      if (M) M.ccall('owui_set_quick', null, ['string'], [d.actions ? JSON.stringify({actions: d.actions}) : '']);
+    } catch (e) { /* älterer Hub: Gerät behält seine Kacheln */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncQuick(); });
+
   window.owuiBoot = async () => {
     setLangButtons();
     try {
@@ -330,6 +339,7 @@
     M.ccall('owui_init', null, ['string', 'number'], [base, lang]);
     sendClock(true); sendPower(); sendNet();
     call('owui_set_data_saver', Number($('saver').value));
+    await syncQuick();
     setInterval(() => sendClock(false), 1000);
     window.owuiDevice = {state, refreshes, submit: (t) => M.ccall('owui_submit_text', null, ['string'], [t])};  // für Tests
     document.body.dataset.ready = '1';

@@ -80,6 +80,14 @@ enum class StrId : unsigned {
     NewsPrompt,
     ToolRunning,
     QuickActions,
+    QuickWeather,
+    QuickWeatherPrompt,
+    QuickTranslate,
+    QuickTranslatePrompt,
+    QuickExplain,
+    QuickExplainPrompt,
+    WebSearchShort,
+    EditFirst,
     Count  // muss letzter Eintrag bleiben
 };
 

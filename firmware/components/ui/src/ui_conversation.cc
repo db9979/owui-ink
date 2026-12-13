@@ -299,6 +299,8 @@ void Ui::Impl::RenderFollowUps() {
     bool quick = idle && app.messages().empty();  // leeres Gespräch: Schnellstart anbieten
     bool show = quick || (idle && !fu.empty());
     std::string key = quick ? "#quick" : "";
+    if (quick)
+        for (const auto& q : app.quick_actions()) key += q.label + "\n";
     if (show && !quick)
         for (auto& f : fu) key += f + "\n";
     if (key == followups_key) return;
@@ -329,8 +331,47 @@ void Ui::Impl::RenderFollowUps() {
         OnClick(chip, std::move(fn));
     };
     if (quick) {
-        chip_for(Tr(StrId::News), [this] { app.AskNews(); });
-        chip_for(Tr(StrId::Chats), [this] { OpenChats(); });
+        // Kacheln in zwei Spalten; die letzte öffnet den Verlauf
+        lv_obj_t* grid = Box(followups);
+        lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_column(grid, 14, 0);
+        lv_obj_set_style_pad_row(grid, 14, 0);
+        auto tile = [&](const std::string& label, const char* sub, bool dark, std::function<void()> fn) {
+            lv_obj_t* t = Box(grid);
+            lv_obj_set_size(t, (kW - 2 * kPadX - 14) / 2, 118);
+            lv_obj_set_style_border_width(t, 2, 0);
+            lv_obj_set_style_border_color(t, Ink(), 0);
+            lv_obj_set_style_radius(t, 16, 0);
+            lv_obj_set_style_pad_all(t, 18, 0);
+            lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(t, dark ? Ink() : Paper(), 0);
+            lv_obj_set_style_bg_color(t, dark ? Text() : Wash(), LV_STATE_PRESSED);
+            lv_obj_t* l = Label(t, label, F().body_b, dark ? Paper() : Ink());
+            lv_obj_set_size(l, lv_pct(100), 64);  // höchstens zwei Zeilen
+            lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+            if (sub && *sub) {
+                lv_obj_t* s = Label(t, sub, F().small, dark ? Wash() : Muted());
+                lv_obj_align(s, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+            }
+            OnClick(t, std::move(fn));
+        };
+        const auto& qa = app.quick_actions();
+        for (size_t i = 0; i < qa.size(); ++i) {
+            const QuickAction q = qa[i];
+            const char* sub = q.edit ? Tr(StrId::EditFirst) : q.web ? Tr(StrId::WebSearchShort) : "";
+            tile(q.label, sub, false, [this, q] {
+                if (q.edit) {
+                    kb_draft = q.prompt;
+                    if (!kb_draft.empty() && kb_draft.back() != ' ') kb_draft += ' ';  // gleich weitertippen
+                    screen = Screen::Keyboard;
+                    Build();
+                } else {
+                    app.Ask(q.prompt, q.web);
+                }
+            });
+        }
+        tile(Tr(StrId::Chats), "", true, [this] { OpenChats(); });
     } else {
         for (size_t i = 0; i < fu.size(); ++i) chip_for(fu[i], [this, i] { app.ChooseFollowUp(i); });
     }

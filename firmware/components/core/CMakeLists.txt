@@ -11,6 +11,7 @@ set(OWUI_CORE_SRCS
     src/markdown_blocks.cc
     src/eink_refresh.cc
     src/stream_filter.cc
+    src/quick_actions.cc
     third_party/cjson/cJSON.c)
 
 if(ESP_PLATFORM)

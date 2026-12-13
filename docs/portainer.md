@@ -84,6 +84,14 @@ Der Hub lässt dabei nur die Endpunkte durch, die das Gerät braucht (Modelle, C
 - Ist der Hub aus dem Internet erreichbar, **unbedingt** `OWUI_INK_HUB_PASSWORD` setzen: sonst kann jeder über das
   virtuelle Gerät deine OpenWebUI mit deinem Schlüssel nutzen.
 
+### Schnellstart-Kacheln
+
+Auf der Hub-Startseite unter **Schnellstart am Gerät** legst du bis zu 8 Kacheln an, die im leeren Gespräch
+erscheinen (z. B. „Nachrichten“, „Bundesliga“, „Übersetzen“). Pro Kachel: Name, Frage, *Websuche* (erzwingt die
+Websuche für diese Frage) und *erst bearbeiten* (öffnet den Text in der Tastatur, z. B. „Übersetze ins Englische:“).
+Gespeichert wird im Volume `/data` des Stacks; das virtuelle Gerät übernimmt die Kacheln beim Öffnen der Seite.
+**Vorgaben** stellt die eingebauten Kacheln wieder her.
+
 ## Reverse-Proxy (z. B. Nginx Proxy Manager)
 
 Für beide Proxy-Hosts (OpenWebUI und Hub): Let's-Encrypt-Zertifikat, *Force SSL*, *HTTP/2*, *Websockets Support* an,
@@ -133,4 +141,5 @@ den Rest schützt der Hub selbst mit `OWUI_INK_HUB_PASSWORD`.
 | Virtuelles Gerät: „Instanz nicht erreichbar“ | Oben erscheint der Grund vom Hub: `OWUI_URL`/`OWUI_API_KEY` fehlen oder OpenWebUI ist aus Sicht des Containers nicht erreichbar |
 | Virtuelles Gerät: Mikrofon geht nicht | Seite über `https://…` öffnen und Mikrofon erlauben (Schalter „Mikrofon“ rechts) |
 | Virtuelles Gerät: Antwort kommt erst am Ende auf einmal | Reverse-Proxy puffert: `proxy_buffering off;` setzen (siehe oben) |
+| Schnellstart: „Speichern fehlgeschlagen … Volume“ | Im Stack fehlt `volumes: - owui-ink-data:/data` (siehe `deploy/portainer/docker-compose.yml`) |
 | Seite fragt nach Login | Benutzer `admin`, Passwort = `OWUI_INK_HUB_PASSWORD` |

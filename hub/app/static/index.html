@@ -15,6 +15,15 @@ main{max-width:880px;margin:0 auto;padding:24px;display:grid;gap:16px}
 #update button:disabled{background:#999;cursor:default}
 #update .msg{flex-basis:100%;font-size:13px;color:#444}
 a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:#FAFAF8}
+#quick .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:12px 0}
+#quick input[type=text],#quick textarea{width:100%;box-sizing:border-box;font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:7px 9px}
+#quick textarea{height:54px;resize:vertical;margin-top:6px}
+#quick label{font-size:13px;margin-right:14px;color:#333}
+#quick .tools{display:flex;flex-direction:column;gap:4px}
+#quick .tools button,#quick .bar button{height:32px;min-width:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+#quick .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+#quick .bar button.primary{background:#111;color:#fff;padding:0 16px}
+#quick .bar button{padding:0 12px}#quick .qmsg{font-size:13px;color:#444}
 .tag{font-size:12px;font-weight:600;border:1.5px solid #111;border-radius:6px;padding:1px 8px;margin-left:8px}
 </style>
 </head>
@@ -28,6 +37,13 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 <div class="msg" id="msg"></div>
 </div>
 <a class="card link" href="device/"><h2>Virtuelles Gerät <span class="tag">bereit</span></h2><p>Die echte Firmware-Logik als WebAssembly im Browser – mit Mikrofon, Tasten und Szenario-Reglern. Antworten kommen von deiner OpenWebUI. <b>Öffnen →</b></p></a>
+<div class="card" id="quick"><h2>Schnellstart am Gerät</h2>
+<p>Kacheln im leeren Gespräch: ein Tipp stellt die Frage. „Websuche“ erzwingt die Websuche deiner OpenWebUI,
+„erst bearbeiten“ öffnet den Text in der Tastatur (z. B. „Übersetze ins Englische: “). Höchstens 8 Kacheln.</p>
+<div id="qrows"></div>
+<div class="bar"><button id="qadd">+ Kachel</button><button id="qsave" class="primary">Speichern</button>
+<button id="qreset">Vorgaben</button><span class="qmsg" id="qmsg" aria-live="polite"></span></div>
+</div>
 <div class="card"><h2>Web-Flasher &amp; Backup <span class="tag">Phase 1</span></h2><p>Originalfirmware sichern, OWUI Ink per USB installieren, jederzeit zurück.</p></div>
 <div class="card"><h2>Updates (OTA) <span class="tag">bereit</span></h2><p>Manifest unter <code>/api/ota/manifest</code>.</p></div>
 <div class="card"><h2>Geräteverwaltung &amp; Relay <span class="tag">Phase 1–4</span></h2><p>Gerät koppeln, Instanz und Stimme setzen, schnellere Antworten über den Relay-Modus.</p></div>
@@ -60,6 +76,55 @@ $('btn').onclick = async () => {
   }, 3000);
 };
 check();
+
+// Schnellstart-Kacheln
+const QDEF = [
+  {label: 'Nachrichten', prompt: 'Was sind die wichtigsten Nachrichten von heute? Fasse die 5 wichtigsten Meldungen kurz zusammen, mit Quelle.', web: true, edit: false},
+  {label: 'Wetter heute', prompt: 'Wie wird das Wetter heute und morgen bei mir? Kurz, mit Temperaturen und Regenrisiko.', web: true, edit: false},
+  {label: 'Übersetzen', prompt: 'Übersetze ins Englische: ', web: false, edit: true},
+  {label: 'Einfach erklärt', prompt: 'Erkläre mir einfach und kurz: ', web: false, edit: true}];
+let quick = [];
+function qrender() {
+  const box = $('qrows'); box.textContent = '';
+  quick.forEach((q, i) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const left = document.createElement('div');
+    const label = Object.assign(document.createElement('input'), {type: 'text', maxLength: 40, value: q.label, placeholder: 'Name der Kachel'});
+    label.oninput = () => { q.label = label.value; };
+    const prompt = Object.assign(document.createElement('textarea'), {maxLength: 1000, value: q.prompt, placeholder: 'Frage an den Assistenten'});
+    prompt.oninput = () => { q.prompt = prompt.value; };
+    const opts = document.createElement('div');
+    for (const [k, t] of [['web', 'Websuche'], ['edit', 'erst bearbeiten']]) {
+      const l = document.createElement('label'); const c = Object.assign(document.createElement('input'), {type: 'checkbox', checked: q[k]});
+      c.onchange = () => { q[k] = c.checked; }; l.append(c, ' ' + t); opts.append(l);
+    }
+    left.append(label, prompt, opts);
+    const tools = document.createElement('div'); tools.className = 'tools';
+    const btn = (txt, title, fn, off) => { const b = Object.assign(document.createElement('button'), {textContent: txt, title, disabled: off}); b.onclick = fn; tools.append(b); };
+    btn('↑', 'nach oben', () => { [quick[i - 1], quick[i]] = [quick[i], quick[i - 1]]; qrender(); }, i === 0);
+    btn('↓', 'nach unten', () => { [quick[i + 1], quick[i]] = [quick[i], quick[i + 1]]; qrender(); }, i === quick.length - 1);
+    btn('✕', 'löschen', () => { quick.splice(i, 1); qrender(); });
+    row.append(left, tools); box.append(row);
+  });
+  $('qadd').disabled = quick.length >= 8;
+}
+async function qload() {
+  try { const d = await (await fetch('/api/device/quick')).json();
+    quick = (d.actions || QDEF).map((q) => ({...q})); $('qmsg').textContent = d.error || (d.actions ? '' : 'Vorgaben – noch nichts gespeichert.');
+  } catch (e) { quick = QDEF.map((q) => ({...q})); $('qmsg').textContent = 'Konnte Kacheln nicht laden.'; }
+  qrender();
+}
+async function qput(body, done) {
+  $('qmsg').textContent = 'Speichere …';
+  const r = await fetch('/api/device/quick', {method: 'PUT', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify(body)});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { $('qmsg').textContent = d.detail || 'Speichern fehlgeschlagen.'; return; }
+  quick = (d.actions || QDEF).map((q) => ({...q})); qrender(); $('qmsg').textContent = done;
+}
+$('qadd').onclick = () => { if (quick.length < 8) { quick.push({label: '', prompt: '', web: false, edit: false}); qrender(); } };
+$('qsave').onclick = () => qput({actions: quick}, 'Gespeichert. Das Gerät übernimmt die Kacheln beim nächsten Verbinden.');
+$('qreset').onclick = () => qput({actions: null}, 'Vorgaben wiederhergestellt.');
+qload();
 </script>
 </body>
 </html>

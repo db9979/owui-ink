@@ -80,6 +80,14 @@ constexpr const char* kDe[kN] = {
     "Was sind die wichtigsten Nachrichten von heute? Fasse die 5 wichtigsten Meldungen kurz zusammen, mit Quelle.",
     "Nutzt Werkzeug …",
     "Schnellstart",
+    "Wetter heute",
+    "Wie wird das Wetter heute und morgen bei mir? Kurz, mit Temperaturen und Regenrisiko.",
+    "Übersetzen",
+    "Übersetze ins Englische: ",
+    "Einfach erklärt",
+    "Erkläre mir einfach und kurz: ",
+    "mit Websuche",
+    "erst bearbeiten",
 };
 
 constexpr const char* kEn[kN] = {
@@ -154,6 +162,14 @@ constexpr const char* kEn[kN] = {
     "What are today's top news? Briefly summarize the 5 most important stories, with sources.",
     "Using a tool …",
     "Quick start",
+    "Weather today",
+    "What's the weather like today and tomorrow where I am? Short, with temperatures and chance of rain.",
+    "Translate",
+    "Translate into German: ",
+    "Explain simply",
+    "Explain simply and briefly: ",
+    "with web search",
+    "edit first",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

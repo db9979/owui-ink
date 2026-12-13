@@ -47,6 +47,7 @@ function check(cond, what) {
   await page.waitForSelector('body[data-ready="1"]', {timeout: 20000});
 
   let s = await waitFor((s) => s.models > 0, 'Assistenten geladen');
+  check(s.quick.length >= 3 && s.quick[0] === 'Nachrichten', `Schnellstart-Vorgaben: ${s.quick.join(', ')}`);
   check(s.model === 'Ink Assistant', `Assistent „${s.model}“ ausgewählt`);
   await shot('e2e_01_start');
 
@@ -111,12 +112,30 @@ function check(cond, what) {
   check(s.chat_id === 'chat-dresden', 'Antwort im selben Chat gespeichert');
   await shot('e2e_08_chat_weiter');
 
+  // Schnellstart-Kacheln im Hub speichern → Gerät übernimmt sie → Kachel antippen
+  const put = await page.evaluate(async () => (await fetch('../api/device/quick', {method: 'PUT',
+    headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
+    body: JSON.stringify({actions: [{label: 'Bundesliga', prompt: 'Wie hat der SC Freiburg gespielt?', web: true},
+                                    {label: 'Übersetzen', prompt: 'Übersetze ins Englische: ', edit: true}]})})).status);
+  check(put === 200, 'Kacheln im Hub gespeichert');
+  await page.uncheck('#websearch');  // Websuche muss von der Kachel kommen
+  await page.reload();
+  await page.waitForSelector('body[data-ready="1"]', {timeout: 20000});
+  s = await waitFor((s) => s.models > 0 && s.quick[0] === 'Bundesliga', 'Gerät hat die Kacheln aus dem Hub');
+  await shot('e2e_09_kacheln');
+  await tap(170, 160);  // erste Kachel
+  s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 2, 'Kachel stellt die Frage', 20000);
+  check((s.messages[0] || {}).text === 'Wie hat der SC Freiburg gespielt?' && s.messages[1].sources === 1,
+        'Frage der Kachel mit Websuche gesendet');
+  await page.evaluate(() => fetch('../api/device/quick', {method: 'PUT',
+    headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: '{"actions":null}'}));
+
   // Fehler-Szenario: Schlüssel ungültig
   await page.selectOption('#fault', 'badkey');
   await page.evaluate(() => window.owuiDevice.submit('Hallo?'));
   s = await waitFor((s) => s.error, 'Fehler wird angezeigt');
   check(s.error && /Schlüssel/.test(s.error.text), `Fehlertext „${s.error && s.error.text}“`);
-  await shot('e2e_09_fehler');
+  await shot('e2e_10_fehler');
 
   check(errors.length === 0, `keine Fehler in der Browser-Konsole${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

@@ -32,6 +32,11 @@ STATIC_DIR = Path(__file__).parent / "static"
 # Virtuelles Gerät (WebAssembly-Build aus web/device, im Image unter static/device)
 DEVICE_DIR = Path(os.environ.get("OWUI_INK_DEVICE_DIR", STATIC_DIR / "device"))
 
+# Einstellungen, die im Hub gepflegt werden (Volume /data im Stack)
+DATA_DIR = Path(os.environ.get("OWUI_INK_DATA_DIR", "/data"))
+QUICK_FILE = DATA_DIR / "settings" / "quick.json"
+QUICK_MAX, QUICK_LABEL_MAX, QUICK_PROMPT_MAX = 8, 40, 1000
+
 OWUI_URL = os.environ.get("OWUI_URL", "").rstrip("/")
 OWUI_API_KEY = os.environ.get("OWUI_API_KEY", "")
 HUB_PASSWORD = os.environ.get("OWUI_INK_HUB_PASSWORD", "")
@@ -321,6 +326,57 @@ def device_config():
             "public_warning": None if HUB_PASSWORD else
             "Der Hub hat kein Passwort. Ist er aus dem Internet erreichbar, kann jeder über dieses Gerät "
             "deine OpenWebUI nutzen – bitte OWUI_INK_HUB_PASSWORD im Stack setzen."}
+
+
+def _clean_quick(raw) -> list[dict]:
+    """Kacheln prüfen wie die Firmware (quick_actions.cc): leere überspringen, Längen begrenzen."""
+    out = []
+    items = raw.get("actions") if isinstance(raw, dict) else raw
+    for a in items if isinstance(items, list) else []:
+        if not isinstance(a, dict) or len(out) >= QUICK_MAX:
+            continue
+        label = str(a.get("label") or "").strip()[:QUICK_LABEL_MAX]
+        prompt = str(a.get("prompt") or "").strip()[:QUICK_PROMPT_MAX]
+        edit = a.get("edit") is True
+        if not prompt and not edit:
+            continue
+        label = label or prompt[:QUICK_LABEL_MAX]
+        if label:
+            out.append({"label": label, "prompt": prompt, "web": a.get("web") is True, "edit": edit})
+    return out
+
+
+@app.get("/api/device/quick")
+def get_quick():
+    """Schnellstart-Kacheln; actions = null heißt: das Gerät nimmt seine Vorgaben (je Sprache)."""
+    try:
+        return {"actions": _clean_quick(json.loads(QUICK_FILE.read_text()))}
+    except FileNotFoundError:
+        return {"actions": None}
+    except (OSError, ValueError):
+        return {"actions": None, "error": "Gespeicherte Kacheln sind unlesbar."}
+
+
+@app.put("/api/device/quick")
+async def put_quick(request: Request):
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Kein gültiges JSON")
+    actions = _clean_quick(body)
+    if not actions:  # nichts Gültiges oder ausdrücklich null: zurück zu den Vorgaben
+        QUICK_FILE.unlink(missing_ok=True)
+        return {"actions": None}
+    try:
+        QUICK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = QUICK_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"actions": actions}, ensure_ascii=False, indent=1))
+        tmp.replace(QUICK_FILE)
+    except OSError as e:
+        raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
+    return {"actions": actions}
 
 
 @app.api_route("/api/device/owui/{path:path}", methods=["GET", "POST"])

@@ -361,6 +361,33 @@ static void TestLateSaveAfterNewChat() {
     CHECK(app.chat_id().empty());
 }
 
+static void TestQuickActions() {
+    FakePlatform f;
+    {
+        AppController app(f.platform, Cfg());
+        LoadModels(f, app);
+        CHECK(!app.quick_actions().empty());  // Vorgaben
+        uint32_t seen = 0;
+        app.on_change = [&](uint32_t d) { seen |= d; };
+        app.SetQuickActions(R"({"actions":[{"label":"Bundesliga","prompt":"Ergebnisse von heute?","web":true}]})");
+        CHECK(seen & kDirtyQuick);
+        CHECK_EQ(app.quick_actions().size(), size_t{1});
+        app.Ask(app.quick_actions()[0].prompt, true);
+        auto* chat = f.http.Find("/api/chat/completions");
+        CHECK(chat && Contains(chat->req.body, "\"web_search\":true"));
+        if (chat) f.http.Respond(chat->id, 200, "text/event-stream", {Sse("Ok."), kSseEnd});
+        app.SubmitText("Und sonst?");  // nächste Frage ohne erzwungene Websuche
+        auto* chat2 = f.http.Find("/api/chat/completions");
+        CHECK(chat2 && !Contains(chat2->req.body, "web_search"));
+    }
+    {
+        AppController app(f.platform, Cfg());  // gespeichert über den Neustart
+        CHECK_EQ(app.quick_actions().size(), size_t{1});
+        app.SetQuickActions(R"({"actions":[]})");
+        CHECK(app.quick_actions().size() > 1);  // zurück zu den Vorgaben
+    }
+}
+
 int main() {
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();
@@ -375,5 +402,6 @@ int main() {
     TestToolsHiddenAndSent();
     TestHistoryOpenAndContinue();
     TestLateSaveAfterNewChat();
+    TestQuickActions();
     TEST_MAIN_END();
 }

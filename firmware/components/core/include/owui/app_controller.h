@@ -17,6 +17,7 @@
 #include "owui/platform.h"
 #include "owui/sentence_splitter.h"
 #include "owui/sse_parser.h"
+#include "owui/quick_actions.h"
 #include "owui/stream_filter.h"
 
 namespace owui {
@@ -52,7 +53,7 @@ struct AppError {
 
 enum Dirty : uint32_t {
     kDirtyState = 1, kDirtyMessages = 2, kDirtyFollowUps = 4, kDirtyModels = 8,
-    kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64,
+    kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64, kDirtyQuick = 128,
 };
 
 class AppController {
@@ -81,7 +82,8 @@ public:
     // Verlauf aus OpenWebUI
     void LoadChats(bool more = false);    // erste bzw. nächste Seite der Chat-Liste
     void OpenChat(const std::string& id); // alten Chat laden und dort weitermachen
-    void AskNews();                       // Schnellaktion: heutige Nachrichten, immer mit Websuche
+    void Ask(std::string text, bool force_web);  // Schnellstart: Frage senden, Websuche wahlweise erzwingen
+    void SetQuickActions(std::string_view json); // Kacheln aus dem Hub ({"actions":[…]}); leer = Vorgaben
 
     // Zustand
     ConvState state() const { return fsm_.state(); }
@@ -95,6 +97,7 @@ public:
     const DataUsage& data_usage() const { return usage_; }
     const std::string& chat_id() const { return chat_id_; }
     const AppConfig& config() const { return cfg_; }
+    const std::vector<QuickAction>& quick_actions() const { return quick_.empty() ? quick_default_ : quick_; }
     int64_t unix_now() const { return p_.system.UnixSeconds(); }
     const std::vector<ChatSummary>& chats() const { return chats_; }
     bool chats_loading() const { return chats_req_ != 0; }
@@ -172,6 +175,7 @@ private:
     std::vector<uint32_t> owned_reqs_;  // zum Aufräumen im Destruktor
     uint32_t chat_gen_ = 0;             // zählt neue Chats: späte Antworten des alten Chats ignorieren
     bool force_web_ = false;
+    std::vector<QuickAction> quick_, quick_default_;
     std::string base_parent_;           // geladener Chat: letzte Nachricht des Zweigs (neue hängen dort an)
     StreamTagFilter filter_;
 

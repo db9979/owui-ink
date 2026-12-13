@@ -221,7 +221,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     if (dirty & kDirtyModels) RefreshStatusBar();
     if (dirty & kDirtyNet) RefreshStatusBar();
     if (dirty & kDirtyMessages) RenderMessages();
-    if (dirty & (kDirtyFollowUps | kDirtyState | kDirtyMessages)) RenderFollowUps();
+    if (dirty & (kDirtyFollowUps | kDirtyState | kDirtyMessages | kDirtyQuick)) RenderFollowUps();
     if (dirty & kDirtyState) RenderState();
     if (dirty & kDirtyError) RenderError();
     UpdatePage();

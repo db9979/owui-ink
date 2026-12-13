@@ -337,6 +337,10 @@ EMSCRIPTEN_KEEPALIVE void owui_set_web_search(int on) {
 EMSCRIPTEN_KEEPALIVE void owui_submit_text(const char* text) {
     if (g_app) g_app->SubmitText(text);
 }
+// Schnellstart-Kacheln aus dem Hub ("" = Vorgaben des Geräts)
+EMSCRIPTEN_KEEPALIVE void owui_set_quick(const char* json) {
+    if (g_app) g_app->SetQuickActions(json);
+}
 // PC-Tastatur → Bildschirmtastatur; 1 = verarbeitet (sonst gelten die Gerätetasten)
 EMSCRIPTEN_KEEPALIVE int owui_kb_input(const char* utf8) { return g_ui && g_ui->KeyboardInput(utf8) ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_kb_back() { return g_ui && g_ui->KeyboardBackspace() ? 1 : 0; }
@@ -379,6 +383,11 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     for (size_t i = 0; i < g_app->follow_ups().size(); ++i) {
         if (i) out += ',';
         Esc(out, g_app->follow_ups()[i]);
+    }
+    out += "],\"quick\":[";
+    for (size_t i = 0; i < g_app->quick_actions().size(); ++i) {
+        if (i) out += ',';
+        Esc(out, g_app->quick_actions()[i].label);
     }
     out += "],\"messages\":[";
     bool first = true;

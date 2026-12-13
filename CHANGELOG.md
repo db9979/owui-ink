@@ -2,6 +2,16 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.5.0] – 2026-12-13
+
+### Hinzugefügt
+- **Schnellstart-Kacheln:** Im leeren Gespräch stehen Kacheln in zwei Spalten, ein Tipp stellt die Frage.
+  Vorgaben: Nachrichten, Wetter heute (beide mit Websuche), Übersetzen, Einfach erklärt (beide „erst bearbeiten“:
+  der Text öffnet sich in der Tastatur). Dazu eine dunkle Kachel „Chats“.
+- **Kacheln im Hub pflegen:** Auf der Hub-Startseite „Schnellstart am Gerät“ mit bis zu 8 Kacheln (Name, Frage,
+  Websuche, erst bearbeiten, Reihenfolge, Vorgaben wiederherstellen). Gespeichert im Volume `/data`,
+  API `GET/PUT /api/device/quick`. Das virtuelle Gerät übernimmt sie beim Öffnen und wenn der Tab wieder sichtbar wird.
+
 ## [0.4.0] – 2026-12-13
 
 ### Hinzugefügt
