@@ -2,6 +2,16 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.14.1] – 2026-12-13
+
+### Hinzugefügt
+- **Standard-Assistent im Hub** (*Gerät einstellen*): Auswahl aus den Modellen der OpenWebUI; gilt sofort, wenn kein
+  Gespräch läuft, sonst ab dem nächsten neuen Chat. Der Gerätebericht zeigt den gewählten Assistenten.
+
+### Behoben
+- Der am Gerät gewählte Assistent wurde zwar gespeichert, nach einem Neustart aber nicht wieder geladen; es galt
+  wieder der erste Assistent der Liste.
+
 ## [0.14.0] – 2026-12-13
 
 ### Hinzugefügt

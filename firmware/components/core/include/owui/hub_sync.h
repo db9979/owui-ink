@@ -19,12 +19,15 @@ class WordSuggest;
 
 // Übernimmt die im JSON enthaltenen Felder (fehlende bleiben), wenn rev neuer als last_rev ist.
 // Gibt true zurück, wenn etwas übernommen wurde; last_rev wird dann aktualisiert.
-bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_rev);
+// model (optional): Standard-Assistent aus dem Hub, leer = keiner gesetzt.
+bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_rev, std::string* model = nullptr);
 
 std::string DeviceSettingsJson(const DeviceSettings& s);
 
 // {"version":…,"settings":{…},"words":[["Wort",n],…],"pairs":n}
-std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words);
+// model: gewählter Assistent (steht in "settings", damit der Hub ihn anzeigen und beibehalten kann)
+std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words,
+                             std::string_view model = {});
 
 struct ForgetRequest {
     std::vector<std::string> words;

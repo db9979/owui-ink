@@ -139,6 +139,9 @@ public:
     bool reading_aloud() const;
     void NewChat();
     void SelectModel(const std::string& id);
+    // Standard-Assistent (z. B. aus dem Hub): gilt sofort, wenn noch kein Gespräch läuft, sonst ab dem
+    // nächsten neuen Chat; bleibt über Neustarts gespeichert.
+    void SetDefaultModel(const std::string& id);
     void ChooseFollowUp(size_t index);
     void SetLinkState(const LinkState& s);
     void SetNetMode(NetMode m);
@@ -317,6 +320,7 @@ private:
 
     // laufender Durchlauf
     SseParser sse_;
+    std::string pending_model_;  // Standard-Assistent für den nächsten neuen Chat
     // Relay über den Hub: laufende Nachricht als SSE statt eigener Abfrage
     SseParser relay_sse_{[this](const SseEvent& e) { OnRelayEvent(e); }};
     uint32_t relay_req_ = 0;

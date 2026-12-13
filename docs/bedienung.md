@@ -222,6 +222,11 @@ Am meisten bringt ein **eigener Assistent fürs Gerät** in OpenWebUI (*Arbeitsb
 - In OpenWebUI unter *Admin → Einstellungen → Oberfläche* ein schnelles **Aufgabenmodell** für Titel und
   Antwortvorschläge.
 
+**Standard-Assistent festlegen** (zwei Wege, beide bleiben über Neustarts erhalten):
+- **Am Gerät:** Assistentenname oben links antippen → Assistent wählen. Das Gerät merkt sich die Wahl.
+- **Im Hub:** *Gerät einstellen → Standard-Assistent* wählen und „An das Gerät senden“. Läuft gerade kein Gespräch,
+  gilt er sofort, sonst ab dem nächsten neuen Chat. Eine spätere Wahl am Gerät geht wieder vor.
+
 Das Gerät selbst hilft so mit:
 - **Relay über den Hub:** Ist ein Hub gekoppelt, liest der Hub die laufende Antwort direkt neben OpenWebUI mit
   (alle 0,15 s) und schickt dem Gerät über **eine** Verbindung nur die laufende Nachricht. Ohne Hub fragt das Gerät

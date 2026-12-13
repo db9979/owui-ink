@@ -252,6 +252,7 @@ function check(cond, what) {
   let rep = await (await page.request.get(hub + 'api/device/report')).json();
   check(rep.seen && rep.settings.font === 2 && rep.words.some((w) => w[0] === 'Freiburg'),
         `Hub sieht Gerätestand und eigene Wörter (${(rep.words || []).length} Wörter, ${rep.pairs} Wortfolgen)`);
+  check(rep.settings.model === 'ink-assistant', `Hub sieht den gewählten Assistenten (${rep.settings.model})`);
   r = await page.request.post(hub + 'api/device/words/forget', {headers: H, data: {words: ['Freiburg']}});
   rep = await (await page.request.get(hub + 'api/device/report')).json();
   check(rep.pending === 1 && !rep.words.some((w) => w[0] === 'Freiburg'), 'Hub: Wort zum Vergessen vorgemerkt');
@@ -267,6 +268,15 @@ function check(cond, what) {
   await page.request.put(hub + 'api/device/settings', {headers: H, data: {font: 1}});
   await page.evaluate(() => window.owuiDevice.syncHub());
   s = await waitFor((s) => s.font === 1 && s.light_setting === 70, 'Teiländerung aus dem Hub, Licht bleibt');
+  const dset = await (await page.request.get(hub + 'api/device/settings')).json();
+  check(dset.settings.model === 'ink-assistant', 'Hub behält den Assistenten des Geräts bei einer Teiländerung');
+  // Standard-Assistent aus dem Hub: im laufenden Gespräch erst beim nächsten neuen Chat
+  await page.request.put(hub + 'api/device/settings', {headers: H, data: {model: 'mock-llm'}});
+  await page.evaluate(() => window.owuiDevice.syncHub());
+  s = await state();
+  check(s.model === 'Ink Assistant', 'Laufendes Gespräch behält seinen Assistenten');
+  await page.request.put(hub + 'api/device/settings', {headers: H, data: {model: 'ink-assistant'}});
+  await page.evaluate(() => window.owuiDevice.syncHub());
 
   // Verlauf: anpinnen, suchen, löschen
   await page.evaluate(() => window.owuiDevice.show(6));

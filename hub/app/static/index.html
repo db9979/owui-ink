@@ -74,6 +74,7 @@ a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:
 <label>Licht aus (Akku)<select id="s_light_off_s"><option value="0">nie</option><option value="15">nach 15 s</option><option value="30">nach 30 s</option><option value="60">nach 1 min</option><option value="300">nach 5 min</option></select></label>
 <label>Standby (Akku)<select id="s_sleep_min"><option value="0">nie</option><option value="2">nach 2 min</option><option value="5">nach 5 min</option><option value="15">nach 15 min</option><option value="30">nach 30 min</option></select></label>
 <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="s_dock_light"> Licht an, solange es im Dock steht</label>
+<label>Standard-Assistent<select id="s_model"><option value="">wie am Gerät gewählt</option></select></label>
 </div>
 <div class="bar"><button id="dsave" class="primary">An das Gerät senden</button><span class="msg" id="dmsg" aria-live="polite"></span></div>
 </div>
@@ -192,6 +193,19 @@ qload();
 
 // Gerät einstellen und eigene Wörter (Gerätebericht, siehe docs/bedienung.md)
 const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light'];
+// Standard-Assistent: Auswahl aus den Modellen der OpenWebUI (über den Geräte-Proxy des Hubs)
+async function mload() {
+  try {
+    const r = await fetch('/api/device/owui/api/models', {headers: {'X-OWUI-Ink': '1'}, cache: 'no-store'});
+    if (!r.ok) return;
+    const list = ((await r.json()).data || []).filter((m) => !(m.info && m.info.meta && m.info.meta.hidden) && m.owned_by !== 'arena');
+    const asst = (m) => !!(m.preset || (m.info && m.info.base_model_id));
+    list.sort((a, b) => (asst(b) - asst(a)) || (a.name || a.id).localeCompare(b.name || b.id, 'de'));
+    const sel = $('s_model'), keep = sel.value;
+    for (const m of list) if (![...sel.options].some((o) => o.value === m.id)) sel.append(new Option(m.name || m.id, m.id));
+    sel.value = keep;
+  } catch (e) { /* ohne Modellliste bleibt nur „wie am Gerät gewählt“ */ }
+}
 let report = null, words = [];
 function dshow(st) {
   for (const k of DKEYS) {
@@ -199,6 +213,11 @@ function dshow(st) {
     if (el.type === 'checkbox') el.checked = st[k]; else el.value = st[k];
   }
   for (const k of ['light', 'warmth', 'volume']) $('v_' + k).textContent = $('s_' + k).value + ' %';
+  if (st.model) {
+    const sel = $('s_model');
+    if (![...sel.options].some((o) => o.value === st.model)) sel.append(new Option(st.model, st.model));
+    sel.value = st.model;
+  }
 }
 for (const k of ['light', 'warmth', 'volume']) $('s_' + k).oninput = () => { $('v_' + k).textContent = $('s_' + k).value + ' %'; };
 function ago(t) {
@@ -224,6 +243,7 @@ async function rload() {
 $('dsave').onclick = async () => {
   const body = {};
   for (const k of DKEYS) { const el = $('s_' + k); body[k] = el.type === 'checkbox' ? el.checked : Number(el.value); }
+  if ($('s_model').value) body.model = $('s_model').value;
   $('dmsg').textContent = 'Sende …';
   const r = await fetch('/api/device/settings', {method: 'PUT', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify(body)});
   const d = await r.json().catch(() => ({}));
@@ -369,7 +389,7 @@ $('bfile').onchange = async () => {
   $('bfile').value = '';
   bload();
 };
-rload();
+mload().then(rload);
 bload();
 pload();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { rload(); bload(); } });

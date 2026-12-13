@@ -39,6 +39,12 @@ static void TestSettings() {
     CHECK_EQ(t.light, s.light);
     CHECK_EQ(t.sleep_min, s.sleep_min);
     CHECK(t.dock_light == s.dock_light);
+    // Standard-Assistent
+    std::string model = "alt";
+    CHECK(ApplyHubSettings(R"({"rev":2,"settings":{"model":"ink"}})", t, r2, &model));
+    CHECK_EQ(model, std::string("ink"));
+    CHECK(ApplyHubSettings(R"({"rev":3,"settings":{"light":10}})", t, r2, &model));
+    CHECK_EQ(model, std::string(""));  // nicht gesetzt = nichts ändern
 }
 
 static void TestReportAndForget() {
@@ -51,6 +57,9 @@ static void TestReportAndForget() {
     CHECK(j.find("[\"Heidelberg\",1]") != std::string::npos);
     CHECK(j.find("\"pairs\":") != std::string::npos);
     CHECK(j.find("\"light\":30") != std::string::npos);
+    CHECK(j.find("model") == std::string::npos);
+    std::string jm = DeviceReportJson("0.14.0", s, w, "ink-\"x");
+    CHECK(jm.find("\"dock_light\":true,\"model\":\"ink-\\\"x\"}") != std::string::npos);
 
     ForgetRequest f = ParseForgetRequest(R"({"forget":["Kiwix","",3],"forget_all":false})");
     CHECK_EQ(f.words.size(), size_t(1));

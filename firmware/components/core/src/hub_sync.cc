@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "owui/hub_sync.h"
 
+#include <cstring>
 #include <memory>
 
 #include "cJSON.h"
@@ -40,7 +41,7 @@ void Esc(std::string& out, std::string_view s) {
 
 }  // namespace
 
-bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_rev) {
+bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_rev, std::string* model) {
     Json j(cJSON_ParseWithLength(json.data(), json.size()));
     const cJSON* rev = cJSON_GetObjectItemCaseSensitive(j.get(), "rev");
     const cJSON* set = cJSON_GetObjectItemCaseSensitive(j.get(), "settings");
@@ -59,6 +60,10 @@ bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_re
     n.Clamp();
     s = n;
     last_rev = r;
+    if (model) {
+        const cJSON* m = cJSON_GetObjectItemCaseSensitive(set, "model");
+        *model = cJSON_IsString(m) && std::strlen(m->valuestring) <= 200 ? m->valuestring : "";
+    }
     return true;
 }
 
@@ -69,10 +74,18 @@ std::string DeviceSettingsJson(const DeviceSettings& s) {
            ",\"dock_light\":" + (s.dock_light ? "true" : "false") + "}";
 }
 
-std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words) {
+std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words,
+                             std::string_view model) {
     std::string out = "{\"version\":";
     Esc(out, version);
-    out += ",\"settings\":" + DeviceSettingsJson(s) + ",\"words\":[";
+    std::string settings = DeviceSettingsJson(s);
+    if (!model.empty()) {
+        settings.pop_back();  // "}"
+        settings += ",\"model\":";
+        Esc(settings, model);
+        settings += '}';
+    }
+    out += ",\"settings\":" + settings + ",\"words\":[";
     bool first = true;
     for (const auto& [w, n] : words.Learned()) {
         if (!first) out += ',';

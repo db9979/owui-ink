@@ -973,6 +973,45 @@ static void TestNativeRelay() {
     (void)before;
 }
 
+
+static void TestDefaultModel() {
+    FakePlatform f;
+    {
+        AppController app(f.platform, NativeCfg());
+        LoadModels(f, app);
+        CHECK_EQ(app.config().model, std::string("ink-assistant"));  // Assistenten zuerst
+        app.SelectModel("mock-gpt");
+        CHECK_EQ(f.storage.kv["model"], std::string("mock-gpt"));
+    }
+    {   // Neustart: Wahl bleibt
+        AppController app(f.platform, NativeCfg());
+        LoadModels(f, app);
+        CHECK_EQ(app.config().model, std::string("mock-gpt"));
+        // Standard aus dem Hub, noch kein Gespräch: gilt sofort
+        app.SetDefaultModel("ink-assistant");
+        CHECK_EQ(app.config().model, std::string("ink-assistant"));
+        // während eines Gesprächs: erst beim nächsten neuen Chat
+        app.SelectModel("mock-gpt");
+        app.SubmitText("Hallo");
+        app.SetDefaultModel("ink-assistant");
+        CHECK_EQ(app.config().model, std::string("mock-gpt"));
+        app.NewChat();
+        CHECK_EQ(app.config().model, std::string("ink-assistant"));
+        // eigene Wahl am Gerät geht vor einem noch offenen Standard
+        app.SubmitText("Hallo");
+        app.SetDefaultModel("mock-gpt");
+        app.SelectModel("ink-assistant");
+        app.NewChat();
+        CHECK_EQ(app.config().model, std::string("ink-assistant"));
+    }
+    {   // gespeichertes Modell gibt es nicht mehr: erster Assistent
+        f.storage.kv["model"] = "geloescht";
+        AppController app(f.platform, NativeCfg());
+        LoadModels(f, app);
+        CHECK_EQ(app.config().model, std::string("ink-assistant"));
+    }
+}
+
 static void TestHandsFree() {
     FakePlatform f;
     AppController app(f.platform, Cfg());
@@ -1040,6 +1079,7 @@ int main() {
     TestNativeEmbedGallery();
     TestNativeCancel();
     TestNativeRelay();
+    TestDefaultModel();
     TestNativeErrorAndFallback();
     TEST_MAIN_END();
 }

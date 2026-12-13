@@ -57,6 +57,8 @@ AppController::AppController(Platform& p, AppConfig cfg)
       splitter_(cfg_.lang == UiLang::De ? Lang::De : Lang::En,
                 [this](const std::string& s) { QueueSentence(s); }) {
     SetUiLang(cfg_.lang);
+    // zuletzt gewählter Assistent bzw. Standard aus dem Hub (gilt, sobald die Modellliste ihn kennt)
+    if (cfg_.model.empty()) cfg_.model = p_.storage.Get("model", "");
     link_state_.wifi_up = true;
     link_ = SelectLink(cfg_.net_mode, link_state_);
     policy_ = MakeTransferPolicy(link_, cfg_.data_saver);
@@ -221,6 +223,7 @@ void AppController::LoadModels() {
 }
 
 void AppController::SelectModel(const std::string& id) {
+    pending_model_.clear();  // eigene Wahl am Gerät geht vor
     if (cfg_.model == id) return;
     cfg_.model = id;
     p_.storage.Set("model", id);
@@ -499,7 +502,25 @@ void AppController::Cancel() {
     fsm_.Handle(ConvEvent::Cancel);
 }
 
+void AppController::SetDefaultModel(const std::string& id) {
+    if (id.empty()) return;
+    p_.storage.Set("model", id);
+    if (id == cfg_.model) { pending_model_.clear(); return; }
+    bool idle = fsm_.state() == ConvState::Idle || fsm_.state() == ConvState::Error;
+    if (messages_.empty() && idle) {
+        cfg_.model = id;
+        Notify(kDirtyModels);
+    } else {
+        pending_model_ = id;  // laufendes Gespräch nicht umwerfen
+    }
+}
+
 void AppController::NewChat() {
+    if (!pending_model_.empty()) {
+        cfg_.model = std::move(pending_model_);
+        pending_model_.clear();
+        Notify(kDirtyModels);
+    }
     Cancel();
     messages_.clear();
     DropPinnedImages();

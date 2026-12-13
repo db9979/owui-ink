@@ -371,14 +371,17 @@ EMSCRIPTEN_KEEPALIVE int owui_hub_settings(const char* json) {
     if (!g_ui) return 0;
     int64_t rev = std::atoll(g_storage.Get("hub_rev", "0").c_str());
     DeviceSettings s = g_ui->settings();
-    if (!ApplyHubSettings(json, s, rev)) return 0;
+    std::string model;
+    if (!ApplyHubSettings(json, s, rev, &model)) return 0;
     g_storage.Set("hub_rev", std::to_string(rev));
     g_ui->SetSettings(s);
+    if (g_app && !model.empty()) g_app->SetDefaultModel(model);
     return 1;
 }
 EMSCRIPTEN_KEEPALIVE const char* owui_device_report() {
     static std::string out;
-    out = g_app && g_ui ? DeviceReportJson(OWUI_VERSION, g_ui->settings(), g_app->words()) : "{}";
+    out = g_app && g_ui ? DeviceReportJson(OWUI_VERSION, g_ui->settings(), g_app->words(),
+                                                       g_app->config().model) : "{}";
     return out.c_str();
 }
 EMSCRIPTEN_KEEPALIVE void owui_forget_words(const char* json) {

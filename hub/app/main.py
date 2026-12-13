@@ -440,6 +440,9 @@ def _clean_settings(raw) -> dict:
             out[key] = max(lo, min(hi, int(v)))
     if isinstance(raw.get("dock_light"), bool):
         out["dock_light"] = raw["dock_light"]
+    model = raw.get("model")
+    if isinstance(model, str) and 0 < len(model) <= 200 and model.isprintable():
+        out["model"] = model  # Standard-Assistent (OpenWebUI-Modell-ID)
     return out
 
 
