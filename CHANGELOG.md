@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.14.2] – 2026-12-13
+
+### Geändert
+- Hub-Messungen (Testfrage, Geschwindigkeit) erkennen, wenn ein Assistent ein Werkzeug aufruft: Das führt OpenWebUI
+  nur im Chat-Ablauf aus (wie am Gerät), die Messung zeigt es als Hinweis statt als leere Antwort.
+- Doku: welche Werkzeuge das Gerät nutzt (am Assistenten eingetragen) und welche nicht.
+
 ## [0.14.1] – 2026-12-13
 
 ### Hinzugefügt

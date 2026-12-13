@@ -222,6 +222,14 @@ Am meisten bringt ein **eigener Assistent fürs Gerät** in OpenWebUI (*Arbeitsb
 - In OpenWebUI unter *Admin → Einstellungen → Oberfläche* ein schnelles **Aufgabenmodell** für Titel und
   Antwortvorschläge.
 
+**Werkzeuge (z. B. Lexikon, Wetter):** Das Gerät fragt wie die Weboberfläche im Chat-Ablauf (Chat- und
+Nachrichten-ID, `session_id`); OpenWebUI führt die Werkzeuge dann selbst aus. Das Gerät schickt die Werkzeuge mit,
+die **am Assistenten** eingetragen sind (*Arbeitsbereich → Modelle → Werkzeuge*). Werkzeuge, die man in der
+Weboberfläche nur für einen einzelnen Chat einschaltet, kennt das Gerät nicht. Werkzeuge, die einen Rückkanal zum
+Browser brauchen (Rückfragen, Direct-Tools, Code im Browser), gehen am Gerät nicht. Die Messungen im Hub
+(Testfrage, Geschwindigkeit) fragen ohne Chat: Ruft ein Assistent dort ein Werkzeug auf, zeigt der Hub das an,
+statt es als Fehler zu werten.
+
 **Standard-Assistent festlegen** (zwei Wege, beide bleiben über Neustarts erhalten):
 - **Am Gerät:** Assistentenname oben links antippen → Assistent wählen. Das Gerät merkt sich die Wahl.
 - **Im Hub:** *Gerät einstellen → Standard-Assistent* wählen und „An das Gerät senden“. Läuft gerade kein Gespräch,

@@ -22,6 +22,10 @@ import wave
 import httpx
 
 
+class _Skip(Exception):
+    pass
+
+
 def _silence_wav(ms: int = 600) -> bytes:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
@@ -129,11 +133,19 @@ async def run_checks(base_url: str, api_key: str, ask: bool = False, model: str 
                 r, ms = await timed("POST", "/api/chat/completions", headers=auth, json={
                     "model": mid, "stream": False,
                     "messages": [{"role": "user", "content": "Antworte nur mit dem Wort OK."}]})
-                text = ""
+                text, tool = "", ""
                 if r.status_code == 200:
-                    text = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content", "")
+                    msg = (r.json().get("choices") or [{}])[0].get("message") or {}
+                    text = msg.get("content") or ""
+                    tool = ((msg.get("tool_calls") or [{}])[0].get("function") or {}).get("name", "")
+                if tool and not text.strip():
+                    checks.append(_result("ask", f"Testfrage an {mid}", None,
+                                          f"ruft Werkzeug {tool} auf – führt OpenWebUI nur im Chat aus (am Gerät ja)", ms))
+                    raise _Skip()
                 checks.append(_result("ask", f"Testfrage an {mid}", bool(text.strip()),
                                       f"Antwort: {' '.join(text.split())[:60]}" if text.strip() else f"Antwort {r.status_code}", ms))
+            except _Skip:
+                pass
             except httpx.HTTPError as e:
                 checks.append(_result("ask", f"Testfrage an {mid}", False, f"Fehler ({type(e).__name__})"))
         else:
@@ -172,6 +184,7 @@ async def measure_speed(base_url: str, api_key: str, model_ids: list[str],
                         out.append(row)
                         continue
                     text = []
+                    tool = ""
                     async for line in r.aiter_lines():
                         if not line.startswith("data:"):
                             continue
@@ -182,7 +195,10 @@ async def measure_speed(base_url: str, api_key: str, model_ids: list[str],
                             ev = _json.loads(data)
                         except ValueError:
                             continue
-                        delta = ((ev.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                        d = (ev.get("choices") or [{}])[0].get("delta") or {}
+                        for tc in d.get("tool_calls") or []:
+                            tool = tool or ((tc.get("function") or {}).get("name") or "")
+                        delta = d.get("content") or ""
                         if delta and row["first_ms"] is None:
                             row["first_ms"] = int((time.monotonic() - t0) * 1000)
                         text.append(delta)
@@ -191,6 +207,10 @@ async def measure_speed(base_url: str, api_key: str, model_ids: list[str],
                 row["chars"] = len(answer)
                 row["ok"] = bool(answer)
                 row["detail"] = answer[:80] + ("…" if len(answer) > 80 else "") if answer else "keine Antwort"
+                if tool and not answer:
+                    # Werkzeuge führt OpenWebUI nur im Chat-Ablauf aus (wie das Gerät), nicht bei dieser Messung
+                    row["detail"] = f"ruft Werkzeug {tool} auf – das führt OpenWebUI nur im Chat aus (am Gerät ja, hier nicht)"
+                    row["ok"] = None
             except httpx.HTTPError as e:
                 row["detail"] = f"Fehler ({type(e).__name__})"
             out.append(row)

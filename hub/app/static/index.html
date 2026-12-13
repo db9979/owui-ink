@@ -369,7 +369,7 @@ $('spgo').onclick = async () => {
     for (const x of d.results) {
       const row = document.createElement('div'); row.className = 'row';
       const info = document.createElement('div');
-      info.append(Object.assign(document.createElement('b'), {textContent: (x.ok ? '' : '✗ ') + (names[x.model] || x.model) + (x.first_ms === best && d.results.length > 1 ? ' – am schnellsten' : '')}),
+      info.append(Object.assign(document.createElement('b'), {textContent: (x.ok === false ? '✗ ' : x.ok === null ? '– ' : '') + (names[x.model] || x.model) + (x.first_ms === best && d.results.length > 1 ? ' – am schnellsten' : '')}),
                   Object.assign(document.createElement('small'), {textContent: x.detail}));
       const t = Object.assign(document.createElement('small'), {textContent: 'erstes Wort ' + s(x.first_ms) + ' · fertig ' + s(x.total_ms)});
       row.append(info, t); $('splist').append(row);

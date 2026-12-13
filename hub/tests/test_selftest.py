@@ -59,6 +59,16 @@ class SelftestTest(unittest.TestCase):
         self.assertFalse(bad[0]["ok"])
         self.assertIn("401", bad[0]["detail"])
 
+    def test_speed_tool_call_is_not_a_failure(self):
+        import httpx
+        sse = ('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"kiwix_suchen","arguments":""}}]}}]}\n\n'
+               'data: [DONE]\n\n')
+        client = httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda req: httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})))
+        rows = asyncio.run(measure_speed("http://x", "sk", ["sprachassistent"], client=client))
+        self.assertIsNone(rows[0]["ok"])
+        self.assertIn("kiwix_suchen", rows[0]["detail"])
+
     def test_wrong_key(self):
         res = asyncio.run(run_checks(self.url, "sk-falsch"))
         self.assertFalse(res["ok"])
