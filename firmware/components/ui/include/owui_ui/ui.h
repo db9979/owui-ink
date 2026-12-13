@@ -16,7 +16,7 @@ namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
-enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources };
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources, Reader, Notes, NoteEdit, Library };
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
 struct DeviceStatus {
@@ -69,6 +69,9 @@ public:
     bool ChooseSuggestion(size_t index);
     // Quellen-Seite der letzten Antwort mit Quellen öffnen
     bool OpenSources();
+    // Lesemodus für die letzte lange Antwort (oder die mit dieser id)
+    bool OpenReader(const std::string& msg_id = {});
+    bool ReaderReadAloud();  // „Vorlesen ab hier“
 
     struct Impl;
 

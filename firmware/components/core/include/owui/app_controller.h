@@ -119,6 +119,9 @@ public:
     void PttUp();
     bool stt_tail_pending() const { return stt_tail_due_ >= 0; }
     void Cancel();                        // HOME
+    // Text vorlesen, ohne zu fragen (Lesemodus „Vorlesen ab hier“); Cancel() beendet es
+    void ReadAloud(std::string_view text);
+    bool reading_aloud() const;
     void NewChat();
     void SelectModel(const std::string& id);
     void ChooseFollowUp(size_t index);
@@ -268,6 +271,7 @@ private:
     int64_t stt_tail_due_ = -1;
     std::string live_status_;
     bool live_status_done_ = true;
+    bool read_aloud_ = false;    // Vorlesen aus dem Lesemodus (kein Gesprächszug)
     bool dictate_ = false;       // laufende Aufnahme ist ein Diktat für die Tastatur
     std::string dictation_;      // fertiges Diktat, bis die Tastatur es abholt  // Nachlauf der Aufnahme nach dem Loslassen
     HttpHead chat_head_;

@@ -263,6 +263,10 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::Sleep: return "sleep";
         case ui::Screen::PowerMenu: return "power";
         case ui::Screen::Sources: return "sources";
+        case ui::Screen::Reader: return "reader";
+        case ui::Screen::Notes: return "notes";
+        case ui::Screen::NoteEdit: return "note_edit";
+        case ui::Screen::Library: return "library";
     }
     return "?";
 }

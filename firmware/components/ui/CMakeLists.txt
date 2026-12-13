@@ -5,6 +5,8 @@ set(OWUI_UI_SRCS
     src/ui.cc
     src/ui_conversation.cc
     src/ui_keyboard.cc
+    src/ui_reader.cc
+    src/ui_notes.cc
     src/ui_screens.cc
     src/ui_settings.cc)
 

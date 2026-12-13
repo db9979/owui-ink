@@ -255,6 +255,12 @@ void Ui::Impl::RenderMessages() {
             }
             if (!m.text.empty()) RenderMarkdown(box, m.text, [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
             if (m.interrupted) Label(box, std::string("(") + Tr(StrId::Interrupted) + ")", F().small, Muted());
+            if (!m.streaming && m.text.size() >= kReaderMinChars) {
+                // lange Antwort: im Lesemodus seitenweise lesen
+                lv_obj_t* rd = Button(box, Tr(StrId::ReadMode), false, 200, 60);
+                std::string id = m.id;
+                OnClick(rd, [this, id] { OpenReader(id); });
+            }
             if (!m.sources.empty()) {
                 // Kurzliste; antippen öffnet die Quellen-Seite mit allen Einträgen und Adressen
                 lv_obj_t* src = Box(box);

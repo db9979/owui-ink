@@ -105,6 +105,26 @@ struct Ui::Impl {
     void BuildSources();
     void CloseSources();  // zurück an dieselbe Stelle im Gespräch
 
+    // Lesemodus
+    std::string reader_msg;          // id der Antwort
+    int reader_return_scroll = -1;
+    lv_obj_t* reader_col = nullptr;  // Blöcke des Texts (ein Kind je Markdown-Block)
+    lv_obj_t* reader_bar = nullptr;  // Leiste: Schrift, Vorlesen, Schließen
+    lv_obj_t* reader_speak = nullptr;  // Knopf Vorlesen/Stoppen
+    int reader_jump = 0;             // nach dem Aufbau auf diese Seite springen
+    void OpenReader(const std::string& msg_id);
+    void BuildReader();
+    void CloseReader();
+    void SaveBookmark();
+    void ReaderTurn(bool fwd);
+    void ReaderReadAloud();
+    void UpdateReaderSpeak();
+    static constexpr size_t kReaderMinChars = 1200;  // ab hier steht „Lesen ›“ unter der Antwort
+
+    // Notizen und E-Book-Bibliothek
+    void BuildNotes();
+    void BuildLibrary();
+
     // Listen
     Pager list;
 

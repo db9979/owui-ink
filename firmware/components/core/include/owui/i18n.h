@@ -173,6 +173,11 @@ enum class StrId : unsigned {
     DeleteConfirm,
     ChatActions,
     AllChats,
+    ReadMode,         // „Lesen ›“ unter langen Antworten
+    ReaderResumed,    // %d = Seite
+    ReadFromHere,
+    StopReading,
+    TextSize,
     Count  // muss letzter Eintrag bleiben
 };
 

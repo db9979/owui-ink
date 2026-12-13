@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: MIT
+// Lesemodus: eine lange Antwort seitenweise wie ein Buch – nur Text, blättern mit Tasten,
+// Wischen oder Antippen der Ränder; Mitte antippen zeigt Schrift, Vorlesen und Schließen.
+#include <cstdio>
+#include <cstdlib>
+
+#include "owui/markdown_blocks.h"
+#include "ui_impl.h"
+
+namespace owui::ui {
+namespace {
+
+constexpr int kTopH = 56;   // Titel und Seitenzahl
+constexpr int kBarH = 112;  // Leiste beim Antippen der Mitte
+constexpr size_t kMaxBookmarks = 50;
+
+const UiMessage* FindMsg(const AppController& app, const std::string& id) {
+    for (const auto& m : app.messages())
+        if (m.id == id) return &m;
+    return nullptr;
+}
+
+// Erste Zeile des Texts als Titel (Überschrift oder Satzanfang)
+std::string TitleOf(const std::string& md) {
+    for (const MdBlock& b : ParseMarkdownBlocks(md)) {
+        std::string t;
+        for (const auto& sp : b.spans) t += sp.text;
+        if (!t.empty()) return t.size() > 80 ? t.substr(0, 80) : t;
+    }
+    return {};
+}
+
+// Text-Container nehmen keine Klicks an, damit das Antippen bei der Seite ankommt (Bilder behalten ihre)
+void PassClicks(lv_obj_t* o) {
+    if (lv_obj_get_event_count(o) == 0) lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) PassClicks(lv_obj_get_child(o, i));
+}
+
+}  // namespace
+
+void Ui::Impl::OpenReader(const std::string& msg_id) {
+    if (screen != Screen::Reader) reader_return_scroll = content ? lv_obj_get_scroll_y(content) : -1;
+    reader_msg = msg_id;
+    std::string saved = app.platform().storage.Get("read:" + msg_id, "");
+    reader_jump = saved.empty() ? 0 : std::atoi(saved.c_str());
+    screen = Screen::Reader;
+    Build();
+    if (reader_jump > 1 && list.obj) {
+        int page = reader_jump;
+        lv_obj_update_layout(list.obj);
+        if (page > list.Count()) page = list.Count();
+        list.ScrollTo((page - 1) * list.Step());
+        UpdatePage();
+        char buf[64];
+        std::snprintf(buf, sizeof buf, Tr(StrId::ReaderResumed), page);
+        ShowToast(buf);
+    }
+    reader_jump = 0;
+}
+
+void Ui::Impl::SaveBookmark() {
+    if (reader_msg.empty() || !list.obj) return;
+    Storage& st = app.platform().storage;
+    int page = list.Page();
+    std::string key = "read:" + reader_msg;
+    std::string old = st.Get(key, "");
+    std::string val = page > 1 && page < list.Count() ? std::to_string(page) : "";  // Anfang/Ende: nichts merken
+    if (old == val) return;
+    st.Set(key, val);
+    // Verzeichnis der Lesezeichen, älteste fallen heraus
+    std::string idx = st.Get("read_idx", "");
+    std::vector<std::string> ids;
+    for (size_t a = 0; a < idx.size();) {
+        size_t e = idx.find(',', a);
+        if (e == std::string::npos) e = idx.size();
+        std::string id = idx.substr(a, e - a);
+        if (!id.empty() && id != reader_msg) ids.push_back(id);
+        a = e + 1;
+    }
+    if (!val.empty()) ids.insert(ids.begin(), reader_msg);
+    while (ids.size() > kMaxBookmarks) {
+        st.Set("read:" + ids.back(), "");
+        ids.pop_back();
+    }
+    std::string out;
+    for (const auto& id : ids) out += (out.empty() ? "" : ",") + id;
+    st.Set("read_idx", out);
+}
+
+void Ui::Impl::CloseReader() {
+    SaveBookmark();
+    int y = reader_return_scroll;
+    reader_msg.clear();
+    screen = Screen::Conversation;
+    Build();
+    if (content && y >= 0) {
+        follow_anchor = false;
+        lv_obj_update_layout(content);
+        pager.ScrollTo(y);
+        UpdatePage();
+    }
+}
+
+void Ui::Impl::ReaderTurn(bool fwd) {
+    if (!list.obj) return;
+    int before = list.Page();
+    fwd ? list.Next() : list.Prev();
+    if (list.Page() != before) RequestFull();
+    UpdatePage();
+}
+
+void Ui::Impl::ReaderReadAloud() {
+    const UiMessage* m = FindMsg(app, reader_msg);
+    if (!m || !reader_col || !list.obj) return;
+    if (app.reading_aloud()) {
+        app.Cancel();
+    } else {
+        // erster Block, der auf dieser Seite beginnt; ragt nur einer von der Vorseite herein, dieser
+        lv_obj_update_layout(list.obj);
+        lv_area_t area;
+        lv_obj_get_content_coords(list.obj, &area);
+        auto blocks = ParseMarkdownBlocks(m->text);
+        uint32_t n = lv_obj_get_child_count(reader_col);
+        size_t first = 0;
+        bool overlap_found = false;
+        for (uint32_t i = 0; i < n && i < blocks.size(); ++i) {
+            lv_area_t c;
+            lv_obj_get_coords(lv_obj_get_child(reader_col, i), &c);
+            if (c.y1 >= area.y1 - 2 && c.y1 < area.y2) { first = i; overlap_found = true; break; }
+            if (c.y2 > area.y1 && !overlap_found) { first = i; overlap_found = true; }
+        }
+        std::string text;
+        for (size_t i = first; i < blocks.size(); ++i) {
+            const MdBlock& b = blocks[i];
+            if (b.type == MdBlockType::Code || b.type == MdBlockType::Image || b.type == MdBlockType::Rule) continue;
+            std::string t;
+            for (const auto& sp : b.spans) t += sp.text;
+            if (t.empty()) continue;
+            char last = t.back();
+            if (last != '.' && last != '!' && last != '?' && last != ':') t += '.';  // Überschriften, Listen: Satzende
+            text += t + "\n\n";
+        }
+        if (!text.empty()) app.ReadAloud(text);
+    }
+    if (reader_bar) lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
+    UpdateReaderSpeak();
+    hint = RefreshMode::Fast;
+}
+
+void Ui::Impl::UpdateReaderSpeak() {
+    if (!reader_speak) return;
+    bool on = app.reading_aloud();
+    lv_obj_t* lbl = lv_obj_get_child(reader_speak, 0);
+    if (lbl) lv_label_set_text(lbl, Tr(on ? StrId::StopReading : StrId::ReadFromHere));
+}
+
+void Ui::Impl::BuildReader() {
+    const UiMessage* m = FindMsg(app, reader_msg);
+    // Kopfzeile: Titel · Seite
+    lv_obj_t* top = Box(root);
+    lv_obj_set_size(top, kW, kTopH);
+    lv_obj_set_style_pad_hor(top, kPadX, 0);
+    lv_obj_set_style_border_side(top, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(top, 1, 0);
+    lv_obj_set_style_border_color(top, Line(), 0);
+    lv_obj_t* title = Label(top, m ? TitleOf(m->text) : std::string(Tr(StrId::SourcesGone)), F().small_b, Muted());
+    lv_obj_set_size(title, kW - 2 * kPadX - 130, lv_font_get_line_height(F().small_b));
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
+    page_label = Label(top, "", F().small_b, Muted());
+    lv_obj_align(page_label, LV_ALIGN_RIGHT_MID, 0, 0);
+
+    // Text über die ganze Fläche
+    list.obj = Box(root);
+    lv_obj_set_pos(list.obj, 0, kTopH);
+    lv_obj_set_size(list.obj, kW, kH - kTopH);
+    lv_obj_set_style_pad_hor(list.obj, kPadX, 0);
+    lv_obj_set_style_pad_top(list.obj, 24, 0);
+    lv_obj_set_style_pad_bottom(list.obj, 24, 0);
+    lv_obj_add_flag(list.obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(list.obj, LV_DIR_NONE);
+    lv_obj_set_scrollbar_mode(list.obj, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_flag(list.obj, LV_OBJ_FLAG_CLICKABLE);
+    reader_col = nullptr;
+    if (m) {
+        reader_col = RenderMarkdown(list.obj, m->text,
+                                    [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
+        PassClicks(reader_col);
+    }
+    // Wischen: hoch/links = weiter, runter/rechts = zurück
+    OnEvent(list.obj, LV_EVENT_GESTURE, [this](lv_event_t*) {
+        lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
+        if (d == LV_DIR_TOP || d == LV_DIR_LEFT) ReaderTurn(true);
+        else if (d == LV_DIR_BOTTOM || d == LV_DIR_RIGHT) ReaderTurn(false);
+    });
+    // Antippen: linkes Drittel zurück, rechtes weiter, Mitte zeigt die Leiste
+    OnClick(list.obj, [this] {
+        lv_point_t pt{};
+        if (lv_indev_t* in = lv_indev_active()) lv_indev_get_point(in, &pt);
+        if (pt.x < kW / 3) { ReaderTurn(false); return; }
+        if (pt.x > kW * 2 / 3) { ReaderTurn(true); return; }
+        if (!reader_bar) return;
+        UpdateReaderSpeak();
+        if (lv_obj_has_flag(reader_bar, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
+        hint = RefreshMode::Fast;
+    });
+
+    // Leiste (versteckt): Schrift − / + · Vorlesen · Schließen
+    reader_bar = Box(root);
+    lv_obj_set_size(reader_bar, kW, kBarH);
+    lv_obj_set_pos(reader_bar, 0, kH - kBarH);
+    lv_obj_set_style_bg_opa(reader_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(reader_bar, Paper(), 0);
+    lv_obj_set_style_border_side(reader_bar, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(reader_bar, 2, 0);
+    lv_obj_set_style_border_color(reader_bar, Ink(), 0);
+    lv_obj_set_style_pad_hor(reader_bar, 16, 0);
+    SetFlexRow(reader_bar, 10);
+    lv_obj_set_flex_align(reader_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    auto font_btn = [this](const char* txt, int delta) {
+        lv_obj_t* b = Button(reader_bar, txt, false, 84, 72);
+        bool can = delta < 0 ? ds.font > 0 : ds.font < 2;
+        if (!can) lv_obj_add_state(b, LV_STATE_DISABLED);
+        OnClick(b, [this, delta] {
+            int nf = ds.font + delta;
+            if (nf < 0 || nf > 2 || !list.obj) return;
+            // Lesestelle als Anteil merken, nach dem Umbruch dorthin
+            int total = list.Total();
+            double frac = total > 0 ? double(lv_obj_get_scroll_y(list.obj)) / total : 0;
+            ds.font = nf;
+            SetFontScale(nf);
+            SaveSettings();
+            Build();
+            lv_obj_update_layout(list.obj);
+            int y = int(frac * list.Total());
+            int step = list.Step();
+            list.ScrollTo(step > 0 ? (y / step) * step : 0);
+            UpdatePage();
+            if (reader_bar) lv_obj_remove_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
+        });
+    };
+    font_btn("A−", -1);
+    font_btn("A+", +1);
+    lv_obj_t* speak = Button(reader_bar, Tr(app.reading_aloud() ? StrId::StopReading : StrId::ReadFromHere),
+                             app.reading_aloud(), 290, 72);
+    reader_speak = speak;
+    OnClick(speak, [this] { ReaderReadAloud(); });
+    lv_obj_t* close = Button(reader_bar, Tr(StrId::Close), true, 160, 72);
+    OnClick(close, [this] { CloseReader(); });
+    lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_update_layout(list.obj);
+    UpdatePage();
+}
+
+}  // namespace owui::ui

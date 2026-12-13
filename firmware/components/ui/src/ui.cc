@@ -185,6 +185,22 @@ bool Ui::ChooseSuggestion(size_t index) {
     return true;
 }
 
+bool Ui::OpenReader(const std::string& msg_id) {
+    const auto& msgs = impl_->app.messages();
+    for (auto it = msgs.rbegin(); it != msgs.rend(); ++it)
+        if (it->role == "assistant" && !it->streaming && (msg_id.empty() ? it->text.size() >= Impl::kReaderMinChars : it->id == msg_id)) {
+            impl_->OpenReader(it->id);
+            return true;
+        }
+    return false;
+}
+
+bool Ui::ReaderReadAloud() {
+    if (impl_->screen != Screen::Reader) return false;
+    impl_->ReaderReadAloud();
+    return true;
+}
+
 bool Ui::OpenSources() {
     const auto& msgs = impl_->app.messages();
     for (auto it = msgs.rbegin(); it != msgs.rend(); ++it)
@@ -285,6 +301,11 @@ void Ui::Impl::KeyShort(Key k) {
             if (st != ConvState::Idle && st != ConvState::Error) { app.Cancel(); return; }
             if (screen == Screen::Keys) { screen = Screen::Settings; Build(); return; }
             if (screen == Screen::Sources) { CloseSources(); return; }
+            if (screen == Screen::Reader) {
+                if (app.reading_aloud()) { ReaderReadAloud(); return; }
+                CloseReader();
+                return;
+            }
             if (screen != Screen::Conversation) { screen = HomeScreen(); Build(); }
             else if (dev.docked) { screen = Screen::Dock; Build(); }
             return;
@@ -343,6 +364,7 @@ void Ui::Impl::Build() {
     followups = strip = strip_label = strip_stop = page_label = listen = error_box = talk_label = nullptr;
     st_time = st_net = st_batt = st_model = st_speech = nullptr;
     ta = kb = sugg = nullptr;
+    reader_col = reader_bar = reader_speak = nullptr;
     sugg_words.clear();
     sugg_shown.clear();
     list.obj = nullptr;
@@ -373,6 +395,10 @@ void Ui::Impl::Build() {
         case Screen::Sleep: BuildSleep(); break;
         case Screen::PowerMenu: BuildPowerMenu(); break;
         case Screen::Sources: BuildSources(); break;
+        case Screen::Reader: BuildReader(); break;
+        case Screen::Notes: BuildNotes(); break;
+        case Screen::NoteEdit: BuildKeyboard(); break;
+        case Screen::Library: BuildLibrary(); break;
     }
 }
 

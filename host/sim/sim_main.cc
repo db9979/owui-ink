@@ -634,6 +634,50 @@ int main(int argc, char** argv) {
         s.ui->Show(ui::Screen::Sleep);
         Shot("66_en_sleep", "English: standby");
     }
+    {
+        // Lesemodus: lange Antwort seitenweise, Lesezeichen, Schrift, Vorlesen ab hier
+        Session s(disp, UiLang::De);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        std::string longa = "# Die Geschichte der Frauenkirche\n\n";
+        for (int i = 1; i <= 14; ++i)
+            longa += "## Abschnitt " + std::to_string(i) + "\n\nDie Frauenkirche in Dresden wurde zwischen 1726 und 1743 nach Plänen von "
+                     "George Bähr erbaut. Ihre steinerne Kuppel, die „Steinerne Glocke“, prägte das Stadtbild über zwei "
+                     "Jahrhunderte. Im Februar 1945 brannte sie aus und stürzte ein; die Ruine blieb als Mahnmal stehen. "
+                     "Ab 1994 wurde sie mit vielen originalen Steinen wieder aufgebaut und 2005 geweiht.\n\n";
+        s.Ask("Erzähl mir die Geschichte der Frauenkirche", longa, false);
+        Shot("67_lesen_knopf", "Lange Antwort: „Lesen ›“");
+        expect(s.ui->OpenReader(), "Lesemodus öffnet");
+        expect(s.ui->screen() == ui::Screen::Reader && s.ui->page_count() >= 3, "mehrere Seiten");
+        Shot("68_lesemodus", "Lesemodus: nur Text, Seite oben rechts");
+        s.ui->OnKey(ui::Key::Next, true);
+        s.ui->OnKey(ui::Key::Next, false);
+        Tap(W - 60, H / 2);  // rechter Rand: weiterblättern
+        expect(s.ui->page() == 3, "Taste und rechter Rand blättern");
+        Tap(W / 2, H / 2);  // Mitte: Leiste
+        Shot("69_lesemodus_leiste", "Mitte antippen: Schrift, Vorlesen, Schließen");
+        size_t tts_before = s.f.http.CountPath("/api/v1/audio/speech");
+        expect(s.ui->ReaderReadAloud(), "Vorlesen ab hier");
+        std::string first_new;
+        size_t seen = 0;
+        for (auto& r : s.f.http.reqs)
+            if (r.req.url.find("/api/v1/audio/speech") != std::string::npos && seen++ == tts_before) first_new = r.req.body;
+        expect(!first_new.empty() && first_new.find("Geschichte der Frauenkirche") == std::string::npos,
+               "liest ab dieser Seite vor, nicht vom Anfang");
+        expect(s.app->reading_aloud(), "liest vor");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(!s.app->reading_aloud() && s.ui->screen() == ui::Screen::Reader, "HOME stoppt zuerst das Vorlesen");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(s.ui->screen() == ui::Screen::Conversation, "HOME schließt den Lesemodus");
+        expect(s.f.storage.Get("read:" + s.app->messages().back().id, "") == "3", "Lesezeichen gemerkt");
+        s.ui->OpenReader();
+        expect(s.ui->page() == 3, "weiter auf Seite 3");
+        Shot("70_lesemodus_weiter", "Wieder geöffnet: weiter auf Seite 3");
+        std::printf("Lesemodus-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());
     return 0;

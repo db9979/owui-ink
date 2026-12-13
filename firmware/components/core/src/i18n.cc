@@ -173,6 +173,11 @@ constexpr const char* kDe[kN] = {
     "Wirklich löschen",
     "Weitere Aktionen",
     "Alle Chats",
+    "Lesen  ›",
+    "Weiter auf Seite %d",
+    "Vorlesen ab hier",
+    "Vorlesen stoppen",
+    "Schrift",
 };
 
 constexpr const char* kEn[kN] = {
@@ -340,6 +345,11 @@ constexpr const char* kEn[kN] = {
     "Yes, delete",
     "More actions",
     "All chats",
+    "Read  ›",
+    "Continuing on page %d",
+    "Read aloud from here",
+    "Stop reading",
+    "Text",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

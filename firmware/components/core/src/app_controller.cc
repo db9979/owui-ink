@@ -277,6 +277,7 @@ void AppController::SaveWords(bool force) {
 }
 
 void AppController::StartTurn(std::string text) {
+    if (read_aloud_) AbortTurn();  // Vorlesen aus dem Lesemodus endet mit der neuen Frage
     // eigene Wörter für die Tastatur merken (getippt oder gesprochen; keine langen Transkripte)
     if (text.size() <= 400 && turn_display_.empty()) words_.Learn(text);
     SaveWords(false);
@@ -448,6 +449,7 @@ void AppController::AbortTurn() {
         if (t.req && !t.done) p_.http.Cancel(t.req);
     tts_.clear();
     next_play_ = 0;
+    read_aloud_ = false;
     p_.audio_out.Stop();
     sse_.Reset();
     splitter_.Reset();
@@ -494,6 +496,23 @@ void AppController::NewChat() {
 }
 
 // ---------------------------------------------------------------- Sprachausgabe
+
+void AppController::ReadAloud(std::string_view text) {
+    if (fsm_.state() != ConvState::Idle && fsm_.state() != ConvState::Error) Cancel();
+    AbortTurn();
+    error_.reset();
+    turn_start_ = p_.system.NowMs();
+    speech_this_turn_ = true;
+    read_aloud_ = true;
+    splitter_.Reset();
+    splitter_.Feed(text);
+    splitter_.Flush();
+    Notify(kDirtyState);
+}
+
+bool AppController::reading_aloud() const {
+    return read_aloud_ && speech_this_turn_ && (next_play_ < tts_.size() || p_.audio_out.Busy());
+}
 
 void AppController::QueueSentence(const std::string& s) {
     if (!speech_this_turn_) return;
