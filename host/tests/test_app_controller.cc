@@ -540,6 +540,34 @@ static void TestSpeechToggleMidAnswer() {
     CHECK_EQ(f.storage.kv["speech"], std::string("1"));
 }
 
+static void TestNativeEmbedGallery() {
+    FakePlatform f;
+    AppController app(f.platform, NativeCfg());
+    LoadModels(f, app);
+    app.SubmitText("Frauenkirche?");
+    std::string mid = app.messages().back().id;
+    f.http.Respond(f.http.Find("/api/chat/completions")->id, 200, "application/json", {R"({"status":true,"chat_id":"c-1"})"});
+    // 1×1-PNG (weiß) als eingebettetes Bild, dazu ein Bild per Adresse
+    const char* png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAG7buVgAAAABJRU5ErkJggg==";
+    std::string embed = std::string("<figure><img src=\\\"data:image/png;base64,") + png +
+                        "\\\" alt=\\\"Frauenkirche\\\"></figure><img src=\\\"/api/v1/files/f2/content\\\" alt=\\\"Entwurf\\\">";
+    f.http.Respond(f.http.Find("/api/v1/chats/c-1")->id, 200, "application/json",
+                   {LiveChat(mid, "Hier ist, was Kiwix weiß.", true,
+                             R"(,"output":[{"type":"function_call","call_id":"k1","name":"kiwix_suchen"},)"
+                             R"({"type":"function_call_output","call_id":"k1","embeds":[")" + embed + R"("]}])")});
+    const auto& imgs = app.messages().back().images;
+    CHECK_EQ(imgs.size(), size_t{2});
+    if (imgs.size() != 2) return;
+    CHECK_EQ(imgs[0].alt, std::string("Frauenkirche"));
+    const ImageSlot* s0 = app.RequestImage(imgs[0].key);
+    CHECK(s0 && s0->state == ImageSlot::State::Ready && s0->img.w == 1);  // sofort dekodiert, kein Netz
+    CHECK_EQ(imgs[1].key, std::string("/api/v1/files/f2/content"));
+    app.RequestImage(imgs[1].key);
+    CHECK(f.http.Find("/api/v1/files/f2/content") != nullptr);
+    app.NewChat();
+    CHECK(app.RequestImage(imgs.empty() ? "" : "embed:" + mid + ":0") != nullptr);  // Schlüssel ungültig → kein Absturz
+}
+
 static void TestMeeting() {
     FakePlatform f;
     AppController app(f.platform, NativeCfg());
@@ -633,6 +661,7 @@ int main() {
     TestNativeTurn();
     TestSpeechToggleMidAnswer();
     TestMeeting();
+    TestNativeEmbedGallery();
     TestNativeCancel();
     TestNativeErrorAndFallback();
     TEST_MAIN_END();

@@ -2,7 +2,17 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [0.8.0] – 2026-12-13
+## [0.8.1] – 2026-12-13
+
+### Behoben
+- **Bildergalerien von Werkzeugen fehlten** (z. B. `kiwix_suchen`): Werkzeuge, die HTML zurückgeben, landen in
+  OpenWebUI als Einbettung (`embeds`) an der Nachricht bzw. am Werkzeugergebnis, nicht im Antworttext. Das Gerät
+  zieht jetzt die `<img>`-Bilder samt Bildunterschrift heraus und zeigt sie wie OpenWebUI über der Antwort,
+  zwei Spalten, antippbar fürs Vollbild. Eingebettete `data:`-Bilder werden sofort dekodiert (kein Netz nötig),
+  winzige Bilder (Zählpixel, Symbole) ausgelassen. Gilt auch für alte Chats aus dem Verlauf.
+- Größere Chats (mehrere Galerien) werden bis 16 MB gelesen statt bis 4 MB.
+
+ – 2026-12-13
 
 ### Hinzugefügt
 - **Meeting-Aufnahme:** neue Kachel „Meeting“ im Schnellstart. Das Gerät nimmt in 30-Sekunden-Abschnitten auf;

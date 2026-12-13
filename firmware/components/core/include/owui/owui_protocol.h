@@ -93,6 +93,15 @@ std::string BuildNativeChatRequest(const NativeTurn& t);
 std::optional<std::string> ParseNativeStart(std::string_view json);
 
 // Stand einer Antwort im Chat (GET /api/v1/chats/{id})
+// Bild aus einer HTML-Einbettung eines Werkzeugs (OpenWebUI „embeds“, z. B. eine Bildergalerie)
+struct EmbedImage {
+    std::string src;  // data:-URI, absolute oder Instanz-relative URL
+    std::string alt;  // Bildunterschrift
+    bool operator==(const EmbedImage& o) const { return src == o.src && alt == o.alt; }
+};
+// <img src=… alt=…> aus HTML ziehen (höchstens max Bilder, ohne leere/Platzhalter-Bilder).
+std::vector<EmbedImage> ExtractHtmlImages(std::string_view html, size_t max = 8);
+
 struct LiveMessage {
     bool found = false;
     bool done = false;
@@ -102,6 +111,7 @@ struct LiveMessage {
     std::vector<Source> sources;
     std::string error;
     std::string title;              // Titel des Chats
+    std::vector<EmbedImage> embed_images;  // aus embeds der Nachricht bzw. der Werkzeugergebnisse
 };
 LiveMessage ParseLiveMessage(std::string_view chat_json, std::string_view message_id);
 
@@ -133,6 +143,7 @@ std::vector<ChatSummary> ParseChatList(std::string_view json);
 // GET /api/v1/chats/{id} → aktueller Zweig (Wurzel → currentId), nur Nutzer- und Assistenten-Nachrichten
 struct LoadedMessage {
     std::string id, role, content;  // content unverändert (kann <details>-Blöcke enthalten)
+    std::vector<EmbedImage> embed_images;
 };
 struct LoadedChat {
     std::string id, title, model;

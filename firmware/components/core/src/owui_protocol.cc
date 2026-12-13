@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <memory>
 
 #include "cJSON.h"
@@ -309,6 +310,86 @@ std::vector<ChatSummary> ParseChatList(std::string_view json) {
 }
 
 namespace {
+std::string HtmlAttr(std::string_view tag, std::string_view name) {
+    // name="…" oder name='…' (Groß-/Kleinschreibung egal), Wortgrenze davor
+    for (size_t i = 0; i + name.size() + 2 < tag.size(); ++i) {
+        bool boundary = i == 0 || tag[i - 1] == ' ' || tag[i - 1] == '\n' || tag[i - 1] == '\t';
+        if (!boundary) continue;
+        bool match = true;
+        for (size_t k = 0; k < name.size() && match; ++k)
+            match = std::tolower(static_cast<unsigned char>(tag[i + k])) == name[k];
+        if (!match) continue;
+        size_t j = i + name.size();
+        while (j < tag.size() && tag[j] == ' ') ++j;
+        if (j >= tag.size() || tag[j] != '=') continue;
+        ++j;
+        while (j < tag.size() && tag[j] == ' ') ++j;
+        if (j >= tag.size()) return {};
+        char q = tag[j];
+        size_t end;
+        if (q == '"' || q == '\'') {
+            end = tag.find(q, j + 1);
+            ++j;
+        } else {
+            end = tag.find_first_of(" >", j);
+        }
+        if (end == std::string_view::npos) end = tag.size();
+        return std::string(tag.substr(j, end - j));
+    }
+    return {};
+}
+
+std::string HtmlUnescape(std::string s) {
+    static const std::pair<const char*, const char*> kEnt[] = {
+        {"&amp;", "&"}, {"&quot;", "\""}, {"&#x27;", "'"}, {"&#39;", "'"}, {"&lt;", "<"}, {"&gt;", ">"}};
+    for (auto [from, to] : kEnt)
+        for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + 1)) s.replace(p, std::strlen(from), to);
+    return s;
+}
+
+void CollectEmbeds(const cJSON* embeds, std::vector<EmbedImage>& out) {
+    const cJSON* e;
+    cJSON_ArrayForEach(e, embeds) {
+        if (!cJSON_IsString(e)) continue;
+        for (auto& im : ExtractHtmlImages(e->valuestring))
+            if (out.size() < 8 && std::find(out.begin(), out.end(), im) == out.end()) out.push_back(std::move(im));
+    }
+}
+
+// embeds der Nachricht (Ereignisweg) und der Werkzeugergebnisse in output[] (nativer Weg)
+std::vector<EmbedImage> MessageEmbedImages(const cJSON* m) {
+    std::vector<EmbedImage> out;
+    CollectEmbeds(cJSON_GetObjectItemCaseSensitive(m, "embeds"), out);
+    const cJSON* it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(m, "output")) {
+        CollectEmbeds(cJSON_GetObjectItemCaseSensitive(it, "embeds"), out);
+    }
+    return out;
+}
+}  // namespace
+
+std::vector<EmbedImage> ExtractHtmlImages(std::string_view html, size_t max) {
+    std::vector<EmbedImage> out;
+    size_t pos = 0;
+    while (out.size() < max) {
+        size_t a = std::string_view::npos;
+        for (size_t p = pos; p + 4 < html.size(); ++p)
+            if (html[p] == '<' && (html[p + 1] | 0x20) == 'i' && (html[p + 2] | 0x20) == 'm' && (html[p + 3] | 0x20) == 'g' &&
+                (html[p + 4] == ' ' || html[p + 4] == '\n')) { a = p; break; }
+        if (a == std::string_view::npos) break;
+        size_t b = html.find('>', a);
+        if (b == std::string_view::npos) break;
+        std::string_view tag = html.substr(a + 5, b - a - 5);
+        pos = b + 1;
+        std::string src = HtmlUnescape(HtmlAttr(tag, "src"));
+        if (src.empty() || src[0] == '#') continue;
+        if (src.rfind("data:image/", 0) != 0 && src.rfind("http", 0) != 0 && src[0] != '/') continue;
+        out.push_back({std::move(src), HtmlUnescape(HtmlAttr(tag, "alt"))});
+    }
+    return out;
+}
+
+namespace {
 // Von OpenWebUI erzeugte Bilder stehen in files[] statt im Text → als Markdown-Bild anhängen
 std::string WithFileImages(const cJSON* m, std::string content) {
     const cJSON* files = cJSON_GetObjectItemCaseSensitive(m, "files");
@@ -341,7 +422,7 @@ std::optional<LoadedChat> ParseChat(std::string_view json) {
     for (size_t guard = 0; !id.empty() && guard < 10000; ++guard) {
         const cJSON* m = cJSON_GetObjectItemCaseSensitive(map, id.c_str());
         if (!m) break;
-        LoadedMessage lm{id, Str(m, "role"), WithFileImages(m, Str(m, "content"))};
+        LoadedMessage lm{id, Str(m, "role"), WithFileImages(m, Str(m, "content")), MessageEmbedImages(m)};
         if (lm.role == "assistant" && out.model.empty()) out.model = Str(m, "model");
         if (lm.role == "user" || lm.role == "assistant") rev.push_back(std::move(lm));
         id = Str(m, "parentId");
@@ -424,6 +505,7 @@ LiveMessage ParseLiveMessage(std::string_view chat_json, std::string_view messag
     out.found = true;
     out.done = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "done"));
     out.content = WithFileImages(m, Str(m, "content"));
+    out.embed_images = MessageEmbedImages(m);
     const cJSON* fu = cJSON_GetObjectItemCaseSensitive(m, "followUps");
     const cJSON* f;
     cJSON_ArrayForEach(f, fu) {

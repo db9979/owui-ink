@@ -385,6 +385,35 @@ int main(int argc, char** argv) {
         bool ok = s.ui->screen() == ui::Screen::Conversation;
         std::printf("Meeting-Test: %s\n", ok ? "OK" : "FEHLER");
     }
+    {
+        // Bildergalerie eines Werkzeugs (HTML-Einbettung wie kiwix_suchen) über der Antwort
+        Session s(disp, UiLang::De);
+        s.app->Tick(1000);
+        s.app->SubmitText("Was kannst du mir über die Dresdner Frauenkirche erzählen? Schau in Wikipedia.");
+        std::string mid = s.app->messages().back().id;
+        if (auto* c = s.f.http.Find("/api/chat/completions"))
+            s.f.http.Respond(c->id, 200, "application/json", {R"({"status":true,"chat_id":"c-kiwix"})"});
+        std::string img = std::string("data:image/jpeg;base64,") + kSimPhotoB64;
+        const char* caps[] = {"Frauenkirche Dresden", "Entwurf von George Bähr",
+                              "Bernardo Bellotto, gen. Canaletto: Der Neumarkt in Dresden vom Jüdenhofe aus (1749)",
+                              "Frauenkirche um 1870"};
+        std::string html = "<div class=\\\"g\\\">";
+        for (const char* c : caps)
+            html += "<figure><img src=\\\"" + img + "\\\" alt=\\\"" + c + "\\\"><figcaption>" + c + "</figcaption></figure>";
+        html += "</div>";
+        std::string chat = R"({"id":"c-kiwix","title":"Frauenkirche","chat":{"history":{"messages":{")" + mid + R"(":{"role":"assistant",)"
+            R"("content":"Hier ist, was die Offline-Wikipedia (Kiwix) zur **Frauenkirche Dresden** zu erzählen hat – die Bilder dazu siehst du oben.\n\n## Kurzporträt\n\n- **Was:** Evangelisch-lutherischer Sakralbau am Neumarkt, 91 m hoher Kuppelbau.",)"
+            R"("done":true,"output":[{"type":"function_call","call_id":"k1","name":"kiwix_suchen"},{"type":"function_call_output","call_id":"k1","embeds":[")" +
+            html + R"("]}]}}}}})";
+        if (auto* g = s.f.http.Find("/api/v1/chats/c-kiwix")) s.f.http.Respond(g->id, 200, "application/json", {chat});
+        for (auto* t = s.f.http.Find("/api/v1/audio/speech"); t; t = s.f.http.Find("/api/v1/audio/speech"))
+            s.f.http.Respond(t->id, 200, "audio/mpeg", {"ID3"});
+        s.f.out.FinishAll();
+        Shot("32_galerie", "Bildergalerie eines Werkzeugs (Kiwix)");
+        bool ok = s.app->messages().back().images.size() == 4 && s.app->images_ready() >= 4;
+        std::printf("Galerie-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());
     return 0;

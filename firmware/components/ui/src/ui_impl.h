@@ -55,12 +55,15 @@ struct Ui::Impl {
         lv_obj_t* holder;
         std::string url, alt;
         int shown = -1;  // zuletzt gezeigter Zustand
+        int max_w = 0, max_h = 0;
+        bool caption = false;  // Bildunterschrift zeigen (Galerie)
     };
     std::vector<ImgView> img_views;
     std::map<std::string, std::weak_ptr<struct ImgBuf>> img_bufs;
     std::string viewer_url;
     int viewer_return_scroll = -1;
-    void AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt);
+    void AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt, int max_w = 0, int max_h = 0,
+                  bool caption = false);
     void FillImage(ImgView& v);
     void RefreshImages();
     lv_obj_t* ShowGray(lv_obj_t* parent, const std::string& url, const GrayImage& src, int max_w, int max_h);

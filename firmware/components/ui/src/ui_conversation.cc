@@ -205,7 +205,7 @@ void Ui::Impl::BuildConversation() {
 
 static std::string MsgKey(const UiMessage& m) {
     return m.id + "|" + std::to_string(m.text.size()) + "|" + (m.streaming ? "s" : "") + (m.interrupted ? "i" : "") +
-           std::to_string(m.sources.size());
+           std::to_string(m.sources.size()) + "|" + std::to_string(m.images.size());
 }
 
 void Ui::Impl::RenderMessages() {
@@ -234,6 +234,21 @@ void Ui::Impl::RenderMessages() {
             new_user_id = m.id;
         } else {
             Label(box, ModelName(), F().small_b, Muted());
+            if (!m.images.empty()) {
+                // Bildergalerie eines Werkzeugs (wie in OpenWebUI über der Antwort), zwei Spalten mit Unterschrift
+                lv_obj_t* grid = Box(box);
+                lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+                lv_obj_set_style_pad_column(grid, 14, 0);
+                lv_obj_set_style_pad_row(grid, 18, 0);
+                lv_obj_set_style_pad_bottom(grid, 8, 0);
+                int cw = m.images.size() == 1 ? kW - 2 * kPadX : (kW - 2 * kPadX - 14) / 2;
+                for (const auto& im : m.images) {
+                    lv_obj_t* cell = Box(grid);
+                    lv_obj_set_size(cell, cw, LV_SIZE_CONTENT);
+                    AddImage(cell, im.key, im.alt, cw, m.images.size() == 1 ? 520 : 300, true);
+                }
+            }
             if (!m.text.empty()) RenderMarkdown(box, m.text, [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
             if (m.interrupted) Label(box, std::string("(") + Tr(StrId::Interrupted) + ")", F().small, Muted());
             if (!m.sources.empty()) {
@@ -503,8 +518,10 @@ void Ui::Impl::RenderError() {
 
 // ---------------------------------------------------------------- Bilder
 
-void Ui::Impl::AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt) {
-    img_views.push_back({holder, url, alt});
+void Ui::Impl::AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt, int max_w, int max_h,
+                        bool caption) {
+    img_views.push_back({holder, url, alt, -1, max_w > 0 ? max_w : kW - 2 * kPadX, max_h > 0 ? max_h : kContentH - 220,
+                         caption});
     // eigener Callback: OnEvent() belegt LV_EVENT_DELETE schon für die Freigabe seines Handlers
     lv_obj_add_event_cb(holder, [](lv_event_t* e) {
         auto* self = static_cast<Impl*>(lv_event_get_user_data(e));
@@ -552,16 +569,27 @@ void Ui::Impl::FillImage(ImgView& v) {
     lv_obj_t* in = Box(v.holder);
     lv_obj_set_width(in, lv_pct(100));
     std::string url = v.url;
+    if (s && s->state == ImageSlot::State::Ready && v.caption && (s->img.w < 48 || s->img.h < 48)) {
+        lv_obj_add_flag(v.holder, LV_OBJ_FLAG_HIDDEN);  // Galerie: Zählpixel/Symbole aus HTML-Mails weglassen
+        return;
+    }
     if (s && s->state == ImageSlot::State::Ready) {
         lv_obj_set_height(in, LV_SIZE_CONTENT);
-        lv_obj_t* im = ShowGray(in, url, s->img, kW - 2 * kPadX, kContentH - 220);
+        lv_obj_t* im = ShowGray(in, url, s->img, v.max_w, v.max_h);
         lv_obj_align(im, LV_ALIGN_TOP_MID, 0, 0);
+        if (v.caption && !v.alt.empty()) {
+            lv_obj_update_layout(im);
+            lv_obj_t* cap = Label(in, v.alt, F().small, Muted());
+            lv_obj_set_width(cap, lv_pct(100));
+            lv_label_set_long_mode(cap, LV_LABEL_LONG_MODE_WRAP);
+            lv_obj_set_pos(cap, 0, lv_obj_get_height(im) + 6);
+        }
         lv_obj_add_flag(in, LV_OBJ_FLAG_CLICKABLE);
         OnClick(in, [this, url] { OpenImage(url); });
         RequestFull();  // Bilder brauchen den sauberen 16-Stufen-Refresh
         return;
     }
-    lv_obj_set_height(in, 200);
+    lv_obj_set_height(in, v.max_h < 200 ? v.max_h : 200);
     lv_obj_set_style_border_width(in, 2, 0);
     lv_obj_set_style_border_color(in, Line(), 0);
     lv_obj_set_style_radius(in, 8, 0);
@@ -577,7 +605,7 @@ void Ui::Impl::FillImage(ImgView& v) {
         tap = hint == StrId::ImageFailed;
     }
     lv_obj_t* l = Label(in, v.alt.empty() ? std::string(Tr(StrId::ImageWord)) : v.alt, F().body_b, Muted());
-    lv_obj_set_width(l, kW - 2 * kPadX - 40);
+    lv_obj_set_width(l, v.max_w - 40);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_align(l, LV_ALIGN_CENTER, 0, -18);

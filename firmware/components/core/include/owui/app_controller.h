@@ -49,6 +49,8 @@ struct UiMessage {
     bool streaming = false;
     bool interrupted = false;
     std::string sent;  // tatsächlich gesendeter Text, falls er von text abweicht (z. B. Meeting-Transkript)
+    struct Image { std::string key, alt; };
+    std::vector<Image> images;  // Bilder aus Werkzeug-Einbettungen (Galerie), stehen über dem Text
 };
 
 // Meeting-Aufnahme: Abschnitte werden laufend transkribiert, ohne Netz später nachgereicht
@@ -87,6 +89,7 @@ struct ImageSlot {
     int64_t used = 0;
     bool queued = false;
     bool user_requested = false;  // angetippt: auch im Datensparmodus volle Größe
+    bool pinned = false;          // aus einer Einbettung dekodiert: nicht verdrängen (kein Neuladen möglich)
 };
 constexpr int kImageMaxW = 684, kImageMaxH = 1216;
 constexpr int64_t kMeetingSegmentMs = 30000;  // Abschnittslänge: kurze Wartezeit auf Text, wenig Verlust bei Abbruch
@@ -208,6 +211,8 @@ private:
     int64_t meeting_retry_ = 0;
     uint32_t meeting_req_ = 0;
     std::string turn_display_;          // Anzeigetext für die nächste Frage (leer = gesendeter Text)
+    std::vector<UiMessage::Image> TakeEmbedImages(const std::string& msg_id, const std::vector<EmbedImage>& in);
+    void DropPinnedImages();
     void PumpImages();
     void StartImage(const std::string& url);
     void EvictImages();

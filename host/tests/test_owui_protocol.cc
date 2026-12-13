@@ -225,7 +225,31 @@ static void TestNative() {
     CHECK_EQ(lm.error, std::string("x"));
 }
 
+static void TestEmbedImages() {
+    const char* html = R"(<style>img{width:100%}</style><div class="g"><figure><img src="data:image/png;base64,AAAA" alt="Frauenkirche Dresden"><figcaption>x</figcaption></figure>)"
+                       R"(<figure><IMG class='a' alt='Entwurf von George B&auml;hr &amp; Co' src='/api/v1/files/f1/content'></figure>)"
+                       R"x(<img src="javascript:alert(1)"><img id="zi" alt=""><img src="#x"></div>)x";
+    auto imgs = ExtractHtmlImages(html);
+    CHECK_EQ(imgs.size(), size_t{2});
+    if (imgs.size() == 2) {
+        CHECK_EQ(imgs[0].src, std::string("data:image/png;base64,AAAA"));
+        CHECK_EQ(imgs[0].alt, std::string("Frauenkirche Dresden"));
+        CHECK_EQ(imgs[1].src, std::string("/api/v1/files/f1/content"));
+        CHECK_EQ(imgs[1].alt, std::string("Entwurf von George B&auml;hr & Co"));
+    }
+    // nativer Weg: embeds am Werkzeugergebnis; Ereignisweg: embeds an der Nachricht (doppelt → einmal)
+    std::string chat = R"({"chat":{"history":{"messages":{"a1":{"content":"Text","done":true,
+      "embeds":["<img src=\"https://x.org/a.jpg\" alt=\"A\">"],
+      "output":[{"type":"function_call_output","call_id":"k","embeds":["<img src=\"https://x.org/a.jpg\" alt=\"A\"><img src=\"https://x.org/b.jpg\" alt=\"B\">"]}]}}}}})";
+    LiveMessage lm = ParseLiveMessage(chat, "a1");
+    CHECK_EQ(lm.embed_images.size(), size_t{2});
+    auto loaded = ParseChat(R"({"id":"c","chat":{"history":{"currentId":"a1","messages":{"a1":{"role":"assistant","content":"T",)"
+                            R"("embeds":["<img src=\"https://x.org/a.jpg\" alt=\"A\">"]}}}}})");
+    CHECK(loaded && loaded->path.size() == 1 && loaded->path[0].embed_images.size() == 1);
+}
+
 int main() {
+    TestEmbedImages();
     TestNative();
     TestToolIdsAndHistory();
     TestBuildChatRequest();

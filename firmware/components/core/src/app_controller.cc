@@ -292,12 +292,12 @@ void AppController::StartTurn(std::string text) {
     live_msg_id_ = assistant_id;
     poll_failures_ = 0;
     if (turn_display_.empty()) {
-        messages_.push_back({user_id, "user", std::move(text), {}, false, false, {}});
+        messages_.push_back({user_id, "user", std::move(text), {}, false, false, {}, {}});
     } else {
-        messages_.push_back({user_id, "user", std::move(turn_display_), {}, false, false, std::move(text)});
+        messages_.push_back({user_id, "user", std::move(turn_display_), {}, false, false, std::move(text), {}});
         turn_display_.clear();
     }
-    messages_.push_back({assistant_id, "assistant", "", {}, true, false, {}});
+    messages_.push_back({assistant_id, "assistant", "", {}, true, false, {}, {}});
     Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
 
     sse_.Reset();
@@ -451,6 +451,7 @@ void AppController::Cancel() {
 void AppController::NewChat() {
     Cancel();
     messages_.clear();
+    DropPinnedImages();
     follow_ups_.clear();
     turns_.clear();
     chat_id_.clear();
@@ -666,7 +667,7 @@ void AppController::PollLive() {
     auto resp = std::make_shared<std::string>();
     poll_req_ = Send(MakeRequest("GET", "/api/v1/chats/" + chat_id_),
         {[head](const HttpHead& h) { *head = h; },
-         [resp](std::string_view d) { if (resp->size() < (4u << 20)) resp->append(d); },
+         [resp](std::string_view d) { if (resp->size() < (16u << 20)) resp->append(d); },  // Galerien als data:-Bilder sind groß
          [this, head, resp, gen, mid](HttpError e) {
              poll_req_ = 0;
              if (gen != chat_gen_ || mid != live_msg_id_ || !native_turn_) return;  // veraltet
@@ -709,6 +710,10 @@ void AppController::OnLive(const LiveMessage& lm) {
             Notify(kDirtyMessages);
         } else if (vis != a.text) {
             a.text = std::move(vis);  // Text wurde umgeschrieben (selten): nur anzeigen
+            Notify(kDirtyMessages);
+        }
+        if (lm.embed_images.size() != a.images.size()) {
+            a.images = TakeEmbedImages(a.id, lm.embed_images);
             Notify(kDirtyMessages);
         }
         if (lm.sources.size() != a.sources.size()) {
@@ -796,6 +801,33 @@ void AppController::LoadImageNow(const std::string& url) {
     Notify(kDirtyImages);
 }
 
+std::vector<UiMessage::Image> AppController::TakeEmbedImages(const std::string& msg_id,
+                                                             const std::vector<EmbedImage>& in) {
+    std::vector<UiMessage::Image> out;
+    for (size_t i = 0; i < in.size(); ++i) {
+        const EmbedImage& e = in[i];
+        if (e.src.rfind("data:", 0) != 0) {  // Adresse: normal laden
+            out.push_back({e.src, e.alt});
+            continue;
+        }
+        std::string key = "embed:" + msg_id + ":" + std::to_string(i);
+        if (!images_.count(key)) {
+            ImageSlot& s = images_[key];
+            s.pinned = true;
+            s.used = p_.system.NowMs();
+            auto img = DecodeImage(DecodeDataUri(e.src), kImageMaxW, kImageMaxH, &s.error);
+            s.state = img ? ImageSlot::State::Ready : ImageSlot::State::Failed;
+            if (img) s.img = std::move(*img);
+        }
+        out.push_back({key, e.alt});
+    }
+    return out;
+}
+
+void AppController::DropPinnedImages() {
+    for (auto it = images_.begin(); it != images_.end();) it = it->second.pinned ? images_.erase(it) : std::next(it);
+}
+
 void AppController::PumpImages() {
     while (images_loading_ < kMaxParallelImages && !image_queue_.empty()) {
         std::string url = std::move(image_queue_.front());
@@ -867,7 +899,7 @@ void AppController::EvictImages() {
         if (total <= kImageCacheBytes) return;
         auto victim = images_.end();
         for (auto it = images_.begin(); it != images_.end(); ++it)
-            if (it->second.state == ImageSlot::State::Ready && (victim == images_.end() || it->second.used < victim->second.used))
+            if (it->second.state == ImageSlot::State::Ready && !it->second.pinned && (victim == images_.end() || it->second.used < victim->second.used))
                 victim = it;
         if (victim == images_.end()) return;
         images_.erase(victim);  // wird bei Bedarf neu geladen
@@ -906,7 +938,7 @@ void AppController::OpenChat(const std::string& id) {
     auto resp = std::make_shared<std::string>();
     open_req_ = Send(MakeRequest("GET", "/api/v1/chats/" + id),
         {[head](const HttpHead& h) { *head = h; },
-         [resp](std::string_view d) { if (resp->size() < (4u << 20)) resp->append(d); },
+         [resp](std::string_view d) { if (resp->size() < (16u << 20)) resp->append(d); },
          [this, head, resp](HttpError e) {
              open_req_ = 0;
              std::optional<LoadedChat> chat;
@@ -920,7 +952,7 @@ void AppController::OpenChat(const std::string& id) {
              chat_id_ = chat->id;
              for (auto& m : chat->path) {
                  std::string text = m.role == "assistant" ? StripHiddenBlocks(m.content) : m.content;
-                 messages_.push_back({m.id, m.role, std::move(text), {}, false, false, {}});
+                 messages_.push_back({m.id, m.role, std::move(text), {}, false, false, {}, TakeEmbedImages(m.id, m.embed_images)});
              }
              if (!chat->path.empty()) base_parent_ = chat->path.back().id;
              native_parent_ = base_parent_;
