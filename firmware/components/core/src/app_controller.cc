@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "owui/app_controller.h"
+#include "owui/markdown_media.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -732,6 +733,130 @@ void AppController::FinishNativeTurn() {
     Notify(kDirtyMessages | kDirtyState);
     fsm_.Handle(ConvEvent::StreamDone);
     MaybeSpeechDone();
+}
+
+// ---------------------------------------------------------------- Bilder
+
+namespace {
+constexpr int kMaxParallelImages = 2;
+constexpr size_t kImageCacheBytes = 6u << 20;  // PSRAM-Budget für dekodierte Bilder
+}  // namespace
+
+const ImageSlot* AppController::RequestImage(const std::string& url) {
+    auto it = images_.find(url);
+    if (it != images_.end()) {
+        it->second.used = p_.system.NowMs();
+        return &it->second;
+    }
+    ImageSlot& slot = images_[url];
+    slot.used = p_.system.NowMs();
+    if (url.rfind("data:", 0) == 0) {  // eingebettet: sofort dekodieren, kein Netz
+        auto img = DecodeImage(DecodeDataUri(url), kImageMaxW, kImageMaxH, &slot.error);
+        slot.state = img ? ImageSlot::State::Ready : ImageSlot::State::Failed;
+        if (img) slot.img = std::move(*img);
+        EvictImages();
+        auto f = images_.find(url);
+        return f == images_.end() ? nullptr : &f->second;
+    }
+    if (!policy_.prefetch_images) {  // Datensparmodus: erst auf Wunsch laden
+        slot.state = ImageSlot::State::Deferred;
+        return &slot;
+    }
+    slot.queued = true;
+    image_queue_.push_back(url);
+    PumpImages();
+    return &images_[url];
+}
+
+void AppController::LoadImageNow(const std::string& url) {
+    if (url.rfind("data:", 0) == 0) { RequestImage(url); return; }
+    ImageSlot& s = images_[url];
+    if (s.state == ImageSlot::State::Ready || (s.state == ImageSlot::State::Loading && (s.req || s.queued))) return;
+    s.user_requested = true;
+    s.state = ImageSlot::State::Loading;
+    s.error = ImageError::None;
+    s.used = p_.system.NowMs();
+    if (!s.queued) { s.queued = true; image_queue_.push_back(url); }
+    PumpImages();
+    Notify(kDirtyImages);
+}
+
+void AppController::PumpImages() {
+    while (images_loading_ < kMaxParallelImages && !image_queue_.empty()) {
+        std::string url = std::move(image_queue_.front());
+        image_queue_.pop_front();
+        auto it = images_.find(url);
+        if (it == images_.end()) continue;
+        it->second.queued = false;
+        StartImage(url);
+    }
+}
+
+void AppController::StartImage(const std::string& url) {
+    ImageSlot& slot = images_[url];
+    std::string base = urls_.Current(link_);
+    std::string abs = ResolveUrl(base, url);
+    if (abs.empty()) {
+        slot.state = ImageSlot::State::Failed;
+        slot.error = ImageError::Unsupported;
+        return;
+    }
+    HttpRequest r;
+    r.method = "GET";
+    r.url = abs;
+    r.headers.emplace_back("Accept", "image/png,image/jpeg,image/gif,image/*;q=0.8");
+    if (IsSameOrigin(base, abs)) r.headers.emplace_back("Authorization", "Bearer " + cfg_.api_key);  // nie an fremde Hosts
+    slot.state = ImageSlot::State::Loading;
+    ++images_loading_;
+    auto head = std::make_shared<HttpHead>();
+    auto body = std::make_shared<std::string>();
+    auto overflow = std::make_shared<bool>(false);
+    size_t cap = slot.user_requested ? std::max<size_t>(policy_.max_image_bytes, 4u << 20) : policy_.max_image_bytes;
+    slot.req = Send(std::move(r),
+        {[head](const HttpHead& h) { *head = h; },
+         [body, overflow, cap](std::string_view d) {
+             if (body->size() + d.size() > cap) { *overflow = true; return; }
+             body->append(d);
+         },
+         [this, url, head, body, overflow](HttpError e) {
+             --images_loading_;
+             auto it = images_.find(url);
+             if (it != images_.end()) {
+                 ImageSlot& s = it->second;
+                 s.req = 0;
+                 if (*overflow) {
+                     s.state = ImageSlot::State::Failed;
+                     s.error = ImageError::TooLarge;
+                 } else if (e != HttpError::None || head->status != 200) {
+                     s.state = ImageSlot::State::Failed;
+                     s.error = ImageError::Corrupt;
+                 } else if (auto img = DecodeImage(*body, kImageMaxW, kImageMaxH, &s.error)) {
+                     s.img = std::move(*img);
+                     s.state = ImageSlot::State::Ready;
+                 } else {
+                     s.state = ImageSlot::State::Failed;
+                 }
+                 body->clear();
+                 body->shrink_to_fit();
+                 EvictImages();
+                 Notify(kDirtyImages);
+             }
+             PumpImages();
+         }});
+}
+
+void AppController::EvictImages() {
+    for (;;) {
+        size_t total = 0;
+        for (auto& [u, s] : images_) total += s.img.bytes();
+        if (total <= kImageCacheBytes) return;
+        auto victim = images_.end();
+        for (auto it = images_.begin(); it != images_.end(); ++it)
+            if (it->second.state == ImageSlot::State::Ready && (victim == images_.end() || it->second.used < victim->second.used))
+                victim = it;
+        if (victim == images_.end()) return;
+        images_.erase(victim);  // wird bei Bedarf neu geladen
+    }
 }
 
 void AppController::LoadChats(bool more) {

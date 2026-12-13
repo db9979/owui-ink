@@ -12,6 +12,8 @@
 #include "owui/app_controller.h"
 #include "owui_ui/ui.h"
 #include "png_writer.h"
+#include "owui/image_pipeline.h"
+#include "sim_image.inc"
 
 using namespace owui;
 using namespace owui::fake;
@@ -321,6 +323,35 @@ int main(int argc, char** argv) {
     {
         Session s(disp, UiLang::De);
         Shot("22_schnellstart", "Leeres Gespräch mit Schnellstart");
+    }
+    {
+        // Bilder: Foto aus der Antwort, gedithert auf 16 Graustufen; Vollbild per Tippen
+        Session s(disp, UiLang::De);
+        s.Ask("Zeig mir ein Bild vom Bergsee", "Hier ist ein Bild vom Bergsee am Morgen:\n\n![Bergsee](/api/v1/files/foto/content)", false);
+        Shot("23_bild_laedt", "Bild wird geladen");
+        auto* img = s.f.http.Find("/api/v1/files/foto/content");
+        bool auth = img && img->header("Authorization") == "Bearer sk-sim";
+        if (img) s.f.http.Respond(img->id, 200, "image/jpeg", {DecodeDataUri(std::string("data:image/jpeg;base64,") + kSimPhotoB64)});
+        Shot("24_bild", "Bild in der Antwort");
+        Tap(W / 2, 400);
+        Shot("25_bild_vollbild", "Bild im Vollbild");
+        Tap(W / 2, 600);
+        std::printf("Bild-Test: %s\n", img && auth ? "OK" : "FEHLER");
+        if (!img || !auth) return 1;
+    }
+    {
+        Session s(disp, UiLang::De);
+        s.app->SetDataSaver(DataSaver::On);
+        s.Ask("Und ein Bild?", "Bitte sehr:\n\n![Bergsee](https://bilder.example.com/see.webp)", false);
+        Shot("26_bild_datensparen", "Datensparmodus: Bild erst auf Tippen");
+        bool none = s.f.http.Find("bilder.example.com/see.webp") == nullptr;
+        Tap(W / 2, 330);
+        auto* img = s.f.http.Find("bilder.example.com/see.webp");
+        bool nokey = img && img->header("Authorization").empty();
+        if (img) s.f.http.Respond(img->id, 200, "image/webp", {std::string("RIFF\x10\0\0\0WEBPVP8 abcdefgh", 24)});
+        Shot("27_bild_format", "Nicht unterstütztes Format");
+        std::printf("Datenspar-Test: %s\n", none && nokey ? "OK" : "FEHLER");
+        if (!none || !nokey) return 1;
     }
     WriteIndex();
     std::printf("%zu Bildschirme nach %s geschrieben\n", g_shots.size(), g_out.c_str());

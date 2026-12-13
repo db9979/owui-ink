@@ -2,7 +2,20 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [0.6.1] – 2026-12-13
+## [0.7.0] – 2026-12-13
+
+### Hinzugefügt
+- **Bilder in Antworten:** Markdown-Bilder, eingebettete `data:`-Bilder und von OpenWebUI erzeugte Bilder
+  (`files`) erscheinen direkt in der Antwort, verkleinert auf Displaybreite und auf 16 Graustufen gedithert
+  (JPEG, PNG, GIF, BMP). Solange ein Bild lädt, steht ein Platzhalter mit Alternativtext da.
+- **Vollbild:** Bild antippen zeigt es bildschirmfüllend; erneutes Tippen führt zurück auf dieselbe Seite.
+- **Datensparmodus:** Bilder laden erst auf Tippen, dann aber in voller Größe.
+- **Hub holt Bilder fremder Seiten** (`/api/device/image`): lädt sie serverseitig, wandelt auch WebP, AVIF,
+  animierte GIFs usw. in Graustufen-PNG um und verkleinert sie. Nur öffentliche Adressen (kein Zugriff ins
+  Heimnetz), höchstens 8 MB, Weiterleitungen werden einzeln geprüft. Der API-Schlüssel geht nie an fremde Hosts.
+- Mock-Server liefert ein Testbild (Temperaturkurve).
+
+ – 2026-12-13
 
 ### Hinzugefügt
 - **Vorlesen am Gerät an/aus:** Lautsprecher-Symbol in der Statusleiste (neben der Uhrzeit). Antippen schaltet um,

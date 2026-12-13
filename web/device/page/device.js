@@ -59,6 +59,7 @@
     setTimeout(() => { head(id, status, ctype); data(id, enc.encode(body)); done(id, HTTP.None); }, 150);
   }
 
+  const owuiBase = new URL('../api/device/owui', location.href).href;
   async function httpSend(id, method, url, headerText, body) {
     const ac = new AbortController();
     pending.set(id, ac);
@@ -74,6 +75,9 @@
     if (f === 'notowui') return fake(id, 200, 'text/html', '<!doctype html><title>Router</title>');
     if (f === 'nostt' && url.endsWith('/audio/transcriptions')) return fake(id, 404, 'application/json', '{"detail":"Not Found"}');
     if (f === 'notts' && url.endsWith('/audio/speech')) return fake(id, 500, 'application/json', '{"detail":"TTS nicht eingerichtet"}');
+    // Bilder fremder Seiten holt der Hub (CORS) und wandelt sie dabei in Graustufen-PNG um (auch WebP)
+    if (method === 'GET' && /^https?:/.test(url) && !url.startsWith(owuiBase))
+      url = new URL('../api/device/image?url=' + encodeURIComponent(url), location.href).href;
     if (scenario.delay) await new Promise((r) => setTimeout(r, scenario.delay));
     if (!pending.has(id)) return;
     try {
@@ -336,8 +340,7 @@
     } catch (e) { /* Hub ohne Gerät-API – Fehler zeigt das Gerät selbst */ }
     M = await window.createOwuiDevice({dev, print: console.log, printErr: console.warn});
     M.dev = dev;
-    const base = new URL('../api/device/owui', location.href).href;
-    M.ccall('owui_init', null, ['string', 'number'], [base, lang]);
+    M.ccall('owui_init', null, ['string', 'number'], [owuiBase, lang]);
     sendClock(true); sendPower(); sendNet();
     call('owui_set_data_saver', Number($('saver').value));
     await syncQuick();

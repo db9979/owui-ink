@@ -244,6 +244,7 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::Dock: return "dock";
         case ui::Screen::Setup: return "setup";
         case ui::Screen::Chats: return "chats";
+        case ui::Screen::Image: return "image";
     }
     return "?";
 }
@@ -364,6 +365,7 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += ",\"chat_id\":";
     Esc(out, g_app->chat_id());
     out += std::string(",\"speech\":") + (g_app->config().speech ? "true" : "false");
+    out += ",\"images\":" + std::to_string(g_app->images_ready());
     out += ",\"tool\":";
     Esc(out, g_app->tool_name());
     out += ",\"error\":";

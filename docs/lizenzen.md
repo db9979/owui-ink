@@ -5,6 +5,8 @@
   - EPDiy (Display-Treiber): **LGPL-3.0** – bleibt eine eigene Komponente mit vollständigem Quelltext. Wer Binärdateien verteilt, muss das erneute Linken ermöglichen; da dieses Projekt Open Source ist, ist das durch den veröffentlichten Quelltext erfüllt.
   - Graustufen-Waveforms: Apache-2.0 (Copyright mindreset), Hinweise bleiben erhalten.
   - `uart_eth_modem` (4G-Datenpfad), `iot_eth`, `uart-uhci`: Apache-2.0.
+- **stb_image** 2.30 (Public Domain bzw. MIT, Sean Barrett): unverändert in `firmware/components/core/third_party/stb/` (Commit f58f558). Dekodiert JPEG, PNG, GIF und BMP auf Gerät, Simulator und WebAssembly.
+- **Pillow** (MIT-CMU, im Hub-Container): wandelt Bilder fremder Seiten in Graustufen-PNG um.
 - **cJSON** 1.7.18 (MIT, Dave Gamble): unverändert in `firmware/components/core/third_party/cjson/` mit Lizenzdatei. Mitgeliefert statt über den Komponenten-Manager, damit Host-Tests, Firmware und WebAssembly-Build dieselbe Version nutzen.
 - **LVGL** 9.5.0 (MIT): wird beim Bauen von GitHub geholt (`firmware/cmake/lvgl.cmake`), nicht im Repo abgelegt.
 - **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern.

@@ -57,7 +57,7 @@ std::string Host(const std::string& url) {
 
 }  // namespace
 
-lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md) {
+lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md, const ImageHook& image) {
     lv_obj_t* col = Box(parent);
     lv_obj_set_size(col, lv_pct(100), LV_SIZE_CONTENT);
     SetFlexCol(col, 14);
@@ -110,7 +110,12 @@ lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md) {
                 Hr(col);
                 break;
             case MdBlockType::Image: {
-                // Platzhalter; das Bild lädt die Bild-Pipeline (folgt) in diesen Bereich
+                if (image) {
+                    lv_obj_t* holder = Box(col);
+                    lv_obj_set_size(holder, lv_pct(100), LV_SIZE_CONTENT);
+                    image(holder, b.code, b.alt);
+                    break;
+                }
                 lv_obj_t* img = Box(col);
                 lv_obj_set_size(img, lv_pct(100), 240);
                 lv_obj_set_style_border_width(img, 2, 0);
@@ -229,7 +234,7 @@ void Ui::Impl::RenderMessages() {
             new_user_id = m.id;
         } else {
             Label(box, ModelName(), F().small_b, Muted());
-            if (!m.text.empty()) RenderMarkdown(box, m.text);
+            if (!m.text.empty()) RenderMarkdown(box, m.text, [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
             if (m.interrupted) Label(box, std::string("(") + Tr(StrId::Interrupted) + ")", F().small, Muted());
             if (!m.sources.empty()) {
                 lv_obj_t* src = Box(box);
@@ -493,6 +498,136 @@ void Ui::Impl::RenderError() {
     }
     lv_obj_t* c = Button(row, Tr(StrId::Close), false, 170, 60);
     OnClick(c, [this] { app.DismissError(); });
+}
+
+// ---------------------------------------------------------------- Bilder
+
+void Ui::Impl::AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt) {
+    img_views.push_back({holder, url, alt});
+    // eigener Callback: OnEvent() belegt LV_EVENT_DELETE schon für die Freigabe seines Handlers
+    lv_obj_add_event_cb(holder, [](lv_event_t* e) {
+        auto* self = static_cast<Impl*>(lv_event_get_user_data(e));
+        auto* h = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
+        auto& v = self->img_views;
+        for (size_t i = 0; i < v.size(); ++i)
+            if (v[i].holder == h) { v.erase(v.begin() + static_cast<long>(i)); break; }
+    }, LV_EVENT_DELETE, this);
+    FillImage(img_views.back());
+}
+
+lv_obj_t* Ui::Impl::ShowGray(lv_obj_t* parent, const std::string& url, const GrayImage& src, int max_w, int max_h) {
+    std::string key = url + "|" + std::to_string(max_w) + "x" + std::to_string(max_h);
+    std::shared_ptr<ImgBuf> buf = img_bufs[key].lock();
+    if (!buf) {
+        GrayImage g = FitImage(src, max_w, max_h);
+        Dither16(g);
+        buf = std::make_shared<ImgBuf>();
+        buf->px = std::move(g.px);
+        buf->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        buf->dsc.header.cf = LV_COLOR_FORMAT_L8;
+        buf->dsc.header.w = static_cast<uint32_t>(g.w);
+        buf->dsc.header.h = static_cast<uint32_t>(g.h);
+        buf->dsc.header.stride = static_cast<uint32_t>(g.w);
+        buf->dsc.data = buf->px.data();
+        buf->dsc.data_size = static_cast<uint32_t>(buf->px.size());
+        img_bufs[key] = buf;
+        // abgelaufene Einträge aufräumen
+        for (auto it = img_bufs.begin(); it != img_bufs.end();) it = it->second.expired() ? img_bufs.erase(it) : std::next(it);
+    }
+    lv_obj_t* im = lv_image_create(parent);
+    lv_image_set_src(im, &buf->dsc);
+    auto* keep = new std::shared_ptr<ImgBuf>(buf);
+    lv_obj_add_event_cb(im, [](lv_event_t* e) { delete static_cast<std::shared_ptr<ImgBuf>*>(lv_event_get_user_data(e)); },
+                        LV_EVENT_DELETE, keep);
+    return im;
+}
+
+void Ui::Impl::FillImage(ImgView& v) {
+    const ImageSlot* s = app.RequestImage(v.url);
+    int st = s ? static_cast<int>(s->state) : static_cast<int>(ImageSlot::State::Failed);
+    if (st == v.shown) return;
+    v.shown = st;
+    lv_obj_clean(v.holder);  // Inhalt neu; Ereignisse hängen am inneren Objekt
+    lv_obj_t* in = Box(v.holder);
+    lv_obj_set_width(in, lv_pct(100));
+    std::string url = v.url;
+    if (s && s->state == ImageSlot::State::Ready) {
+        lv_obj_set_height(in, LV_SIZE_CONTENT);
+        lv_obj_t* im = ShowGray(in, url, s->img, kW - 2 * kPadX, kContentH - 220);
+        lv_obj_align(im, LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_add_flag(in, LV_OBJ_FLAG_CLICKABLE);
+        OnClick(in, [this, url] { OpenImage(url); });
+        RequestFull();  // Bilder brauchen den sauberen 16-Stufen-Refresh
+        return;
+    }
+    lv_obj_set_height(in, 200);
+    lv_obj_set_style_border_width(in, 2, 0);
+    lv_obj_set_style_border_color(in, Line(), 0);
+    lv_obj_set_style_radius(in, 8, 0);
+    lv_obj_set_style_bg_opa(in, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(in, Wash(), 0);
+    StrId hint = StrId::ImageLoading;
+    bool tap = false;
+    if (s && s->state == ImageSlot::State::Deferred) { hint = StrId::ImageTapToLoad; tap = true; }
+    else if (!s || s->state == ImageSlot::State::Failed) {
+        ImageError e = s ? s->error : ImageError::Corrupt;
+        hint = e == ImageError::Unsupported ? StrId::ImageUnsupported
+             : e == ImageError::TooLarge ? StrId::ImageTooLarge : StrId::ImageFailed;
+        tap = hint == StrId::ImageFailed;
+    }
+    lv_obj_t* l = Label(in, v.alt.empty() ? std::string(Tr(StrId::ImageWord)) : v.alt, F().body_b, Muted());
+    lv_obj_set_width(l, kW - 2 * kPadX - 40);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, -18);
+    lv_obj_t* h = Label(in, Tr(hint), F().small, Muted());
+    lv_obj_align(h, LV_ALIGN_CENTER, 0, 22);
+    if (tap) {
+        lv_obj_add_flag(in, LV_OBJ_FLAG_CLICKABLE);
+        OnClick(in, [this, url] { app.LoadImageNow(url); });
+    }
+}
+
+void Ui::Impl::RefreshImages() {
+    bool changed = false;
+    for (size_t i = 0; i < img_views.size(); ++i) {
+        int before = img_views[i].shown;
+        FillImage(img_views[i]);
+        changed |= img_views[i].shown != before;
+    }
+    if (changed && content) UpdateTail(false);
+}
+
+void Ui::Impl::OpenImage(const std::string& url) {
+    viewer_return_scroll = content ? lv_obj_get_scroll_y(content) : -1;
+    viewer_url = url;
+    screen = Screen::Image;
+    Build();
+}
+
+void Ui::Impl::BuildImageViewer() {
+    lv_obj_set_style_bg_color(root, Paper(), 0);
+    lv_obj_t* area = Box(root);
+    lv_obj_set_size(area, kW, kH);
+    lv_obj_add_flag(area, LV_OBJ_FLAG_CLICKABLE);
+    const ImageSlot* s = app.RequestImage(viewer_url);
+    if (s && s->state == ImageSlot::State::Ready) {
+        lv_obj_t* im = ShowGray(area, viewer_url, s->img, kW, kH - 60);
+        lv_obj_align(im, LV_ALIGN_CENTER, 0, -24);
+    }
+    lv_obj_t* hint = Label(area, Tr(StrId::TapToClose), F().small, Muted());
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -16);
+    OnClick(area, [this] {
+        int y = viewer_return_scroll;
+        screen = Screen::Conversation;
+        Build();
+        if (content && y >= 0) {
+            follow_anchor = false;
+            lv_obj_update_layout(content);
+            pager.ScrollTo(y);
+            UpdatePage();
+        }
+    });
 }
 
 void Ui::Impl::UpdatePage() {

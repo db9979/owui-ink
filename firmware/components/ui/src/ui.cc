@@ -172,6 +172,7 @@ void Ui::Impl::Build() {
     list.obj = nullptr;
     pager.obj = nullptr;
     msg_views.clear();
+    img_views.clear();
     tail = nullptr;
     anchor_idx = -1;
     follow_anchor = false;
@@ -187,6 +188,7 @@ void Ui::Impl::Build() {
         case Screen::Dock: BuildDock(); break;
         case Screen::Setup: BuildSetup(); break;
         case Screen::Chats: BuildChats(); break;
+        case Screen::Image: BuildImageViewer(); break;
     }
 }
 
@@ -222,6 +224,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     if (dirty & kDirtyModels) RefreshStatusBar();
     if (dirty & kDirtyNet) RefreshStatusBar();
     if (dirty & kDirtyMessages) RenderMessages();
+    if (dirty & kDirtyImages) RefreshImages();
     if (dirty & (kDirtyFollowUps | kDirtyState | kDirtyMessages | kDirtyQuick)) RenderFollowUps();
     if (dirty & kDirtyState) { RenderState(); RefreshSpeechIcon(); }
     if (dirty & kDirtyError) RenderError();

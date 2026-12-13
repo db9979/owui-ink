@@ -14,7 +14,7 @@ namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
-enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats };
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image };
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
 struct DeviceStatus {

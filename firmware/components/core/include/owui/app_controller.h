@@ -6,12 +6,14 @@
 #include <deque>
 #include <memory>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "owui/conversation_fsm.h"
 #include "owui/i18n.h"
+#include "owui/image_pipeline.h"
 #include "owui/net_policy.h"
 #include "owui/owui_protocol.h"
 #include "owui/platform.h"
@@ -54,9 +56,22 @@ struct AppError {
     bool fatal = true;  // false: Hinweis, Gespräch läuft weiter (z. B. TTS fehlt)
 };
 
+// Ein Bild aus einer Antwort (Schlüssel: URL wie im Markdown)
+struct ImageSlot {
+    enum class State { Loading, Ready, Failed, Deferred };
+    State state = State::Loading;
+    GrayImage img;               // verkleinert auf höchstens kImageMaxW × kImageMaxH, noch nicht gedithert
+    ImageError error = ImageError::None;
+    uint32_t req = 0;
+    int64_t used = 0;
+    bool queued = false;
+    bool user_requested = false;  // angetippt: auch im Datensparmodus volle Größe
+};
+constexpr int kImageMaxW = 684, kImageMaxH = 1216;
+
 enum Dirty : uint32_t {
     kDirtyState = 1, kDirtyMessages = 2, kDirtyFollowUps = 4, kDirtyModels = 8,
-    kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64, kDirtyQuick = 128,
+    kDirtyError = 16, kDirtyNet = 32, kDirtyChats = 64, kDirtyQuick = 128, kDirtyImages = 256,
 };
 
 class AppController {
@@ -88,6 +103,14 @@ public:
     void Tick(int64_t now_ms);            // regelmäßig aus der UI-Schleife (liest laufende Antworten mit)
     void Ask(std::string text, bool force_web);  // Schnellstart: Frage senden, Websuche wahlweise erzwingen
     void SetQuickActions(std::string_view json); // Kacheln aus dem Hub ({"actions":[…]}); leer = Vorgaben
+    // Bilder: RequestImage startet das Laden (im Datensparmodus erst auf Tippen: LoadImageNow)
+    const ImageSlot* RequestImage(const std::string& url);
+    size_t images_ready() const {
+        size_t n = 0;
+        for (const auto& [u, s] : images_) n += s.state == ImageSlot::State::Ready;
+        return n;
+    }
+    void LoadImageNow(const std::string& url);
 
     // Zustand
     ConvState state() const { return fsm_.state(); }
@@ -147,6 +170,12 @@ private:
     void PollLive();
     void OnLive(const LiveMessage& lm);
     void FinishNativeTurn();
+    void PumpImages();
+    void StartImage(const std::string& url);
+    void EvictImages();
+    std::map<std::string, ImageSlot> images_;
+    std::deque<std::string> image_queue_;
+    int images_loading_ = 0;
     void StopNative(bool cancel_on_server);
     int MonthKey() const;
 

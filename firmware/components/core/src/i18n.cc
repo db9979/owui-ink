@@ -89,6 +89,13 @@ constexpr const char* kDe[kN] = {
     "mit Websuche",
     "erst bearbeiten",
     "Nutzt Werkzeug: ",
+    "Bild",
+    "Bild lädt …",
+    "Tippen zum Laden (Datensparmodus)",
+    "Bildformat wird nicht unterstützt",
+    "Bild ist zu groß",
+    "Bild nicht geladen – tippen für neuen Versuch",
+    "Tippen zum Schließen",
 };
 
 constexpr const char* kEn[kN] = {
@@ -172,6 +179,13 @@ constexpr const char* kEn[kN] = {
     "with web search",
     "edit first",
     "Using tool: ",
+    "Image",
+    "Loading image …",
+    "Tap to load (data saver)",
+    "Image format not supported",
+    "Image is too large",
+    "Image not loaded – tap to retry",
+    "Tap to close",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

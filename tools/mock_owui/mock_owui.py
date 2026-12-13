@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 import wave
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ANSWER = (
@@ -26,7 +27,7 @@ ANSWER = (
     "- 14 °C, ab 15 Uhr Schauer [1]\n"
     "- Wind 15 km/h aus Südwest\n\n"
     "Nimm eine leichte Regenjacke mit. Am Vormittag bleibt es trocken.\n\n"
-    "![Temperatur](https://example.com/temperatur.png)"
+    "![Temperatur](/api/v1/files/mock-temperatur/content)"
 )
 # Kleinste gültige MP3-ähnliche Nutzlast genügt für Format-/Header-Tests.
 FAKE_MP3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x64" + b"\x00" * 400
@@ -56,6 +57,38 @@ def _beep_wav(seconds=0.25, freq=660, rate=16000) -> bytes:
 
 
 BEEP_WAV = _beep_wav()
+
+
+def _chart_png(w=600, h=260) -> bytes:
+    """Temperaturkurve als Graustufen-PNG (nur Standardbibliothek)."""
+    temps = [9, 10, 12, 14, 14, 13, 11, 10]
+    rows = []
+    for y in range(h):
+        row = bytearray([0])  # Filter: keiner
+        for x in range(w):
+            t = temps[0] + (temps[-1] - temps[0]) * 0
+            i = x * (len(temps) - 1) / (w - 1)
+            k = min(int(i), len(temps) - 2)
+            t = temps[k] + (temps[k + 1] - temps[k]) * (i - k)
+            ty = h - 20 - (t - 8) * (h - 40) / 7
+            v = 255
+            if y > ty:
+                v = 200 - int(80 * (y - ty) / h)  # Fläche unter der Kurve
+            if abs(y - ty) < 2.5:
+                v = 20
+            if y % 52 == 0:
+                v = min(v, 180)
+            row.append(max(0, v))
+        rows.append(bytes(row))
+    raw = zlib.compress(b"".join(rows), 9)
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0)) +
+            chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+
+
+CHART_PNG = _chart_png()
 
 
 _NOW = int(time.time())
@@ -144,6 +177,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, OWUI_MODELS)
         if self.path == "/api/version":
             return self._json(200, {"version": "0.14.0-mock"})
+        if self.path.startswith("/api/v1/files/") and self.path.endswith("/content"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(CHART_PNG)))
+            self.end_headers()
+            self.wfile.write(CHART_PNG)
+            return
         if self.path == "/health":
             return self._json(200, {"status": True})
         if self.path.startswith("/api/v1/chats/?page="):

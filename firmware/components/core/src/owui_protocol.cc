@@ -308,6 +308,22 @@ std::vector<ChatSummary> ParseChatList(std::string_view json) {
     return out;
 }
 
+namespace {
+// Von OpenWebUI erzeugte Bilder stehen in files[] statt im Text → als Markdown-Bild anhängen
+std::string WithFileImages(const cJSON* m, std::string content) {
+    const cJSON* files = cJSON_GetObjectItemCaseSensitive(m, "files");
+    const cJSON* f;
+    cJSON_ArrayForEach(f, files) {
+        if (Str(f, "type") != "image") continue;
+        std::string url = Str(f, "url");
+        if (url.empty() || content.find(url) != std::string::npos) continue;
+        content += (content.empty() ? "" : "\n\n");
+        content += "![](" + url + ")";
+    }
+    return content;
+}
+}  // namespace
+
 std::optional<LoadedChat> ParseChat(std::string_view json) {
     Json j = Parse(json);
     LoadedChat out;
@@ -325,7 +341,7 @@ std::optional<LoadedChat> ParseChat(std::string_view json) {
     for (size_t guard = 0; !id.empty() && guard < 10000; ++guard) {
         const cJSON* m = cJSON_GetObjectItemCaseSensitive(map, id.c_str());
         if (!m) break;
-        LoadedMessage lm{id, Str(m, "role"), Str(m, "content")};
+        LoadedMessage lm{id, Str(m, "role"), WithFileImages(m, Str(m, "content"))};
         if (lm.role == "assistant" && out.model.empty()) out.model = Str(m, "model");
         if (lm.role == "user" || lm.role == "assistant") rev.push_back(std::move(lm));
         id = Str(m, "parentId");
@@ -407,7 +423,7 @@ LiveMessage ParseLiveMessage(std::string_view chat_json, std::string_view messag
     if (!cJSON_IsObject(m)) return out;
     out.found = true;
     out.done = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "done"));
-    out.content = Str(m, "content");
+    out.content = WithFileImages(m, Str(m, "content"));
     const cJSON* fu = cJSON_GetObjectItemCaseSensitive(m, "followUps");
     const cJSON* f;
     cJSON_ArrayForEach(f, fu) {

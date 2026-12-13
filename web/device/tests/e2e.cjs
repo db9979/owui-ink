@@ -68,6 +68,7 @@ function check(cond, what) {
   const answer = s.messages[1] || {};
   check(answer.role === 'assistant' && answer.text.includes('Regenjacke'), 'Antworttext vollständig angekommen');
   check(answer.sources === 1, 'Quellen der Websuche angezeigt');
+  s = await waitFor((s) => s.images >= 1, 'Bild aus der Antwort geladen', 8000);
   check(s.latency.first_token >= 0, `Erstes Token nach ${s.latency.first_token} ms`);
   check(s.latency.first_audio >= 0, `Erste Sprachausgabe nach ${s.latency.first_audio} ms`);
   await shot('e2e_03_antwort');

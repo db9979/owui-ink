@@ -89,6 +89,13 @@ enum class StrId : unsigned {
     WebSearchShort,
     EditFirst,
     ToolNamed,
+    ImageWord,
+    ImageLoading,
+    ImageTapToLoad,
+    ImageUnsupported,
+    ImageTooLarge,
+    ImageFailed,
+    TapToClose,
     Count  // muss letzter Eintrag bleiben
 };
 

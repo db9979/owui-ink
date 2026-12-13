@@ -6,6 +6,9 @@ Bisher umgesetzt: Health-Check, Status, Update per Portainer-API, OTA-Manifest, 
 virtuelles Gerät unter /device/ mit Proxy zur OpenWebUI (API-Schlüssel bleibt auf dem Server).
 """
 import base64
+import io
+import ipaddress
+import socket
 import hashlib
 import hmac
 import json
@@ -13,6 +16,7 @@ import asyncio
 import os
 import re
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -378,6 +382,79 @@ async def put_quick(request: Request):
     except OSError as e:
         raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
     return {"actions": actions}
+
+
+# ------------------------------------------------------------------ Bilder fremder Seiten
+
+IMAGE_MAX_BYTES = 8 << 20
+IMAGE_MAX_PIXELS = 40_000_000
+
+
+async def _public_host(host: str) -> bool:
+    """Nur öffentliche Adressen: der Bild-Abruf darf nicht ins Heimnetz greifen (SSRF)."""
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError):
+        return False
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global or ip.is_multicast:
+            return False
+    return bool(infos)
+
+
+def _to_gray_png(data: bytes, w: int, h: int) -> bytes:
+    from PIL import Image  # nur hier gebraucht
+    Image.MAX_IMAGE_PIXELS = IMAGE_MAX_PIXELS
+    with Image.open(io.BytesIO(data)) as im:
+        im.seek(0)  # animiert: erstes Bild
+        im = im.convert("RGBA")
+        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))  # Transparenz auf Papierweiß
+        bg.alpha_composite(im)
+        g = bg.convert("L")
+        g.thumbnail((w, h), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        g.save(out, "PNG", optimize=True)
+        return out.getvalue()
+
+
+@app.get("/api/device/image")
+async def device_image(request: Request, url: str, w: int = 684, h: int = 1216):
+    """Bild einer fremden Seite für das Gerät: holen, auf Displaygröße verkleinern, als Graustufen-PNG liefern.
+    So gehen auch WebP, AVIF, GIF usw., und der Browser stößt nicht an CORS."""
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    w, h = max(16, min(w, 1216)), max(16, min(h, 1216))
+    client = _owui_client()
+    for _ in range(4):  # Weiterleitungen selbst verfolgen und jedes Ziel prüfen
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname or len(url) > 2048:
+            raise HTTPException(400, "Ungültige Bild-Adresse")
+        if not await _public_host(parts.hostname):
+            raise HTTPException(403, "Nur Bilder öffentlicher Seiten")
+        try:
+            async with client.stream("GET", url, headers={"Accept": "image/*", "User-Agent": "owui-ink-hub"},
+                                     timeout=httpx.Timeout(15, connect=5), follow_redirects=False) as r:
+                if r.is_redirect and (loc := r.headers.get("location")):
+                    url = urljoin(url, loc)
+                    continue
+                if r.status_code != 200:
+                    raise HTTPException(502, f"Bild nicht abrufbar ({r.status_code})")
+                data = bytearray()
+                async for chunk in r.aiter_bytes():
+                    data += chunk
+                    if len(data) > IMAGE_MAX_BYTES:
+                        raise HTTPException(413, "Bild ist zu groß")
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Bild nicht abrufbar: {type(e).__name__}")
+        break
+    else:
+        raise HTTPException(502, "Zu viele Weiterleitungen")
+    try:
+        png = await asyncio.to_thread(_to_gray_png, bytes(data), w, h)
+    except Exception:  # Pillow kennt das Format nicht oder die Datei ist kaputt
+        raise HTTPException(415, "Bildformat wird nicht unterstützt")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.api_route("/api/device/owui/{path:path}", methods=["GET", "POST"])

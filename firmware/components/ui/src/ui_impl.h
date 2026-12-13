@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <functional>
+#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -46,6 +49,23 @@ struct Ui::Impl {
     lv_obj_t* talk_label = nullptr;
     std::string last_user_id;
     std::string followups_key;
+
+    // Bilder in Antworten (Platzhalter, bis geladen)
+    struct ImgView {
+        lv_obj_t* holder;
+        std::string url, alt;
+        int shown = -1;  // zuletzt gezeigter Zustand
+    };
+    std::vector<ImgView> img_views;
+    std::map<std::string, std::weak_ptr<struct ImgBuf>> img_bufs;
+    std::string viewer_url;
+    int viewer_return_scroll = -1;
+    void AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt);
+    void FillImage(ImgView& v);
+    void RefreshImages();
+    lv_obj_t* ShowGray(lv_obj_t* parent, const std::string& url, const GrayImage& src, int max_w, int max_h);
+    void OpenImage(const std::string& url);
+    void BuildImageViewer();
 
     // Tastatur
     lv_obj_t* ta = nullptr;
@@ -97,6 +117,13 @@ struct Ui::Impl {
     lv_obj_t* Header(lv_obj_t* parent, const std::string& title);
 };
 
-lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md);
+// Gedithertes Bild für LVGL (L8); lebt, solange ein lv_image darauf zeigt
+struct ImgBuf {
+    lv_image_dsc_t dsc{};
+    std::vector<uint8_t> px;
+};
+
+using ImageHook = std::function<void(lv_obj_t* holder, const std::string& url, const std::string& alt)>;
+lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md, const ImageHook& image = {});
 
 }  // namespace owui::ui
