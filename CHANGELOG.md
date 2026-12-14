@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.1] – 2026-12-14
+
+### Doku
+- `docs/gitea.md`: Netzwerk-Secret für Claude passend zum Dialog beschrieben (Typ Bearer, Host, Header).
+
 ## [0.18.0] – 2026-12-14
 
 ### Hinzugefügt

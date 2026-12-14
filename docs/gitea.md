@@ -92,9 +92,10 @@ Damit Claude nach Gitea statt nach GitHub pusht:
 1. In Gitea einen Token anlegen: **repository: Lesen und Schreiben** (sonst nichts).
 2. In der Claude-Umgebung (Umgebungsmenü in der Titelleiste → **Bearbeiten → Netzwerk-Secrets → Secret
    hinzufügen**):
-   - Host = dein Gitea-Host
-   - Header = `Authorization`
-   - Wert = `token ` und dahinter der Token
+   - Secret-Typ **Bearer**
+   - Erlaubte Websites = dein Gitea-Host ohne `https://`
+   - Pfad-Präfixe leer lassen (Git braucht `/<ich>/owui-ink.git/…`, die API `/api/v1/…`)
+   - Header `Authorization`, Präfix `Bearer`, Wert = nur der Token (Gitea nimmt `Bearer` wie `token`)
 3. Wirkt ab der nächsten Sitzung. Den Token nie in den Chat kopieren.
 
 ## Prüfen
