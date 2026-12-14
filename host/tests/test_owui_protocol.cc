@@ -288,7 +288,40 @@ static void TestNotesProtocol() {
     CHECK(rt.size() == 1 && rt[0].md == "x" && rt[0].id == "a");
 }
 
+static void TestLibraryFolders() {
+    auto json = R"({"books":[
+      {"id":"a","title":"Effi","folder":"Romane/Krimis","chapters":["1"]},
+      {"id":"b","title":"Skript","folder":"Uni","chapters":["1","2"]},
+      {"id":"c","title":"Lose","chapters":["1"]},
+      {"id":"d","title":"Faust","folder":"Romane","chapters":["1"]}],
+      "folders":["Romane","Romane/Krimis","leer","Uni"]})";
+    auto books = ParseBookList(json);
+    auto folders = ParseBookFolders(json);
+    CHECK_EQ(books[0].folder, std::string("Romane/Krimis"));
+    CHECK_EQ(folders.size(), size_t{4});
+    auto top = ListLibrary(books, folders, "");
+    CHECK_EQ(top.folders.size(), size_t{2});  // „leer“ ohne Buch fehlt
+    CHECK_EQ(top.folders[0].name, std::string("Romane"));
+    CHECK_EQ(top.folders[0].books, 2);         // Faust + Effi (tiefer)
+    CHECK_EQ(top.folders[1].path, std::string("Uni"));
+    CHECK_EQ(top.books.size(), size_t{1});
+    CHECK_EQ(books[top.books[0]].id, std::string("c"));
+    auto rom = ListLibrary(books, folders, "Romane");
+    CHECK_EQ(rom.folders.size(), size_t{1});
+    CHECK_EQ(rom.folders[0].name, std::string("Krimis"));
+    CHECK_EQ(rom.folders[0].path, std::string("Romane/Krimis"));
+    CHECK_EQ(rom.books.size(), size_t{1});
+    CHECK_EQ(books[rom.books[0]].id, std::string("d"));
+    CHECK(ListLibrary(books, folders, "Romane/Krimis").folders.empty());
+    CHECK_EQ(ParentFolder("Romane/Krimis"), std::string("Romane"));
+    CHECK_EQ(ParentFolder("Romane"), std::string(""));
+    // alter Hub ohne Ordner: alles oben
+    auto old = ParseBookList(R"({"books":[{"id":"x","chapters":["1"]}]})");
+    CHECK(ListLibrary(old, {}, "").folders.empty() && ListLibrary(old, {}, "").books.size() == 1);
+}
+
 int main() {
+    TestLibraryFolders();
     TestNotesProtocol();
     TestStatusHistory();
     TestEmbedImages();

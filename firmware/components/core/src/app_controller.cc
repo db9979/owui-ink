@@ -1535,6 +1535,7 @@ void AppController::LoadBooks() {
             return;
         }
         books_ = ParseBookList(resp);
+        book_folders_ = ParseBookFolders(resp);
         Notify(kDirtyBooks);
     }, &books_req_);
     Notify(kDirtyBooks);

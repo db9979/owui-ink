@@ -2,6 +2,21 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.17.0] – 2026-12-14
+
+### Hinzugefügt
+- **PDF-Bücher.** Der Hub wandelt PDF mit Textebene in Kapitel um: aus Lesezeichen, sonst aus großen Überschriften,
+  sonst je bis zu 12 Seiten. Absätze und Überschriften erkennt er an Abstand und Schriftgröße, Silbentrennung am
+  Zeilenende wird aufgehoben. Gescannte und passwortgeschützte PDFs werden mit klarer Meldung abgelehnt. Neue
+  Abhängigkeit im Hub: pypdf (BSD-3-Clause).
+- **Ordner für Bücher** (bis 4 Ebenen).
+  - Hub: Brotkrumen-Navigation, Suche über alle Ordner, „Neuer Ordner“, Bücher per Ziehen oder „Verschieben“
+    einsortieren, Ordner umbenennen oder auflösen. Hochladen landet im geöffneten Ordner.
+  - Gerät: Die Bibliothek zeigt oben die Ordner (mit Zahl der Bücher), darunter die Bücher der Ebene; „Schließen“ geht
+    eine Ebene zurück. Ältere Hubs ohne Ordner funktionieren weiter.
+  - API: `folder` je Buch und `folders` in `GET /api/books`, `PATCH /api/books/{id}`, `POST /api/books/folders`,
+    `POST /api/books/folders/move`, Header `X-Folder` beim Hochladen.
+
 ## [0.16.1] – 2026-12-14
 
 ### Geändert

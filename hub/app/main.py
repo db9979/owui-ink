@@ -15,6 +15,7 @@ import json
 import asyncio
 import os
 import re
+import shutil
 import secrets
 import time
 from pathlib import Path
@@ -780,6 +781,41 @@ def _book_dir(book_id: str) -> Path:
     return d
 
 
+FOLDER_SEG = re.compile(r"[^\w .,()&'+-]")
+MAX_FOLDER_DEPTH = 4
+
+
+def _norm_folder(raw: str | None) -> str:
+    """Ordnerpfad wie „Romane/Krimis“: höchstens 4 Ebenen, keine Sonderzeichen, kein „..“."""
+    segs = []
+    for seg in str(raw or "").replace("\\", "/").split("/"):
+        seg = re.sub(r"\s+", " ", FOLDER_SEG.sub("", seg)).strip(" .")[:60]
+        if seg:
+            segs.append(seg)
+    if len(segs) > MAX_FOLDER_DEPTH:
+        raise HTTPException(400, f"Höchstens {MAX_FOLDER_DEPTH} Ordnerebenen")
+    return "/".join(segs)
+
+
+def _folders_file() -> Path:
+    return BOOKS_DIR / "folders.json"
+
+
+def _saved_folders() -> list[str]:
+    v = _read_json(_folders_file(), [])
+    return [f for f in v if isinstance(f, str) and f] if isinstance(v, list) else []
+
+
+def _all_folders(books: list[dict]) -> list[str]:
+    """Angelegte Ordner und alle, in denen Bücher liegen – jeweils mit ihren Elternordnern."""
+    out: set[str] = set()
+    for f in _saved_folders() + [b["folder"] for b in books]:
+        parts = f.split("/") if f else []
+        for i in range(1, len(parts) + 1):
+            out.add("/".join(parts[:i]))
+    return sorted(out, key=lambda x: x.lower())
+
+
 def _book_list() -> list[dict]:
     out = []
     if BOOKS_DIR.is_dir():
@@ -788,46 +824,139 @@ def _book_list() -> list[dict]:
             if isinstance(meta, dict) and BOOK_ID.fullmatch(d.name):
                 out.append({"id": d.name, "title": meta.get("title", ""), "author": meta.get("author", ""),
                             "chapters": meta.get("chapters", []), "added": meta.get("added", 0),
-                            "file": meta.get("file", "")})
+                            "file": meta.get("file", ""), "folder": meta.get("folder", ""),
+                            "format": meta.get("format", "epub")})
     out.sort(key=lambda b: b["added"], reverse=True)
     return out
 
 
 @app.get("/api/books")
 def list_books():
-    """Bücherliste für Gerät und Hub-Seite (Kapitelüberschriften, ohne Text)."""
-    return {"books": _book_list()}
+    """Bücherliste für Gerät und Hub-Seite (Kapitelüberschriften, ohne Text) und alle Ordner."""
+    books = _book_list()
+    return {"books": books, "folders": _all_folders(books)}
 
 
 @app.post("/api/books")
 async def upload_book(request: Request):
-    """EPUB als Rohdaten (Content-Type application/epub+zip), Dateiname im Header X-Filename."""
+    """EPUB oder PDF als Rohdaten, Dateiname im Header X-Filename, Zielordner in X-Folder (beide URL-kodiert)."""
+    from urllib.parse import unquote as _unq
     from .epub import MAX_EPUB_BYTES, EpubError, parse_epub
+    from .pdf import parse_pdf
     _require_header(request)
+    folder = _norm_folder(_unq(request.headers.get("x-folder", "")))
+    name = re.sub(r"[^\w .,()-]", "", _unq(request.headers.get("x-filename", "")))[:120]
     data = bytearray()
     async for chunk in request.stream():
         data += chunk
         if len(data) > MAX_EPUB_BYTES:
-            raise HTTPException(413, "EPUB ist größer als 50 MB")
+            raise HTTPException(413, "Datei ist größer als 50 MB")
+    is_pdf = bytes(data[:5]) == b"%PDF-"
+    kind = "PDF" if is_pdf else "EPUB"
     try:
-        book = await asyncio.to_thread(parse_epub, bytes(data))
+        if is_pdf:
+            stem = re.sub(r"\.pdf$", "", name, flags=re.I).replace("_", " ").strip()
+            book = await asyncio.to_thread(parse_pdf, bytes(data), stem)
+        else:
+            book = await asyncio.to_thread(parse_epub, bytes(data))
     except EpubError as e:
-        raise HTTPException(400, f"EPUB nicht lesbar: {e}")
+        raise HTTPException(400, f"{kind} nicht lesbar: {e}")
     except Exception as e:  # kaputte Datei: keine Details aus Bibliotheken nach außen
-        raise HTTPException(400, f"EPUB nicht lesbar ({type(e).__name__})")
+        raise HTTPException(400, f"{kind} nicht lesbar ({type(e).__name__})")
     book_id = hashlib.sha256(bytes(data)).hexdigest()[:12]
     d = BOOKS_DIR / book_id
     try:
+        if (d / "chapters").is_dir():
+            shutil.rmtree(d / "chapters")
         (d / "chapters").mkdir(parents=True, exist_ok=True)
         for i, (_, md) in enumerate(book.chapters):
             (d / "chapters" / f"{i:04d}.md").write_text(md)
     except OSError as e:
         raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
-    from urllib.parse import unquote as _unq
-    name = re.sub(r"[^\w .,()-]", "", _unq(request.headers.get("x-filename", "")))[:120]
     _write_json(d / "book.json", {"title": book.title[:200], "author": book.author[:200],
-                                  "chapters": [t for t, _ in book.chapters], "added": int(time.time()), "file": name})
-    return {"id": book_id, "title": book.title, "author": book.author, "chapters": len(book.chapters)}
+                                  "chapters": [t for t, _ in book.chapters], "added": int(time.time()), "file": name,
+                                  "folder": folder, "format": "pdf" if is_pdf else "epub"})
+    return {"id": book_id, "title": book.title, "author": book.author, "chapters": len(book.chapters),
+            "folder": folder, "format": "pdf" if is_pdf else "epub"}
+
+
+@app.patch("/api/books/{book_id}")
+async def update_book(book_id: str, request: Request):
+    """Buch verschieben oder umbenennen: {"folder": "Romane/Krimis"} und/oder {"title": "…"}."""
+    _require_header(request)
+    d = _book_dir(book_id)
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON-Objekt erwartet")
+    meta = _read_json(d / "book.json", {})
+    if "folder" in body:
+        meta["folder"] = _norm_folder(body.get("folder"))
+    if "title" in body:
+        t = str(body.get("title") or "").strip()[:200]
+        if not t:
+            raise HTTPException(400, "Titel fehlt")
+        meta["title"] = t
+    _write_json(d / "book.json", meta)
+    return {"id": book_id, "folder": meta.get("folder", ""), "title": meta.get("title", "")}
+
+
+@app.post("/api/books/folders")
+async def create_folder(request: Request):
+    """Leeren Ordner anlegen: {"path": "Romane/Krimis"}."""
+    _require_header(request)
+    body = await request.json()
+    path = _norm_folder((body or {}).get("path") if isinstance(body, dict) else "")
+    if not path:
+        raise HTTPException(400, "Ordnername fehlt")
+    saved = _saved_folders()
+    if path not in saved:
+        BOOKS_DIR.mkdir(parents=True, exist_ok=True)
+        _write_json(_folders_file(), sorted(saved + [path]))
+    return {"path": path, "folders": _all_folders(_book_list())}
+
+
+def _move_prefix(path: str, src: str, dst: str) -> str:
+    if path == src:
+        return dst
+    if path.startswith(src + "/"):
+        return (dst + "/" if dst else "") + path[len(src) + 1:]
+    return path
+
+
+@app.post("/api/books/folders/move")
+async def move_folder(request: Request):
+    """Ordner umbenennen oder verschieben ({"from","to"}) oder auflösen ({"from", "to": ""} mit "dissolve": true:
+    Inhalt wandert in den Elternordner)."""
+    _require_header(request)
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JSON-Objekt erwartet")
+    src = _norm_folder(body.get("from"))
+    if not src:
+        raise HTTPException(400, "Ordner fehlt")
+    if body.get("dissolve"):
+        dst = src.rsplit("/", 1)[0] if "/" in src else ""
+    else:
+        dst = _norm_folder(body.get("to"))
+        if not dst:
+            raise HTTPException(400, "Neuer Name fehlt")
+        if dst == src or dst.startswith(src + "/"):
+            raise HTTPException(400, "Ein Ordner kann nicht in sich selbst liegen")
+    if len(dst.split("/")) + max((len(f.split("/")) - len(src.split("/")) for f in _all_folders(_book_list())
+                                  if f == src or f.startswith(src + "/")), default=0) > MAX_FOLDER_DEPTH and dst:
+        raise HTTPException(400, f"Höchstens {MAX_FOLDER_DEPTH} Ordnerebenen")
+    for b in _book_list():
+        new = _move_prefix(b["folder"], src, dst)
+        if new != b["folder"]:
+            d = BOOKS_DIR / b["id"]
+            meta = _read_json(d / "book.json", {})
+            meta["folder"] = new
+            _write_json(d / "book.json", meta)
+    saved = {_move_prefix(f, src, dst) for f in _saved_folders()}
+    if body.get("dissolve"):
+        saved.discard(dst)
+    _write_json(_folders_file(), sorted(f for f in saved if f))
+    return {"folders": _all_folders(_book_list())}
 
 
 @app.get("/api/books/{book_id}/chapter/{n}")
@@ -841,7 +970,6 @@ def get_chapter(book_id: str, n: int):
 
 @app.delete("/api/books/{book_id}")
 def delete_book(book_id: str, request: Request):
-    import shutil
     _require_header(request)
     shutil.rmtree(_book_dir(book_id), ignore_errors=True)
     return {"deleted": book_id}

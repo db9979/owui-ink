@@ -185,6 +185,7 @@ public:
     void LoadBooks();
     void OpenChapter(const std::string& book_id, int chapter);  // 0-basiert
     const std::vector<BookInfo>& books() const { return books_; }
+    const std::vector<std::string>& book_folders() const { return book_folders_; }
     bool books_loading() const { return books_req_ != 0; }
     bool has_hub() const { return !cfg_.hub_url.empty(); }
     struct Chapter { std::string book_id; int index = -1; std::string text; bool loading = false, failed = false; };
@@ -406,6 +407,7 @@ private:
     uint32_t photo_req_ = 0, books_req_ = 0, chapter_req_ = 0;
     int64_t photo_due_ = 0;
     std::vector<BookInfo> books_;
+    std::vector<std::string> book_folders_;
     Chapter chapter_;
     HttpRequest HubRequest(const char* method, const std::string& path);
     void FetchReq(HttpRequest req, size_t max, std::function<void(const HttpHead&, HttpError, std::string&)> done,

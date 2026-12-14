@@ -80,6 +80,7 @@ select.input{appearance:none;padding-right:34px;background-image:url("data:image
 .input:hover{border-color:var(--faint)}
 .input:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px rgba(17,17,17,.08)}
 .input::placeholder{color:var(--faint)}
+.input.sm{height:34px;font-size:14px}
 .input.code{font:600 28px var(--mono);letter-spacing:.2em;text-align:center;height:56px}
 
 /* Schalter (Checkbox im Label) */

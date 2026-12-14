@@ -251,6 +251,8 @@ enum class StrId : unsigned {
     WsStateAccepting,
     WsStateAccepted,
     WsStateDiscarded,
+    LibFolderBooks,
+    LibFolderBook,
     Count  // muss letzter Eintrag bleiben
 };
 

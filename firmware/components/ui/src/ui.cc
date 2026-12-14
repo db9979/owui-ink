@@ -555,6 +555,7 @@ lv_obj_t* Ui::Impl::Header(lv_obj_t* parent, const std::string& title, bool clos
     OnClick(close, [this] {
         if (screen == Screen::Sources) { CloseSources(); return; }
         if (screen == Screen::Library && !lib_toc.empty()) { lib_toc.clear(); Build(); return; }
+        if (screen == Screen::Library && !lib_dir.empty()) { lib_dir = ParentFolder(lib_dir); Build(); return; }
         if (screen == Screen::Workshop && ws_detail) {  // Aufgabe → Liste
             ws_detail = ws_qr = ws_accept_armed = false;
             app.CloseWorkshopTask();

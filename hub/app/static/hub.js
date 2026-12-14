@@ -34,14 +34,18 @@ function toast(msg, err) {
   setTimeout(() => t.remove(), err ? 7000 : 4000);
 }
 // Dialog statt confirm()/prompt(): ask({title, text, ok, danger, input}) → true/Text oder false
-function ask({title, text = '', ok = 'OK', danger = false, input = null}) {
+// line: einzeilige Eingabe {placeholder, value, list} – liefert den Text (auch leer) oder false bei Abbruch
+function ask({title, text = '', ok = 'OK', danger = false, input = null, line = null}) {
   const d = $('dlg');
   $('dlg-t').textContent = title; $('dlg-p').textContent = text;
   $('dlg-ok').textContent = ok; $('dlg-ok').className = 'btn primary' + (danger ? ' danger' : '');
   const inp = $('dlg-in'); inp.hidden = input == null; inp.value = ''; inp.placeholder = input || '';
+  const ln = $('dlg-line'); ln.hidden = !line; ln.value = (line && line.value) || ''; ln.placeholder = (line && line.placeholder) || '';
+  $('dlg-list').replaceChildren(...((line && line.list) || []).map((v) => h('option', {value: v})));
   return new Promise((res) => {
-    d.onclose = () => res(d.returnValue === 'ok' ? (input == null ? true : inp.value.trim() || false) : false);
-    d.returnValue = ''; d.showModal(); (input == null ? $('dlg-ok') : inp).focus();
+    d.onclose = () => res(d.returnValue !== 'ok' ? false : line ? ln.value.trim() : input == null ? true : inp.value.trim() || false);
+    d.returnValue = ''; d.showModal(); (line ? ln : input == null ? $('dlg-ok') : inp).focus();
+    if (line) ln.select();
   });
 }
 function ago(t) {
@@ -256,38 +260,135 @@ $('qsave').onclick = () => qput({actions: quick}, 'Gespeichert. Das Gerät über
 $('qreset').onclick = async () => { if (await ask({title: 'Vorgaben wiederherstellen?', text: 'Deine Kacheln werden durch die vier Vorgaben ersetzt.', ok: 'Wiederherstellen'})) qput({actions: null}, 'Vorgaben wiederhergestellt.'); };
 
 // ---------------------------------------------------------------- Bücher und Foto
+let bdir = '', bdata = {books: [], folders: []};
+const ICON_DIR = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const ICON_BOOK = '<svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/></svg>';
+const icon = (svg) => { const s = h('span', {class: 'ficon', 'aria-hidden': 'true'}); s.innerHTML = svg; return s; };  // feste SVGs aus dem Code
+const inDir = (f, dir) => f === dir || (dir === '' ? true : f.startsWith(dir + '/'));
+const dirName = (f) => f.split('/').pop();
+async function bmove(id, folder) {
+  try { await api('/api/books/' + id, {method: 'PATCH', body: {folder}}); toast(folder ? 'Verschoben nach „' + folder + '“.' : 'Verschoben nach „Alle Bücher“.'); }
+  catch (e) { toast(e.message, true); }
+  bload();
+}
+function brender() {
+  const d = bdata, q = $('bsearch').value.trim().toLowerCase();
+  // Brotkrumen
+  const cr = $('bcrumbs'); cr.textContent = '';
+  const parts = bdir ? bdir.split('/') : [];
+  const crumb = (label, path) => {
+    const b = h('button', {type: 'button', class: path === bdir ? 'cur' : '', text: label, onclick: () => { bdir = path; brender(); }});
+    dropTarget(b, path);
+    return b;
+  };
+  cr.append(crumb('Alle Bücher', ''));
+  parts.forEach((p, i) => cr.append(h('span', {class: 'sep', text: '›'}), crumb(p, parts.slice(0, i + 1).join('/'))));
+  $('bdroptext').textContent = 'EPUB oder PDF hierher ziehen oder auswählen' + (bdir ? ' – landet in „' + dirName(bdir) + '“' : '');
+
+  const box = $('blist'); box.textContent = '';
+  let folders, books;
+  if (q) {   // Suche über alle Ordner
+    folders = d.folders.filter((f) => dirName(f).toLowerCase().includes(q));
+    books = d.books.filter((b) => [b.title, b.author, b.file].join(' ').toLowerCase().includes(q));
+  } else {
+    folders = d.folders.filter((f) => f.startsWith(bdir ? bdir + '/' : '') && !f.slice(bdir ? bdir.length + 1 : 0).includes('/') && f !== bdir);
+    books = d.books.filter((b) => (b.folder || '') === bdir);
+  }
+  for (const f of folders) {
+    const n = d.books.filter((b) => inDir(b.folder || '', f)).length;
+    const row = h('div', {class: 'item clickable folder', tabindex: 0, role: 'button', onclick: () => { bdir = f; $('bsearch').value = ''; brender(); },
+      onkeydown: (e) => { if (e.key === 'Enter') { bdir = f; brender(); } }},
+      icon(ICON_DIR),
+      h('div', {class: 'main'}, h('div', {class: 'title', text: q ? f.replaceAll('/', ' › ') : dirName(f)}), h('div', {class: 'meta', text: n === 1 ? '1 Buch' : n + ' Bücher'})),
+      h('button', {class: 'btn sm ghost', text: 'Umbenennen', onclick: async (e) => {
+        e.stopPropagation();
+        const to = await ask({title: 'Ordner umbenennen oder verschieben', text: 'Mit „/“ verschachteln, z. B. „Romane/Krimis“.', ok: 'Speichern', line: {value: f, list: d.folders}});
+        if (to === false || to === f) return;
+        try { await api('/api/books/folders/move', {method: 'POST', body: {from: f, to}}); toast('Ordner geändert.'); } catch (err) { toast(err.message, true); }
+        bload();
+      }}),
+      h('button', {class: 'btn sm ghost', text: 'Auflösen', title: 'Ordner entfernen, Inhalt eine Ebene nach oben', onclick: async (e) => {
+        e.stopPropagation();
+        if (!await ask({title: 'Ordner auflösen?', text: `„${dirName(f)}“ verschwindet, die ${n === 1 ? '1 Buch wandert' : n + ' Bücher wandern'} eine Ebene nach oben. Gelöscht wird nichts.`, ok: 'Auflösen'})) return;
+        try { await api('/api/books/folders/move', {method: 'POST', body: {from: f, dissolve: true}}); toast('Ordner aufgelöst.'); } catch (err) { toast(err.message, true); }
+        bload();
+      }}));
+    dropTarget(row, f);
+    box.append(row);
+  }
+  for (const b of books) {
+    const row = h('div', {class: 'item book', draggable: 'true',
+      ondragstart: (e) => { e.dataTransfer.setData('text/x-owui-book', b.id); e.dataTransfer.effectAllowed = 'move'; row.classList.add('dragging'); },
+      ondragend: () => row.classList.remove('dragging')},
+      icon(ICON_BOOK),
+      h('div', {class: 'main'}, h('div', {class: 'title', text: b.title || b.file || b.id}),
+        h('div', {class: 'meta', text: [b.author, b.chapters.length + ' Kapitel', q && b.folder ? '› ' + b.folder.replaceAll('/', ' › ') : ''].filter(Boolean).join(' · ')})),
+      h('span', {class: 'badge', text: (b.format || 'epub').toUpperCase()}),
+      h('button', {class: 'btn sm ghost', text: 'Verschieben', onclick: async () => {
+        const to = await ask({title: 'Verschieben nach …', text: 'Ordner wählen oder neuen Namen eingeben. Leer = „Alle Bücher“.', ok: 'Verschieben',
+          line: {value: b.folder || '', placeholder: 'z. B. Romane/Krimis', list: d.folders}});
+        if (to !== false && to !== (b.folder || '')) bmove(b.id, to);
+      }}),
+      h('button', {class: 'btn sm ghost danger', text: 'Löschen', onclick: async () => {
+        if (!await ask({title: 'Buch löschen?', text: '„' + (b.title || b.id) + '“ wird aus dem Hub gelöscht.', ok: 'Löschen', danger: true})) return;
+        try { await api('/api/books/' + b.id, {method: 'DELETE'}); toast('Gelöscht.'); } catch (e) { toast(e.message, true); }
+        bload();
+      }}));
+    box.append(row);
+  }
+  if (!folders.length && !books.length)
+    box.append(h('div', {class: 'empty'}, h('b', {text: q ? 'Nichts gefunden' : bdir ? 'Ordner ist leer' : 'Noch keine Bücher'}),
+      q ? 'Anderen Suchbegriff versuchen.' : bdir ? 'Bücher hierher ziehen oder oben hochladen.' : 'EPUB- oder PDF-Dateien oben ablegen.'));
+  else if (!q && books.length && d.folders.length) box.append(h('p', {class: 'muted tiny hint-drag', text: 'Tipp: Bücher lassen sich auf einen Ordner oder in der Leiste oben auf einen übergeordneten Ordner ziehen.'}));
+}
+function dropTarget(el, folder) {
+  el.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/x-owui-book')) { e.preventDefault(); el.classList.add('over'); } });
+  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  el.addEventListener('drop', (e) => {
+    const id = e.dataTransfer.getData('text/x-owui-book'); el.classList.remove('over');
+    if (id) { e.preventDefault(); e.stopPropagation(); bmove(id, folder); }
+  });
+}
 async function bload() {
   try {
-    const d = await api('/api/books');
-    $('o-books').textContent = d.books.length === 1 ? '1 Buch' : d.books.length + ' Bücher';
-    const box = $('blist'); box.textContent = '';
-    for (const b of d.books)
-      box.append(h('div', {class: 'item'},
-        h('div', {class: 'main'}, h('div', {class: 'title', text: b.title || b.file || b.id}),
-          h('div', {class: 'meta', text: [b.author, b.chapters.length + ' Kapitel'].filter(Boolean).join(' · ')})),
-        h('button', {class: 'btn sm danger', text: 'Löschen', onclick: async () => {
-          if (!await ask({title: 'Buch löschen?', text: '„' + (b.title || b.id) + '“ wird aus dem Hub gelöscht.', ok: 'Löschen', danger: true})) return;
-          try { await api('/api/books/' + b.id, {method: 'DELETE'}); toast('Gelöscht.'); } catch (e) { toast(e.message, true); }
-          bload();
-        }})));
-    if (!d.books.length) box.append(h('div', {class: 'empty'}, h('b', {text: 'Noch keine Bücher'}), 'EPUB-Dateien oben ablegen.'));
+    bdata = await api('/api/books');
+    bdata.folders = bdata.folders || [];
+    $('o-books').textContent = bdata.books.length === 1 ? '1 Buch' : bdata.books.length + ' Bücher';
+    if (bdir && !bdata.folders.includes(bdir)) bdir = '';
+    brender();
   } catch (e) { $('o-books').textContent = '–'; }
 }
+$('bsearch').oninput = brender;
+$('bnewdir').onclick = async () => {
+  const name = await ask({title: 'Neuer Ordner', text: bdir ? 'Wird in „' + dirName(bdir) + '“ angelegt.' : 'Mit „/“ lassen sich Unterordner anlegen.', ok: 'Anlegen', line: {placeholder: 'z. B. Krimis'}});
+  if (!name) return;
+  try { const r = await api('/api/books/folders', {method: 'POST', body: {path: (bdir ? bdir + '/' : '') + name}}); bdir = r.path; toast('Ordner angelegt.'); }
+  catch (e) { toast(e.message, true); }
+  bload();
+};
+const BOOK_FILE = /\.(epub|pdf)$/i;
 async function upload(files) {
   for (const f of files) {
     toast('„' + f.name + '“ wird umgewandelt …');
     try {
-      const d = await api('/api/books', {method: 'POST', body: f, headers: {'Content-Type': 'application/epub+zip', 'X-Filename': encodeURIComponent(f.name)}});
+      const d = await api('/api/books', {method: 'POST', body: f, headers: {'Content-Type': /\.pdf$/i.test(f.name) ? 'application/pdf' : 'application/epub+zip',
+        'X-Filename': encodeURIComponent(f.name), 'X-Folder': encodeURIComponent(bdir)}});
       toast('„' + d.title + '“ hinzugefügt (' + d.chapters + ' Kapitel).');
-    } catch (e) { toast(e.message || 'Hochladen fehlgeschlagen.', true); }
+    } catch (e) { toast(f.name + ': ' + (e.message || 'Hochladen fehlgeschlagen.'), true); }
   }
   $('bfile').value = ''; bload();
 }
 $('bfile').onchange = () => upload([...$('bfile').files]);
 const drop = $('bdrop');
-drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); upload([...e.dataTransfer.files].filter((f) => /\.epub$/i.test(f.name))); });
+drop.addEventListener('drop', (e) => {
+  if (!e.dataTransfer.files.length) return;
+  e.preventDefault(); drop.classList.remove('over');
+  const files = [...e.dataTransfer.files], ok = files.filter((f) => BOOK_FILE.test(f.name));
+  if (ok.length < files.length) toast('Nur EPUB und PDF werden übernommen.', true);
+  upload(ok);
+});
 function photoQr() {
   const url = new URL('photo.html', location.href).href;
   $('purl').textContent = url;

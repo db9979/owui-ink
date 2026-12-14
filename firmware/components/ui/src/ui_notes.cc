@@ -195,6 +195,7 @@ void Ui::Impl::BuildNotes() {
 
 void Ui::Impl::OpenLibrary() {
     lib_toc.clear();
+    lib_dir.clear();
     app.LoadBooks();
     screen = Screen::Library;
     Build();
@@ -205,7 +206,15 @@ void Ui::Impl::BuildLibrary() {
     const BookInfo* toc = nullptr;
     for (const auto& b : app.books()) if (b.id == lib_toc) toc = &b;
     if (!toc) lib_toc.clear();
-    Header(root, toc ? toc->title : std::string(Tr(StrId::Library)));
+    const LibraryLevel level = ListLibrary(app.books(), app.book_folders(), lib_dir);
+    if (!toc && !lib_dir.empty() && level.folders.empty() && level.books.empty() && !app.books_loading()) {
+        lib_dir.clear();  // Ordner gibt es nicht mehr (im Hub verschoben oder gelöscht)
+        BuildLibrary();
+        return;
+    }
+    std::string head = toc ? toc->title : lib_dir.empty() ? std::string(Tr(StrId::Library))
+                                                          : lib_dir.substr(lib_dir.rfind('/') + 1);
+    Header(root, head);
     list.obj = ListBox(root, kStatusH + 96);
     Storage& st = app.platform().storage;
 
@@ -234,7 +243,39 @@ void Ui::Impl::BuildLibrary() {
         return;
     }
 
-    for (const auto& b : app.books()) {
+    for (const auto& f : level.folders) {  // Ordner zuerst, schwarz hinterlegtes Symbol
+        lv_obj_t* r = Row(list.obj);
+        lv_obj_t* icon = Box(r);
+        lv_obj_set_size(icon, 44, 34);
+        lv_obj_set_style_bg_color(icon, Ink(), 0);
+        lv_obj_set_style_bg_opa(icon, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(icon, 6, 0);
+        lv_obj_align(icon, LV_ALIGN_LEFT_MID, 0, 4);
+        lv_obj_t* tab = Box(r);  // Reiter oben links: liest sich als Ordner
+        lv_obj_set_size(tab, 20, 10);
+        lv_obj_set_style_bg_color(tab, Ink(), 0);
+        lv_obj_set_style_bg_opa(tab, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(tab, 3, 0);
+        lv_obj_align(tab, LV_ALIGN_LEFT_MID, 0, -16);
+        lv_obj_t* t = Label(r, f.name, F().body_b, Ink());
+        lv_obj_set_size(t, kW - 2 * kPadX - 130, 34);
+        lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_pos(t, 62, 0);
+        char buf[48];
+        if (f.books == 1) std::snprintf(buf, sizeof buf, "%s", Tr(StrId::LibFolderBook));
+        else std::snprintf(buf, sizeof buf, Tr(StrId::LibFolderBooks), f.books);
+        lv_obj_t* s = Label(r, buf, F().small, Muted());
+        lv_obj_set_pos(s, 62, 40);
+        lv_obj_t* chev = Label(r, "›", F().h2, Ink());
+        lv_obj_align(chev, LV_ALIGN_RIGHT_MID, -8, 0);
+        std::string path = f.path;
+        OnClick(r, [this, path] {
+            lib_dir = path;
+            Build();
+        });
+    }
+    for (size_t bi : level.books) {
+        const BookInfo& b = app.books()[bi];
         lv_obj_t* r = Row(list.obj);
         lv_obj_t* t = Label(r, b.title.empty() ? b.id : b.title, F().body_b, Ink());
         lv_obj_set_size(t, kW - 2 * kPadX - 166, 34);

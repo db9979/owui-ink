@@ -145,6 +145,7 @@ struct Ui::Impl {
 
     // Bücher
     std::string lib_toc;             // Buch, dessen Inhaltsverzeichnis gezeigt wird (leer = Bücherliste)
+    std::string lib_dir;             // geöffneter Ordner der Bibliothek (leer = oberste Ebene)
     void OpenLibrary();
     void BuildLibrary();
 

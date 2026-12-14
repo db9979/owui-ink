@@ -790,6 +790,20 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, true);
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Library, "HOME zurück zu den Büchern");
+        // Ordner: oben Ordner, darunter lose Bücher; Ordner öffnen, „Schließen“ geht eine Ebene hoch
+        s.ui->Show(ui::Screen::Library);
+        if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {R"({"books":[
+            {"id":"effi","title":"Effi Briest","author":"Theodor Fontane","folder":"Romane","chapters":["1","2","3"]},
+            {"id":"krimi","title":"Der Richter und sein Henker","author":"Friedrich Dürrenmatt","folder":"Romane/Krimis","chapters":["1"]},
+            {"id":"skript","title":"Physik-Skript","author":"Prof. Muster","folder":"Uni","chapters":["Einleitung","Hauptteil"]},
+            {"id":"schimmel","title":"Der Schimmelreiter","author":"Theodor Storm","chapters":["Der Schimmelreiter"]}],
+            "folders":["Romane","Romane/Krimis","Uni"]})"});
+        Shot("81a_buecher_ordner", "Bibliothek mit Ordnern");
+        Tap(W / 3, 56 + 96 + 50);
+        expect(s.ui->screen() == ui::Screen::Library, "Ordner öffnet in der Bibliothek");
+        Shot("81b_buecher_unterordner", "Ordner „Romane“ mit Unterordner „Krimis“");
+        Tap(W - 100, 56 + 48);
+        expect(s.ui->screen() == ui::Screen::Library, "Schließen im Ordner bleibt in der Bibliothek (eine Ebene hoch)");
         std::printf("Bücher-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }

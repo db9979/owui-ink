@@ -47,6 +47,21 @@ main{padding:36px 40px 120px;max-width:1120px;width:100%}
 .drop{display:flex;flex-direction:column;align-items:center;gap:6px;padding:34px 20px;border:1.5px dashed var(--line-strong);border-radius:14px;text-align:center;cursor:pointer;transition:background .12s,border-color .12s}
 .drop:hover,.drop.over{background:var(--hover);border-color:var(--ink)}
 .drop svg{width:30px;height:30px;fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.libbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.libbar .input.sm{width:180px}
+.crumbs{display:flex;align-items:center;gap:2px;flex-wrap:wrap;min-width:0}
+.crumbs button{border:0;background:none;font:600 15px var(--font);color:var(--muted);padding:6px 8px;border-radius:8px;cursor:pointer}
+.crumbs button:hover{background:var(--hover);color:var(--ink)}
+.crumbs button.cur{color:var(--ink)}
+.crumbs button.over{background:var(--ink);color:#fff}
+.crumbs .sep{color:var(--faint)}
+.ficon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;background:var(--wash)}
+.ficon svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.item.folder .ficon{background:var(--ink)}.item.folder .ficon svg{stroke:#fff}
+.item.folder.over{background:var(--wash);outline:2px solid var(--ink);outline-offset:-2px}
+.item.book{cursor:grab}.item.book.dragging{opacity:.4}
+.item .btn.danger.ghost{color:var(--err)}
+.hint-drag{margin:12px 0 0}
 .drop b{color:var(--ink)}.drop span{font-size:13px;color:var(--muted)}
 .photo-card{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
 .photo-card h2{font-size:19px}

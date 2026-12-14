@@ -120,18 +120,26 @@ Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und s
 - Fehlt die Funktion in OpenWebUI (Admin → Einstellungen → Funktionen bzw. Recht „Notizen“), zeigt das Gerät einen
   Hinweis.
 
-## Bücher (EPUB)
+## Bücher (EPUB und PDF)
 
-1. Im Hub auf der Startseite unter **Bücher** EPUB-Dateien hochladen (ohne Kopierschutz, bis 50 MB). Der Hub wandelt sie
-   in Kapitel aus einfachem Text um.
-2. Am Gerät die Kachel **Bücher** öffnen (erscheint, sobald ein Hub eingerichtet ist). Antippen öffnet das Buch am
-   letzten Lesestand, **Inhalt** zeigt die Kapitel.
+1. Im Hub unter **Inhalte → Bücher** EPUB- oder PDF-Dateien hochladen (ohne Kopierschutz, bis 50 MB). Der Hub wandelt
+   sie in Kapitel aus einfachem Text um.
+   - **PDF:** Kapitel kommen aus den Lesezeichen der PDF, sonst aus großen Überschriften, sonst je bis zu 12 Seiten
+     („Seiten 1–12“). Zeilenumbrüche und Silbentrennung werden zusammengeführt. Gescannte PDFs ohne Textebene lassen
+     sich nicht lesen (keine Texterkennung), passwortgeschützte auch nicht.
+2. **Ordner:** Mit **Neuer Ordner** anlegen (mit „/“ verschachteln, z. B. „Romane/Krimis“, bis 4 Ebenen). Bücher per
+   **Verschieben** oder durch Ziehen auf einen Ordner einsortieren; Hochladen landet im gerade geöffneten Ordner.
+   **Umbenennen** nimmt Bücher und Unterordner mit, **Auflösen** schiebt den Inhalt eine Ebene nach oben (gelöscht wird
+   dabei nichts).
+3. Am Gerät die Kachel **Bücher** öffnen (erscheint, sobald ein Hub eingerichtet ist). Oben stehen die Ordner, darunter
+   die Bücher dieser Ebene; **Schließen** geht im Ordner eine Ebene zurück. Antippen öffnet das Buch am letzten
+   Lesestand, **Inhalt** zeigt die Kapitel.
 3. Gelesen wird im Lesemodus: Am Kapitelende geht es mit ›/NEXT ins nächste Kapitel, am Anfang mit ‹ zurück. Schrift,
    Vorlesen und **Inhalt** gibt es über die Leiste (Mitte antippen). Der Lesestand (Kapitel und Seite) bleibt je Buch
    am Gerät gespeichert.
 
 Bilder, Tabellen und Fußnoten werden nicht dargestellt (Bildbeschreibungen erscheinen als Text). Die Umwandlung steht in
-`hub/app/epub.py`.
+`hub/app/epub.py` und `hub/app/pdf.py`.
 
 ## Fragen zu Fotos
 

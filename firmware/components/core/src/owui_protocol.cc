@@ -761,6 +761,7 @@ std::vector<BookInfo> ParseBookList(std::string_view json) {
         if (i.id.empty()) continue;
         i.title = Str(b, "title");
         i.author = Str(b, "author");
+        i.folder = Str(b, "folder");
         const cJSON* c;
         cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(b, "chapters")) {
             i.chapters.emplace_back(cJSON_IsString(c) && c->valuestring ? c->valuestring : "");
@@ -769,6 +770,51 @@ std::vector<BookInfo> ParseBookList(std::string_view json) {
         out.push_back(std::move(i));
     }
     return out;
+}
+
+std::vector<std::string> ParseBookFolders(std::string_view json) {
+    std::vector<std::string> out;
+    Json j = Parse(json);
+    const cJSON* f;
+    cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(j.get(), "folders")) {
+        if (cJSON_IsString(f) && f->valuestring && *f->valuestring) out.emplace_back(f->valuestring);
+    }
+    return out;
+}
+
+std::string ParentFolder(std::string_view dir) {
+    size_t p = dir.rfind('/');
+    return p == std::string_view::npos ? std::string() : std::string(dir.substr(0, p));
+}
+
+LibraryLevel ListLibrary(const std::vector<BookInfo>& books, const std::vector<std::string>& folders,
+                         std::string_view dir) {
+    LibraryLevel lv;
+    const std::string prefix = dir.empty() ? std::string() : std::string(dir) + "/";
+    auto in_dir = [&](const std::string& f) {  // liegt Ordner f in dir (auch tiefer)?
+        return dir.empty() ? !f.empty() : f.compare(0, prefix.size(), prefix) == 0;
+    };
+    auto child_of = [&](const std::string& f) -> std::string {  // direkter Unterordner von dir, der f enthält
+        size_t end = f.find('/', prefix.size());
+        return f.substr(0, end == std::string::npos ? f.size() : end);
+    };
+    std::vector<std::string> names;
+    for (const auto& f : folders) if (in_dir(f)) names.push_back(child_of(f));
+    for (const auto& b : books) if (in_dir(b.folder)) names.push_back(child_of(b.folder));
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    for (const auto& path : names) {
+        LibraryLevel::Folder f{path, path.substr(prefix.size()), 0};
+        for (const auto& b : books) {
+            if (b.folder == path || b.folder.compare(0, path.size() + 1, path + "/") == 0) ++f.books;
+        }
+        if (f.books > 0) lv.folders.push_back(std::move(f));
+    }
+    std::stable_sort(lv.folders.begin(), lv.folders.end(), [](const auto& a, const auto& b) {
+        return Lower(a.name) < Lower(b.name);
+    });
+    for (size_t i = 0; i < books.size(); ++i) if (books[i].folder == dir) lv.books.push_back(i);
+    return lv;
 }
 
 }  // namespace owui

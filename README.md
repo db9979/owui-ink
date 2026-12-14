@@ -2,7 +2,7 @@
 
 Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-Ink, optional 4G): ein moderner KI-Sprachassistent für **deine eigene [OpenWebUI](https://github.com/open-webui/open-webui)-Instanz**. Sprechen oder tippen, Antworten lesen und hören, mit deinen Modellen, Assistenten, Werkzeugen und Wissensdatenbanken. Oberfläche auf Deutsch und Englisch.
 
-> **Status: 0.16.1 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
+> **Status: 0.17.0 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
 
 ## Was es kann
 Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
@@ -11,7 +11,7 @@ Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
 - **Modelle, Assistenten, Werkzeuge, Wissen** aus deiner OpenWebUI; Quellen-Seite mit allen Links.
 - **Chats** fortsetzen, durchsuchen, anpinnen und löschen.
 - **Lesemodus** für lange Antworten, **Notizen** (OpenWebUI, auch „Notiz: …“ per Sprache, offline gepuffert),
-  **Bücher** (EPUB-Upload im Hub, Lesestand am Gerät) und **Fragen zu Fotos** (Foto vom Handy über den Hub).
+  **Bücher** (EPUB und PDF über den Hub, in Ordnern, Lesestand am Gerät) und **Fragen zu Fotos** (Foto vom Handy über den Hub).
 - **Einstellungen am Gerät** (Licht, Lichtfarbe, Schriftgröße, Lautstärke, Standby) – oder **aus der Ferne im Hub**.
 - **Ersteinrichtung** am Handy (QR-Code, WLAN-Liste) mit **Kopplung über den Hub** per Code oder Eintragen von Hand; **Verbindung prüfen** im Hub.
 - **Bluetooth-Tastatur** (Bedienlogik, DE/US) und **Freihand fragen** bis zur Sprechpause – Treiber folgen mit der Hardware.

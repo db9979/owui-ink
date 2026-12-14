@@ -251,6 +251,8 @@ constexpr const char* kDe[kN] = {
     "übernimmt",
     "übernommen",
     "verworfen",
+    "%d Bücher",
+    "1 Buch",
 };
 
 constexpr const char* kEn[kN] = {
@@ -496,6 +498,8 @@ constexpr const char* kEn[kN] = {
     "accepting",
     "accepted",
     "discarded",
+    "%d books",
+    "1 book",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

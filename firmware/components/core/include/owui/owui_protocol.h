@@ -167,12 +167,25 @@ struct HubPhoto {
     std::string id, image, preview;
 };
 std::optional<HubPhoto> ParseHubPhoto(std::string_view json);
-// GET {hub}/api/books → {"books":[{"id","title","author","chapters":["…",…]}]}
+// GET {hub}/api/books → {"books":[{"id","title","author","folder","chapters":["…",…]}],"folders":["Romane",…]}
 struct BookInfo {
     std::string id, title, author;
+    std::string folder;                 // „Romane/Krimis“, leer = oberste Ebene
     std::vector<std::string> chapters;  // Kapitelüberschriften
 };
 std::vector<BookInfo> ParseBookList(std::string_view json);
+std::vector<std::string> ParseBookFolders(std::string_view json);  // auch leere, im Hub angelegte Ordner
+
+// Eine Ebene der Bibliothek: direkte Unterordner von `dir` (mit Zahl der Bücher darin, auch tiefer) und die
+// Bücher genau in `dir`. Ordner ohne Buch und ohne Unterordner mit Buch werden am Gerät nicht gezeigt.
+struct LibraryLevel {
+    struct Folder { std::string path, name; int books = 0; };
+    std::vector<Folder> folders;   // alphabetisch
+    std::vector<size_t> books;     // Indizes in die Bücherliste, Reihenfolge wie geliefert
+};
+LibraryLevel ListLibrary(const std::vector<BookInfo>& books, const std::vector<std::string>& folders,
+                         std::string_view dir);
+std::string ParentFolder(std::string_view dir);  // „a/b“ → „a“, „a“ → „“
 
 // Für Suchanfragen in der URL (RFC 3986, UTF-8 bleibt als %XX)
 std::string UrlEncode(std::string_view s);

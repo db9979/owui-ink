@@ -78,17 +78,42 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.click('#qreset'); await page.click('#dlg-ok');
   check(await toast(/Vorgaben/), 'Vorgaben über den Dialog wiederhergestellt');
 
-  // Inhalte: EPUB hochladen, löschen (Dialog)
+  // Inhalte: Ordner anlegen, EPUB hochladen und verschieben, PDF in den Ordner, löschen (Dialoge)
   await nav('inhalte');
   const epub = require('child_process').execFileSync('python3', [path.join(__dirname, 'make_sample_epub.py')]);
   const tmp = path.join(require('os').tmpdir(), 'owui-ui-test.epub'); fs.writeFileSync(tmp, epub);
+  const pdf = require('child_process').execFileSync('python3', [path.join(__dirname, 'make_sample_pdf.py')]);
+  const tmpPdf = path.join(require('os').tmpdir(), 'Physik_Skript.pdf'); fs.writeFileSync(tmpPdf, pdf);
   await page.setInputFiles('#bfile', tmp);
   check(await toast(/hinzugefügt/), 'EPUB hochgeladen');
-  await page.waitForSelector('#blist .item');
+  await page.waitForSelector('#blist .item.book');
   check(/Effi Briest/.test(await page.textContent('#blist')), 'Buch in der Liste');
+  await page.click('#bnewdir'); await page.fill('#dlg-line', 'Romane'); await page.click('#dlg-ok');
+  check(await toast(/Ordner angelegt/), 'Ordner angelegt');
+  check(/Romane/.test(await page.textContent('#bcrumbs')), 'Brotkrumen zeigen den neuen Ordner');
+  await page.click('#bcrumbs button:has-text("Alle Bücher")');
+  await page.click('#blist .item.book button:has-text("Verschieben")');
+  await page.fill('#dlg-line', 'Romane'); await page.click('#dlg-ok');
+  check(await toast(/Verschoben nach „Romane“/), 'Buch in den Ordner verschoben');
+  await page.waitForSelector('#blist .item.folder');
+  check(/1 Buch/.test(await page.textContent('#blist .item.folder')), 'Ordner zählt das Buch');
+  await page.click('#blist .item.folder');
+  await page.setInputFiles('#bfile', tmpPdf);
+  check(await toast(/Physik-Skript.*hinzugefügt \(2 Kapitel\)/), 'PDF in den Ordner hochgeladen, Kapitel aus Überschriften');
+  await page.waitForSelector('#blist .item.book .badge:has-text("PDF")');
+  check((await page.$$('#blist .item.book')).length === 2, 'Ordner zeigt EPUB und PDF');
+  await page.fill('#bsearch', 'physik');
+  check((await page.$$('#blist .item.book')).length === 1, 'Suche filtert');
+  await page.fill('#bsearch', '');
   await shot('ui_buecher');
-  await page.click('#blist .item button'); await page.click('#dlg-ok');
-  check(await toast(/Gelöscht/), 'Buch gelöscht');
+  for (let i = 0; i < 2; i++) {
+    await page.click('#blist .item.book >> nth=0 >> button:has-text("Löschen")'); await page.click('#dlg-ok');
+    check(await toast(/Gelöscht/), 'Buch gelöscht');
+    await page.waitForTimeout(300);
+  }
+  await page.click('#bcrumbs button:has-text("Alle Bücher")');
+  await page.click('#blist .item.folder button:has-text("Auflösen")'); await page.click('#dlg-ok');
+  check(await toast(/aufgelöst/), 'Ordner aufgelöst');
   await page.click('[data-tabs="inhalte"] button[data-t="foto"]');
   await page.waitForSelector('#pqr svg');
   check(/photo\.html$/.test(await page.textContent('#purl')), 'QR-Code zur Foto-Seite');
