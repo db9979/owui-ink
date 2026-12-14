@@ -19,6 +19,8 @@ Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](htt
 
 ### Behoben
 - Hub: Meldungen der Werkstatt landeten wegen einer doppelten Element-ID bei „Eigene Wörter“.
+- Werkstatt: Speicherten zwei Abläufe gleichzeitig die Auftragsliste, konnte das Speichern mit
+  „No such file or directory“ scheitern.
 
 ### Tests
 - Neuer Browser-Test `hub/tests/ui.cjs` (Navigation, Einstellungen, Kacheln, Bücher, Kopplung, Werkstatt,

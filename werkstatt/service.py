@@ -78,12 +78,18 @@ def _load():
             pass
 
 
+_save_lock = threading.Lock()
+
+
 def _save():
-    with _lock:
-        data = json.dumps({"tasks": list(_tasks.values())}, ensure_ascii=False, indent=1)
-    tmp = _tasks_file().with_suffix(".tmp")
-    tmp.write_text(data, encoding="utf-8")
-    tmp.replace(_tasks_file())
+    # Eigene Sperre: Auftrags-Thread, Lebenszeichen und Anfragen speichern gleichzeitig;
+    # ohne sie ersetzt einer die gemeinsame .tmp-Datei, bevor der andere sie umbenennt.
+    with _save_lock:
+        with _lock:
+            data = json.dumps({"tasks": list(_tasks.values())}, ensure_ascii=False, indent=1)
+        tmp = _tasks_file().with_suffix(".tmp")
+        tmp.write_text(data, encoding="utf-8")
+        tmp.replace(_tasks_file())
 
 
 def _new_id() -> str:
