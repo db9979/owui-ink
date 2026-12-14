@@ -2,471 +2,180 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OWUI Ink Hub</title>
-<style>
-body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F4F4F2;color:#1A1A1A}
-header{background:#fff;border-bottom:1.5px solid #111;padding:14px 24px;font-weight:700;font-size:18px}
-main{max-width:880px;margin:0 auto;padding:24px;display:grid;gap:16px}
-.card{background:#fff;border:1.5px solid #111;border-radius:14px;padding:18px 20px}
-.card h2{margin:0 0 6px;font-size:16px}.card p{margin:0;color:#444;font-size:14px;line-height:1.5}
-#update{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
-#update button{height:40px;padding:0 18px;border:0;border-radius:10px;background:#111;color:#fff;font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
-#update button:disabled{background:#999;cursor:default}
-#update .msg{flex-basis:100%;font-size:13px;color:#444}
-.lbl{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}input.wide{width:100%;box-sizing:border-box;padding:9px 10px;border:1.5px solid #111;border-radius:9px;font:inherit}
-.code{font:700 40px/1.2 ui-monospace,monospace;letter-spacing:6px;margin:12px 0 4px}
-a.card{display:block;color:inherit;text-decoration:none}a.card:hover{background:#FAFAF8}
-#quick .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:12px 0}
-#quick input[type=text],#quick textarea{width:100%;box-sizing:border-box;font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:7px 9px}
-#quick textarea{height:54px;resize:vertical;margin-top:6px}
-#quick label{font-size:13px;margin-right:14px;color:#333}
-#quick .tools{display:flex;flex-direction:column;gap:4px}
-#quick .tools button,#quick .bar button{height:32px;min-width:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
-#quick .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
-#quick .bar button.primary{background:#111;color:#fff;padding:0 16px}
-#quick .bar button{padding:0 12px}#quick .qmsg{font-size:13px;color:#444}
-.tag{font-size:12px;font-weight:600;border:1.5px solid #111;border-radius:6px;padding:1px 8px;margin-left:8px}
-#dev .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px 22px;margin-top:12px}
-#dev label{display:flex;flex-direction:column;font-size:13px;color:#333;gap:4px}
-#dev input[type=range]{accent-color:#111}#dev select{font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:6px}
-#dev .val{font-weight:600;color:#111}
-#dev .bar,#words .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
-#dev .bar button,#words .bar button{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px}
-#dev .bar button.primary{background:#111;color:#fff}
-#dev .msg,#words .msg{font-size:13px;color:#444}
-#wlist{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-height:320px;overflow:auto}
-#wlist span{display:inline-flex;align-items:center;gap:6px;border:1.5px solid #999;border-radius:16px;padding:3px 4px 3px 12px;font-size:14px}
-#wlist small{color:#777}#wlist button{border:0;background:#eee;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:13px}
-#books .bar,#photo .bar,#pair .bar,#selftest .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
-#books .bar button,#books .row button,#photo a.btn,#pair .bar button,#pair .row button,#selftest .bar button{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px;color:#111;text-decoration:none;display:inline-flex;align-items:center}
-#books .bar button.primary,#photo a.btn,#pair .bar button.primary,#selftest .bar button.primary{background:#111;color:#fff}
-#books .msg,#pair .msg,#selftest .msg{font-size:13px;color:#444}
-#books .row,#pair .row,#selftest .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:10px 0;align-items:center}
-#books .row b,#pair .row b,#selftest .row b{display:block}#books .row small,#pair .row small,#selftest .row small{color:#666}
-#wfilter{font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:6px 9px;min-width:200px}
-#werk .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
-#werk button,#werk a.btn{height:32px;border:1.5px solid #111;border-radius:8px;background:#fff;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;padding:0 14px;color:#111;text-decoration:none;display:inline-flex;align-items:center}
-#werk button.primary{background:#111;color:#fff}#werk .msg{font-size:13px;color:#444}
-#werk textarea{width:100%;box-sizing:border-box;height:70px;font:14px Inter,system-ui,sans-serif;border:1.5px solid #999;border-radius:8px;padding:7px 9px;margin-top:10px}
-#werk .row{display:grid;grid-template-columns:1fr auto;gap:8px;border-top:1px solid #ddd;padding:10px 0;align-items:center;cursor:pointer}
-#werk .row b{display:block}#werk .row small{color:#666}#werk .row.sel{background:#F4F4F2}
-#wdetail pre{background:#F4F4F2;border-radius:8px;padding:10px;max-height:260px;overflow:auto;font-size:12px;white-space:pre-wrap}
-#wdetail .checks span{margin-right:12px;font-size:13px}
-</style>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="hub.css">
 </head>
 <body>
-<header>OWUI Ink Hub</header>
-<main>
-<div class="card" id="update" aria-live="polite">
-<div style="flex:1;min-width:220px"><h2 style="margin:0 0 4px">Hub-Version <span id="cur">…</span></h2><p id="state">Suche nach Updates …</p></div>
-<button id="btn" disabled>Jetzt aktualisieren</button>
-<button id="recheck" style="background:#fff;color:#111;border:1.5px solid #111">Erneut prüfen</button>
-<div class="msg" id="msg"></div>
-</div>
-<a class="card link" href="device/"><h2>Virtuelles Gerät <span class="tag">bereit</span></h2><p>Die echte Firmware-Logik als WebAssembly im Browser – mit Mikrofon, Tasten und Szenario-Reglern. Antworten kommen von deiner OpenWebUI. <b>Öffnen →</b></p></a>
-<div class="card" id="quick"><h2>Schnellstart am Gerät</h2>
-<p>Kacheln im leeren Gespräch: ein Tipp stellt die Frage. „Websuche“ erzwingt die Websuche deiner OpenWebUI,
-„erst bearbeiten“ öffnet den Text in der Tastatur (z. B. „Übersetze ins Englische: “). Höchstens 8 Kacheln.</p>
-<div id="qrows"></div>
-<div class="bar"><button id="qadd">+ Kachel</button><button id="qsave" class="primary">Speichern</button>
-<button id="qreset">Vorgaben</button><span class="qmsg" id="qmsg" aria-live="polite"></span></div>
-</div>
-<div class="card" id="dev"><h2>Gerät einstellen</h2>
-<p id="devinfo">Noch keine Meldung vom Gerät.</p>
-<div class="grid">
-<label>Licht <span class="val" id="v_light"></span><input type="range" id="s_light" min="0" max="100" step="10"></label>
-<label>Lichtfarbe (kalt → warm) <span class="val" id="v_warmth"></span><input type="range" id="s_warmth" min="0" max="100" step="10"></label>
-<label>Lautstärke <span class="val" id="v_volume"></span><input type="range" id="s_volume" min="0" max="100" step="10"></label>
-<label>Schrift<select id="s_font"><option value="0">klein</option><option value="1">normal</option><option value="2">groß</option></select></label>
-<label>Licht aus (Akku)<select id="s_light_off_s"><option value="0">nie</option><option value="15">nach 15 s</option><option value="30">nach 30 s</option><option value="60">nach 1 min</option><option value="300">nach 5 min</option></select></label>
-<label>Standby (Akku)<select id="s_sleep_min"><option value="0">nie</option><option value="2">nach 2 min</option><option value="5">nach 5 min</option><option value="15">nach 15 min</option><option value="30">nach 30 min</option></select></label>
-<label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="s_dock_light"> Licht an, solange es im Dock steht</label>
-<label>Standard-Assistent<select id="s_model"><option value="">wie am Gerät gewählt</option></select></label>
-</div>
-<div class="bar"><button id="dsave" class="primary">An das Gerät senden</button><span class="msg" id="dmsg" aria-live="polite"></span></div>
-</div>
-<div class="card" id="words"><h2>Eigene Wörter</h2>
-<p>Wörter, die das Gerät aus deinen Fragen gelernt hat und bei den Wortvorschlägen zuerst anbietet. Mit ✕ vergisst es ein Wort samt seinen Wortfolgen.</p>
-<div class="bar"><input id="wfilter" type="search" placeholder="Wort suchen"><button id="wall">Alle vergessen</button><span class="msg" id="wmsg" aria-live="polite"></span></div>
-<div id="wlist"></div>
-</div>
-<div class="card" id="books"><h2>Bücher</h2>
-<p>EPUB-Dateien ohne Kopierschutz hochladen. Der Hub wandelt sie in Kapitel um; am Gerät unter „Bücher“ lesen, blättern, vorlesen lassen. Der Lesestand bleibt am Gerät.</p>
-<div class="bar"><input id="bfile" type="file" accept=".epub,application/epub+zip" multiple hidden><button class="primary" id="bup">EPUB hochladen</button><span class="msg" id="bmsg" aria-live="polite"></span></div>
-<div id="blist"></div>
-</div>
-<div class="card" id="photo"><h2>Foto für eine Frage</h2>
-<p>Am Handy ein Foto machen; es erscheint am Gerät, und die nächste Frage geht mit dem Bild an ein Modell, das Bilder ansehen kann. Die Seite am Handy öffnen (gleiche Adresse wie dieser Hub):</p>
-<div class="bar"><a class="btn" href="photo.html">Foto-Seite öffnen →</a></div>
-</div>
-<div class="card"><h2>Web-Flasher &amp; Backup <span class="tag">Phase 1</span></h2><p>Originalfirmware sichern, OWUI Ink per USB installieren, jederzeit zurück.</p></div>
-<div class="card"><h2>Updates (OTA) <span class="tag">bereit</span></h2><p>Manifest unter <code>/api/ota/manifest</code>.</p></div>
-<div class="card" id="selftest"><h2>Verbindung prüfen</h2>
-<p>Praxistest mit deiner OpenWebUI: Erreichbarkeit, API-Schlüssel, Modelle, Bildfähigkeit, Spracherkennung, Sprachausgabe, Verlauf und Notizen – genau das, was das Gerät braucht.</p>
-<div class="bar"><button class="primary" id="stgo">Jetzt prüfen</button><label style="font-size:14px"><input type="checkbox" id="stask"> mit Testfrage an ein Modell</label><span class="msg" id="stmsg" aria-live="polite"></span></div>
-<div id="stlist"></div>
-<div id="stspeed" hidden><h3 style="margin:16px 0 4px;font-size:15px">Geschwindigkeit vergleichen</h3>
-<p class="msg" style="margin:0">Stellt jedem gewählten Modell dieselbe Frage („Warum ist der Himmel blau?“) und misst die Zeit bis zum ersten Wort und bis zur fertigen Antwort. Am Gerät kommen Netz und Anzeige dazu.</p>
-<div id="spmodels" class="bar"></div>
-<div class="bar"><button id="spgo">Vergleichen</button><span class="msg" id="spmsg" aria-live="polite"></span></div>
-<div id="splist"></div></div>
-</div>
-<div class="card" id="werk" hidden><h2>Werkstatt <span class="tag">lokaler Agent</span></h2>
-<p>Aufträge an den Coding-Agenten auf deinem Server (eigene KI, keine Cloud). Geprüfte Änderungen erscheinen sofort in der <a href="vorschau/">Vorschau</a>, aufs echte Gerät kommen sie erst nach „Übernehmen“ als signiertes Update.</p>
-<textarea id="wtext" placeholder="z. B.: Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“"></textarea>
-<div class="bar"><button class="primary" id="wgo">Auftrag geben</button><span class="msg" id="wmsg" aria-live="polite"></span></div>
-<div id="wlist2"></div>
-<div id="wdetail" hidden></div>
-</div>
-<div class="card" id="pair"><h2>Gerät koppeln</h2>
-<p>Für die Ersteinrichtung: Adressen eintragen, unter denen das Gerät deine OpenWebUI erreicht (nicht die interne Docker-Adresse), dann einen Code erzeugen. Am Gerät auf der Einrichtungsseite „Mit Hub koppeln“ wählen und Hub-Adresse und Code eingeben. Das Gerät bekommt Adressen, API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p>
-<label class="lbl" for="pu1">OpenWebUI zu Hause</label><input id="pu1" class="wide" placeholder="http://192.168.1.10:3000" autocomplete="off">
-<label class="lbl" for="pu2">OpenWebUI unterwegs (optional)</label><input id="pu2" class="wide" placeholder="https://owui.example.org" autocomplete="off">
-<div class="bar"><button class="primary" id="pgo">Code erzeugen</button><span class="msg" id="pmsg" aria-live="polite"></span></div>
-<div id="pcode" class="code" hidden></div>
-<div id="plist"></div>
-</div>
-</main>
-<script>
-const $ = (id) => document.getElementById(id);
-async function check() {
-  $('state').textContent = 'Suche nach Updates …'; $('btn').disabled = true; $('msg').textContent = '';
-  try {
-    const r = await fetch('/api/update/check'); const d = await r.json();
-    $('cur').textContent = d.current;
-    if (d.error) { $('state').textContent = d.error; return; }
-    if (!d.update_available) { $('state').textContent = 'Aktuell – neueste Version ist ' + d.latest + '.'; return; }
-    $('state').textContent = 'Version ' + d.latest + ' ist verfügbar.';
-    if (d.can_apply) { $('btn').disabled = false; }
-    else { $('msg').textContent = 'Für Updates per Klick im Stack PORTAINER_URL und PORTAINER_API_TOKEN setzen (Portainer → My account → Access tokens, siehe docs/portainer.md). Sonst in Portainer „Pull and redeploy“.'; }
-  } catch (e) { $('state').textContent = 'Update-Prüfung fehlgeschlagen.'; }
-}
-$('recheck').onclick = check;
-$('btn').onclick = async () => {
-  $('btn').disabled = true; $('msg').textContent = 'Update wird gestartet …';
-  const r = await fetch('/api/update/apply', {method: 'POST', headers: {'X-OWUI-Ink': '1'}});
-  const d = await r.json().catch(() => ({}));
-  if (r.status !== 202) { $('msg').textContent = d.detail || 'Update fehlgeschlagen.'; $('btn').disabled = false; return; }
-  $('msg').textContent = d.message + ' Die Seite lädt danach automatisch neu.';
-  const t0 = Date.now();
-  const wait = setInterval(async () => {
-    try { const h = await (await fetch('/health', {cache: 'no-store'})).json();
-      if (Date.now() - t0 > 15000 && h.status === 'ok') { clearInterval(wait); location.reload(); } } catch (e) {}
-  }, 3000);
-};
-check();
+<div class="app">
+  <aside class="side" aria-label="Navigation">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◆</span>
+      <div><b>OWUI Ink</b><small id="hubver">Hub</small></div>
+    </div>
+    <nav id="nav">
+      <a href="#uebersicht" data-s="uebersicht"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Übersicht</span></a>
+      <a href="#geraet" data-s="geraet"><svg viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M9.5 18.5h5"/></svg><span>Gerät</span></a>
+      <a href="#inhalte" data-s="inhalte"><svg viewBox="0 0 24 24"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H11v17H5.5A1.5 1.5 0 0 1 4 18.5zM13 3h5.5A1.5 1.5 0 0 1 20 4.5v14a1.5 1.5 0 0 1-1.5 1.5H13z"/></svg><span>Inhalte</span></a>
+      <a href="#werkstatt" data-s="werkstatt" hidden><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.4 1.4 0 0 0 2 2l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.1-.6-.6-2.1z"/></svg><span>Werkstatt</span></a>
+      <a href="#einrichtung" data-s="einrichtung"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>Einrichtung</span></a>
+      <a href="#system" data-s="system"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>System</span></a>
+    </nav>
+    <a class="devstat" id="devstat" href="#geraet"><span class="pill" id="devpill">Gerät</span><small id="devseen">noch keine Meldung</small></a>
+  </aside>
 
-// Schnellstart-Kacheln
-const QDEF = [
-  {label: 'Nachrichten', prompt: 'Was sind die wichtigsten Nachrichten von heute? Fasse die 5 wichtigsten Meldungen kurz zusammen, mit Quelle.', web: true, edit: false},
-  {label: 'Wetter heute', prompt: 'Wie wird das Wetter heute und morgen bei mir? Kurz, mit Temperaturen und Regenrisiko.', web: true, edit: false},
-  {label: 'Übersetzen', prompt: 'Übersetze ins Englische: ', web: false, edit: true},
-  {label: 'Einfach erklärt', prompt: 'Erkläre mir einfach und kurz: ', web: false, edit: true}];
-let quick = [];
-function qrender() {
-  const box = $('qrows'); box.textContent = '';
-  quick.forEach((q, i) => {
-    const row = document.createElement('div'); row.className = 'row';
-    const left = document.createElement('div');
-    const label = Object.assign(document.createElement('input'), {type: 'text', maxLength: 40, value: q.label, placeholder: 'Name der Kachel'});
-    label.oninput = () => { q.label = label.value; };
-    const prompt = Object.assign(document.createElement('textarea'), {maxLength: 1000, value: q.prompt, placeholder: 'Frage an den Assistenten'});
-    prompt.oninput = () => { q.prompt = prompt.value; };
-    const opts = document.createElement('div');
-    for (const [k, t] of [['web', 'Websuche'], ['edit', 'erst bearbeiten']]) {
-      const l = document.createElement('label'); const c = Object.assign(document.createElement('input'), {type: 'checkbox', checked: q[k]});
-      c.onchange = () => { q[k] = c.checked; }; l.append(c, ' ' + t); opts.append(l);
-    }
-    left.append(label, prompt, opts);
-    const tools = document.createElement('div'); tools.className = 'tools';
-    const btn = (txt, title, fn, off) => { const b = Object.assign(document.createElement('button'), {textContent: txt, title, disabled: off}); b.onclick = fn; tools.append(b); };
-    btn('↑', 'nach oben', () => { [quick[i - 1], quick[i]] = [quick[i], quick[i - 1]]; qrender(); }, i === 0);
-    btn('↓', 'nach unten', () => { [quick[i + 1], quick[i]] = [quick[i], quick[i + 1]]; qrender(); }, i === quick.length - 1);
-    btn('✕', 'löschen', () => { quick.splice(i, 1); qrender(); });
-    row.append(left, tools); box.append(row);
-  });
-  $('qadd').disabled = quick.length >= 8;
-}
-async function qload() {
-  try { const d = await (await fetch('/api/device/quick')).json();
-    quick = (d.actions || QDEF).map((q) => ({...q})); $('qmsg').textContent = d.error || (d.actions ? '' : 'Vorgaben – noch nichts gespeichert.');
-  } catch (e) { quick = QDEF.map((q) => ({...q})); $('qmsg').textContent = 'Konnte Kacheln nicht laden.'; }
-  qrender();
-}
-async function qput(body, done) {
-  $('qmsg').textContent = 'Speichere …';
-  const r = await fetch('/api/device/quick', {method: 'PUT', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify(body)});
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { $('qmsg').textContent = d.detail || 'Speichern fehlgeschlagen.'; return; }
-  quick = (d.actions || QDEF).map((q) => ({...q})); qrender(); $('qmsg').textContent = done;
-}
-$('qadd').onclick = () => { if (quick.length < 8) { quick.push({label: '', prompt: '', web: false, edit: false}); qrender(); } };
-$('qsave').onclick = () => qput({actions: quick}, 'Gespeichert. Das Gerät übernimmt die Kacheln beim nächsten Verbinden.');
-$('qreset').onclick = () => qput({actions: null}, 'Vorgaben wiederhergestellt.');
-qload();
+  <main id="main">
+    <!-- Übersicht -->
+    <section id="s-uebersicht" data-section>
+      <header class="page-head"><div><h1>Übersicht</h1><p>Dein OWUI Ink auf einen Blick.</p></div></header>
+      <div class="tiles">
+        <a class="tile" href="#geraet"><div class="tile-head"><span>Gerät</span><span class="pill" id="o-dev-pill">–</span></div>
+          <b id="o-dev">Noch keine Meldung</b><small id="o-dev-sub">Sobald das Gerät gekoppelt ist, meldet es sich hier.</small></a>
+        <a class="tile" href="#system"><div class="tile-head"><span>OpenWebUI</span><span class="pill" id="o-owui-pill">–</span></div>
+          <b id="o-owui">Noch nicht geprüft</b><small id="o-owui-sub">Verbindung, Schlüssel, Sprache und Modelle prüfen.</small></a>
+        <a class="tile" href="#system"><div class="tile-head"><span>Hub</span><span class="pill" id="o-hub-pill">–</span></div>
+          <b id="o-hub">Version …</b><small id="o-hub-sub">Suche nach Updates …</small></a>
+        <a class="tile" href="#werkstatt" id="o-werk-tile" hidden><div class="tile-head"><span>Werkstatt</span><span class="pill" id="o-werk-pill">–</span></div>
+          <b id="o-werk">–</b><small id="o-werk-sub"></small></a>
+        <a class="tile" href="#inhalte"><div class="tile-head"><span>Bücher</span></div>
+          <b id="o-books">–</b><small>EPUB hochladen und am Gerät lesen.</small></a>
+      </div>
+      <div class="section-title">Schnell</div>
+      <div class="grid cols-2">
+        <a class="hero" href="device/"><div><b>Virtuelles Gerät öffnen</b><p>Die echte Firmware im Browser, mit Mikrofon, Tasten und Szenarien. Antworten kommen von deiner OpenWebUI.</p></div><span class="arrow">→</span></a>
+        <a class="hero" href="#inhalte/foto"><div><b>Foto für eine Frage</b><p>Am Handy ein Foto machen; es erscheint am Gerät, die nächste Frage geht mit dem Bild.</p></div><span class="arrow">→</span></a>
+      </div>
+    </section>
 
-// Gerät einstellen und eigene Wörter (Gerätebericht, siehe docs/bedienung.md)
-const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light'];
-// Standard-Assistent: Auswahl aus den Modellen der OpenWebUI (über den Geräte-Proxy des Hubs)
-async function mload() {
-  try {
-    const r = await fetch('/api/device/owui/api/models', {headers: {'X-OWUI-Ink': '1'}, cache: 'no-store'});
-    if (!r.ok) return;
-    const list = ((await r.json()).data || []).filter((m) => !(m.info && m.info.meta && m.info.meta.hidden) && m.owned_by !== 'arena');
-    const asst = (m) => !!(m.preset || (m.info && m.info.base_model_id));
-    list.sort((a, b) => (asst(b) - asst(a)) || (a.name || a.id).localeCompare(b.name || b.id, 'de'));
-    const sel = $('s_model'), keep = sel.value;
-    for (const m of list) if (![...sel.options].some((o) => o.value === m.id)) sel.append(new Option(m.name || m.id, m.id));
-    sel.value = keep;
-  } catch (e) { /* ohne Modellliste bleibt nur „wie am Gerät gewählt“ */ }
-}
-let report = null, words = [];
-function dshow(st) {
-  for (const k of DKEYS) {
-    const el = $('s_' + k); if (!el || st[k] === undefined) continue;
-    if (el.type === 'checkbox') el.checked = st[k]; else el.value = st[k];
-  }
-  for (const k of ['light', 'warmth', 'volume']) $('v_' + k).textContent = $('s_' + k).value + ' %';
-  if (st.model) {
-    const sel = $('s_model');
-    if (![...sel.options].some((o) => o.value === st.model)) sel.append(new Option(st.model, st.model));
-    sel.value = st.model;
-  }
-}
-for (const k of ['light', 'warmth', 'volume']) $('s_' + k).oninput = () => { $('v_' + k).textContent = $('s_' + k).value + ' %'; };
-function ago(t) {
-  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
-  return s < 90 ? 'gerade eben' : s < 5400 ? 'vor ' + Math.round(s / 60) + ' min' : new Date(t * 1000).toLocaleString('de-DE');
-}
-async function rload() {
-  try {
-    const [r, d] = await Promise.all([(await fetch('/api/device/report', {cache: 'no-store'})).json(),
-                                      (await fetch('/api/device/settings', {cache: 'no-store'})).json()]);
-    report = r;
-    if (r.seen) {
-      $('devinfo').textContent = 'Zuletzt gemeldet ' + ago(r.at) + (r.version ? ' · Firmware ' + r.version : '') +
-        '. Neue Werte übernimmt das Gerät beim nächsten Abgleich; was danach am Gerät eingestellt wird, gilt weiter.';
-      dshow(r.settings);
-    } else if (d.settings) dshow(d.settings);
-    else dshow({light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true});
-    words = r.words || [];
-    wrender();
-    if (r.pending) $('wmsg').textContent = 'Löschung wartet auf das Gerät.';
-  } catch (e) { $('devinfo').textContent = 'Konnte den Gerätestand nicht laden.'; }
-}
-$('dsave').onclick = async () => {
-  const body = {};
-  for (const k of DKEYS) { const el = $('s_' + k); body[k] = el.type === 'checkbox' ? el.checked : Number(el.value); }
-  if ($('s_model').value) body.model = $('s_model').value;
-  $('dmsg').textContent = 'Sende …';
-  const r = await fetch('/api/device/settings', {method: 'PUT', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify(body)});
-  const d = await r.json().catch(() => ({}));
-  $('dmsg').textContent = r.ok ? 'Gesendet. Das Gerät übernimmt die Werte beim nächsten Abgleich.' : (d.detail || 'Senden fehlgeschlagen.');
-};
-function wrender() {
-  const f = $('wfilter').value.trim().toLocaleLowerCase('de-DE');
-  const box = $('wlist'); box.textContent = '';
-  const shown = words.filter(([w]) => !f || w.toLocaleLowerCase('de-DE').includes(f));
-  for (const [w, n] of shown) {
-    const chip = document.createElement('span');
-    const x = Object.assign(document.createElement('button'), {textContent: '✕', title: w + ' vergessen'});
-    x.onclick = () => wforget({words: [w]}, '„' + w + '“ wird vergessen.');
-    chip.append(w, ' ', Object.assign(document.createElement('small'), {textContent: '×' + n}), x);
-    box.append(chip);
-  }
-  if (!words.length) box.textContent = report && report.seen ? 'Noch keine eigenen Wörter.' : '';
-  $('wall').disabled = !words.length;
-  if (report && report.seen) $('wmsg').textContent = words.length + ' Wörter, ' + (report.pairs || 0) + ' Wortfolgen';
-}
-$('wfilter').oninput = wrender;
-async function wforget(body, msg) {
-  const r = await fetch('/api/device/words/forget', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify(body)});
-  if (!r.ok) { $('wmsg').textContent = 'Löschen fehlgeschlagen.'; return; }
-  await rload();
-  $('wmsg').textContent = msg + ' Das Gerät setzt es beim nächsten Abgleich um.';
-}
-$('wall').onclick = () => { if (confirm('Alle eigenen Wörter und Wortfolgen auf dem Gerät vergessen?')) wforget({all: true}, 'Alle Wörter werden vergessen.'); };
-async function bload() {
-  try {
-    const d = await (await fetch('/api/books', {cache: 'no-store'})).json();
-    const box = $('blist'); box.textContent = '';
-    for (const b of d.books) {
-      const row = document.createElement('div'); row.className = 'row';
-      const info = document.createElement('div');
-      info.append(Object.assign(document.createElement('b'), {textContent: b.title || b.file || b.id}),
-                  Object.assign(document.createElement('small'), {textContent: [b.author, b.chapters.length + ' Kapitel'].filter(Boolean).join(' · ')}));
-      const del = Object.assign(document.createElement('button'), {textContent: 'Löschen'});
-      del.onclick = async () => {
-        if (!confirm('„' + (b.title || b.id) + '“ aus dem Hub löschen?')) return;
-        await fetch('/api/books/' + b.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
-        bload();
-      };
-      row.append(info, del); box.append(row);
-    }
-    if (!d.books.length) box.textContent = '';
-  } catch (e) { $('bmsg').textContent = 'Bücherliste nicht erreichbar.'; }
-}
-async function pload() {
-  try {
-    const d = await (await fetch('/api/pair', {cache: 'no-store'})).json();
-    if (!$('pu1').value) $('pu1').value = d.url_primary || '';
-    if (!$('pu2').value) $('pu2').value = d.url_secondary || '';
-    if (!d.key_set) $('pmsg').textContent = 'Im Hub ist kein API-Schlüssel gesetzt (OWUI_API_KEY).';
-    if (!$('pcode').hidden && !d.code_active) { $('pcode').hidden = true; clearInterval(ptimer); $('pmsg').textContent = 'Code verwendet oder abgelaufen.'; }
-    const box = $('plist'); box.textContent = '';
-    for (const dev of d.devices) {
-      const row = document.createElement('div'); row.className = 'row';
-      const info = document.createElement('div');
-      info.append(Object.assign(document.createElement('b'), {textContent: dev.name}),
-                  Object.assign(document.createElement('small'), {textContent: 'gekoppelt ' + new Date(dev.created * 1000).toLocaleString('de-DE')}));
-      const del = Object.assign(document.createElement('button'), {textContent: 'Entfernen'});
-      del.onclick = async () => {
-        if (!confirm('„' + dev.name + '“ entfernen? Das Gerät kommt dann nicht mehr an Bücher, Fotos und Einstellungen im Hub.')) return;
-        await fetch('/api/pair/devices/' + dev.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
-        pload();
-      };
-      row.append(info, del); box.append(row);
-    }
-  } catch (e) { $('pmsg').textContent = 'Kopplung nicht erreichbar.'; }
-}
-let ptimer = null;
-$('pgo').onclick = async () => {
-  const r = await fetch('/api/pair/code', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
-    body: JSON.stringify({url_primary: $('pu1').value, url_secondary: $('pu2').value})});
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { $('pmsg').textContent = d.detail || 'Code konnte nicht erzeugt werden.'; return; }
-  $('pcode').hidden = false; $('pcode').textContent = d.code.slice(0, 3) + ' ' + d.code.slice(3);
-  let left = d.expires_in; clearInterval(ptimer);
-  const tick = () => {
-    $('pmsg').textContent = left > 0 ? 'Gültig noch ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' min, nur einmal verwendbar.' : 'Code abgelaufen.';
-    if (left <= 0) { $('pcode').hidden = true; clearInterval(ptimer); }
-    if (left % 5 === 0) pload();
-    left--;
-  };
-  tick(); ptimer = setInterval(tick, 1000);
-};
-$('stgo').onclick = async () => {
-  $('stmsg').textContent = 'Prüfe …'; $('stlist').textContent = ''; $('stgo').disabled = true;
-  try {
-    const r = await fetch('/api/selftest', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({ask: $('stask').checked})});
-    const d = await r.json();
-    if (!r.ok) { $('stmsg').textContent = d.detail || 'Prüfung fehlgeschlagen.'; return; }
-    for (const c of d.checks) {
-      const row = document.createElement('div'); row.className = 'row';
-      const info = document.createElement('div');
-      info.append(Object.assign(document.createElement('b'), {textContent: (c.ok === true ? '✓ ' : c.ok === false ? '✗ ' : '– ') + c.label}),
-                  Object.assign(document.createElement('small'), {textContent: c.detail + (c.ms != null ? ' · ' + c.ms + ' ms' : '')}));
-      row.append(info); $('stlist').append(row);
-    }
-    $('stmsg').textContent = d.ok ? 'Alles bereit für das Gerät.' : 'Es fehlt noch etwas – siehe ✗.';
-    $('spmodels').textContent = '';
-    (d.models || []).forEach((m, i) => {
-      const l = document.createElement('label'); l.style.fontSize = '14px';
-      const cb = Object.assign(document.createElement('input'), {type: 'checkbox', value: m.id, checked: i < 2});
-      l.append(cb, ' ' + m.name); $('spmodels').append(l);
-    });
-    $('stspeed').hidden = !(d.models || []).length;
-  } catch (e) { $('stmsg').textContent = 'Hub nicht erreichbar.'; }
-  finally { $('stgo').disabled = false; }
-};
-$('spgo').onclick = async () => {
-  const ids = [...$('spmodels').querySelectorAll('input:checked')].map((c) => c.value).slice(0, 4);
-  if (!ids.length) { $('spmsg').textContent = 'Bitte mindestens ein Modell wählen.'; return; }
-  $('spmsg').textContent = 'Messe ' + ids.length + (ids.length > 1 ? ' Modelle nacheinander …' : ' Modell …'); $('splist').textContent = ''; $('spgo').disabled = true;
-  try {
-    const r = await fetch('/api/selftest/speed', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({models: ids})});
-    const d = await r.json();
-    if (!r.ok) { $('spmsg').textContent = d.detail || 'Messung fehlgeschlagen.'; return; }
-    const s = (ms) => ms == null ? '–' : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1).replace('.', ',') + ' s';
-    const names = Object.fromEntries([...$('spmodels').querySelectorAll('label')].map((l) => [l.firstChild.value, l.textContent.trim()]));
-    const best = Math.min(...d.results.filter((x) => x.first_ms != null).map((x) => x.first_ms));
-    for (const x of d.results) {
-      const row = document.createElement('div'); row.className = 'row';
-      const info = document.createElement('div');
-      info.append(Object.assign(document.createElement('b'), {textContent: (x.ok === false ? '✗ ' : x.ok === null ? '– ' : '') + (names[x.model] || x.model) + (x.first_ms === best && d.results.length > 1 ? ' – am schnellsten' : '')}),
-                  Object.assign(document.createElement('small'), {textContent: x.detail}));
-      const t = Object.assign(document.createElement('small'), {textContent: 'erstes Wort ' + s(x.first_ms) + ' · fertig ' + s(x.total_ms)});
-      row.append(info, t); $('splist').append(row);
-    }
-    $('spmsg').textContent = '';
-  } catch (e) { $('spmsg').textContent = 'Hub nicht erreichbar.'; }
-  finally { $('spgo').disabled = false; }
-};
-$('bup').onclick = () => $('bfile').click();
-$('bfile').onchange = async () => {
-  for (const f of $('bfile').files) {
-    $('bmsg').textContent = '„' + f.name + '“ wird umgewandelt …';
-    const r = await fetch('/api/books', {method: 'POST', headers: {'Content-Type': 'application/epub+zip', 'X-Filename': encodeURIComponent(f.name), 'X-OWUI-Ink': '1'}, body: f});
-    const d = await r.json().catch(() => ({}));
-    $('bmsg').textContent = r.ok ? '„' + d.title + '“ hinzugefügt (' + d.chapters + ' Kapitel).' : (d.detail || 'Hochladen fehlgeschlagen.');
-  }
-  $('bfile').value = '';
-  bload();
-};
-const WSTATE = {wartet: '⏳', arbeitet: '⚙️', 'prüft': '🧪', bereit: '✅', fehlgeschlagen: '✗', 'übernimmt': '⬆️', 'übernommen': '✔', verworfen: '–'};
-let wsel = null, wes = null;
-async function wapi(path, opt = {}) {
-  const r = await fetch('/api/werkstatt/' + path, {...opt, headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, cache: 'no-store'});
-  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(d.detail || r.status), {status: r.status}); }
-  return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();
-}
-async function wload() {
-  let d;
-  try { d = await wapi('tasks'); } catch (e) { $('werk').hidden = e.status === 404; if (e.status !== 404) $('wmsg').textContent = 'Werkstatt: ' + e.message; return; }
-  $('werk').hidden = false;
-  const list = $('wlist2'); list.textContent = '';
-  for (const t of d.tasks) {
-    const row = document.createElement('div'); row.className = 'row' + (t.id === wsel ? ' sel' : '');
-    const a = document.createElement('div'); const b = document.createElement('b'); b.textContent = `#${t.id} ${t.title}`;
-    const sm = document.createElement('small'); sm.textContent = `${WSTATE[t.state] || ''} ${t.state}${t.detail ? ' – ' + t.detail : ''}`;
-    a.append(b, sm); const c = document.createElement('small'); c.textContent = d.preview === t.id ? 'in der Vorschau' : '';
-    row.append(a, c); row.onclick = () => wopen(t.id); list.append(row);
-  }
-  if (wsel) wshow(await wapi('tasks/' + wsel + '?log=200'));
-}
-function wopen(id) {
-  wsel = id; if (wes) wes.close();
-  wes = new EventSource('/api/werkstatt/tasks/' + id + '/events');  // Browser schickt die Hub-Anmeldung mit
-  let pending = null;
-  const refresh = () => { clearTimeout(pending); pending = setTimeout(wload, 300); };
-  wes.addEventListener('task', refresh); wes.addEventListener('line', refresh);
-  wload();
-}
-function wshow(t) {
-  const el = $('wdetail'); el.hidden = false; el.textContent = '';
-  const h = document.createElement('h3'); h.style.cssText = 'margin:14px 0 4px;font-size:15px'; h.textContent = `#${t.id} ${t.title} – ${t.state}`;
-  el.append(h);
-  if (t.summary) { const p = document.createElement('p'); p.textContent = t.summary; el.append(p); }
-  if (t.files.length) { const p = document.createElement('p'); p.className = 'msg';
-    p.textContent = `${t.files_total} Datei(en), +${t.add} −${t.del}: ` + t.files.map(f => f.path).join(', ') + (t.tests_changed ? ' · ⚠ Tests geändert' : ''); el.append(p); }
-  if (t.checks.length) { const c = document.createElement('div'); c.className = 'checks';
-    for (const x of t.checks) { const s = document.createElement('span'); s.textContent = `${x.ok ? '✓' : '✗'} ${x.stage} (${x.secs} s)`; c.append(s); } el.append(c); }
-  const log = document.createElement('pre'); log.textContent = t.log.join('\n') + (t.check_log ? '\n\n' + t.check_log : ''); el.append(log);
-  const bar = document.createElement('div'); bar.className = 'bar';
-  const btn = (label, fn, primary) => { const b = document.createElement('button'); b.textContent = label; if (primary) b.className = 'primary'; b.onclick = fn; bar.append(b); };
-  const act = (path, body) => async () => { try { await wapi(path, {method: 'POST', body: JSON.stringify(body || {})}); wload(); } catch (e) { $('wmsg').textContent = e.message; } };
-  if (t.actions.includes('accept')) btn('Übernehmen', () => { if (confirm('Änderung nach main übernehmen und als Update fürs Gerät bauen?')) act(`tasks/${t.id}/accept`)(); }, true);
-  if (t.actions.includes('message')) btn('Nachbessern …', () => { const x = prompt('Was soll der Agent noch ändern?'); if (x) act(`tasks/${t.id}/message`, {text: x})(); });
-  if (t.actions.includes('discard')) btn('Verwerfen', act(`tasks/${t.id}/discard`));
-  if (t.actions.includes('abort')) btn('Abbrechen', act(`tasks/${t.id}/abort`));
-  if (t.actions.includes('revert')) btn('Zurücknehmen', () => { if (confirm('Diese Änderung mit einer neuen Aufgabe zurücknehmen?')) act(`revert/${t.id}`)(); });
-  if (t.preview) { const a = document.createElement('a'); a.className = 'btn'; a.href = 'vorschau/'; a.target = '_blank'; a.textContent = 'Vorschau öffnen'; bar.append(a); }
-  if (t.files.length) btn('Ganzer Diff', async () => { log.textContent = await wapi(`tasks/${t.id}/diff`); });
-  el.append(bar);
-}
-$('wgo').onclick = async () => {
-  const text = $('wtext').value.trim(); if (!text) return;
-  $('wgo').disabled = true;
-  try { const t = await wapi('tasks', {method: 'POST', body: JSON.stringify({text})}); $('wtext').value = ''; $('wmsg').textContent = 'Auftrag angenommen'; wopen(t.id); }
-  catch (e) { $('wmsg').textContent = e.message; }
-  $('wgo').disabled = false;
-};
-wload();
-mload().then(rload);
-bload();
-pload();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { rload(); bload(); } });
-</script>
+    <!-- Gerät -->
+    <section id="s-geraet" data-section hidden>
+      <header class="page-head"><div><h1>Gerät</h1><p id="devinfo">Einstellungen, Schnellstart-Kacheln und eigene Wörter. Das Gerät übernimmt Änderungen beim nächsten Abgleich.</p></div>
+        <div class="seg" role="tablist" data-tabs="geraet"><button role="tab" data-t="einstellungen">Einstellungen</button><button role="tab" data-t="schnellstart">Schnellstart</button><button role="tab" data-t="woerter">Eigene Wörter</button></div></header>
+
+      <div data-tab="einstellungen">
+        <div class="grid cols-2">
+          <div class="card"><div class="card-head"><h2>Anzeige &amp; Licht</h2></div>
+            <div class="stack">
+              <div class="field"><span>Licht</span><div class="range"><input type="range" id="s_light" min="0" max="100" step="10" aria-label="Licht"><output id="v_light"></output></div></div>
+              <div class="field"><span>Lichtfarbe <span class="hint">kalt → warm</span></span><div class="range"><input type="range" id="s_warmth" min="0" max="100" step="10" aria-label="Lichtfarbe"><output id="v_warmth"></output></div></div>
+              <div class="field"><span>Schrift</span><div class="seg" id="s_font" role="radiogroup" aria-label="Schrift"><button type="button" data-v="0">klein</button><button type="button" data-v="1">normal</button><button type="button" data-v="2">groß</button></div></div>
+              <label class="switch"><input type="checkbox" id="s_dock_light"> Licht an, solange es im Dock steht</label>
+            </div></div>
+          <div class="stack">
+            <div class="card"><div class="card-head"><h2>Ton</h2></div>
+              <div class="field"><span>Lautstärke</span><div class="range"><input type="range" id="s_volume" min="0" max="100" step="10" aria-label="Lautstärke"><output id="v_volume"></output></div></div></div>
+            <div class="card"><div class="card-head"><h2>Energie <span class="sub">im Akkubetrieb</span></h2></div>
+              <div class="grid cols-2" style="gap:12px">
+                <label class="field"><span>Licht aus</span><select class="input" id="s_light_off_s"><option value="0">nie</option><option value="15">nach 15 s</option><option value="30">nach 30 s</option><option value="60">nach 1 min</option><option value="300">nach 5 min</option></select></label>
+                <label class="field"><span>Standby</span><select class="input" id="s_sleep_min"><option value="0">nie</option><option value="2">nach 2 min</option><option value="5">nach 5 min</option><option value="15">nach 15 min</option><option value="30">nach 30 min</option></select></label>
+              </div></div>
+          </div>
+        </div>
+        <div class="card"><div class="card-head"><h2>Assistent</h2></div>
+          <label class="field"><span>Standard-Assistent <span class="hint">gilt sofort, wenn kein Gespräch läuft, sonst ab dem nächsten neuen Chat</span></span>
+            <select class="input" id="s_model"><option value="">wie am Gerät gewählt</option></select></label></div>
+        <div class="savebar" id="dbar"><span id="dstate" class="muted small">Keine Änderungen</span><button class="btn primary" id="dsave" disabled>An das Gerät senden</button></div>
+      </div>
+
+      <div data-tab="schnellstart" hidden>
+        <div class="card"><div class="card-head"><div><h2>Schnellstart-Kacheln</h2><p class="muted small">Kacheln im leeren Gespräch: ein Tipp stellt die Frage. „Erst bearbeiten“ öffnet den Text in der Tastatur, z. B. „Übersetze ins Englische: “.</p></div><span class="badge num" id="qcount">0/8</span></div>
+          <div id="qrows" class="qgrid"></div>
+          <div class="row" style="margin-top:16px"><button class="btn" id="qadd">+ Kachel</button><span class="spacer"></span><button class="btn ghost" id="qreset">Vorgaben</button><button class="btn primary" id="qsave">Speichern</button></div>
+        </div>
+      </div>
+
+      <div data-tab="woerter" hidden>
+        <div class="card"><div class="card-head"><div><h2>Eigene Wörter</h2><p class="muted small">Wörter, die das Gerät aus deinen Fragen gelernt hat und bei den Wortvorschlägen zuerst anbietet. Mit ✕ vergisst es ein Wort samt seinen Wortfolgen.</p></div><span class="badge num" id="wcount">0</span></div>
+          <div class="row" style="margin-bottom:14px"><input class="input" id="wfilter" type="search" placeholder="Wort suchen" style="max-width:320px"><span class="spacer"></span><button class="btn danger sm" id="wall">Alle vergessen</button></div>
+          <div id="wlist" class="chips"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inhalte -->
+    <section id="s-inhalte" data-section hidden>
+      <header class="page-head"><div><h1>Inhalte</h1><p>Bücher zum Lesen und Fotos für Fragen ans Gerät schicken.</p></div>
+        <div class="seg" role="tablist" data-tabs="inhalte"><button role="tab" data-t="buecher">Bücher</button><button role="tab" data-t="foto">Foto</button></div></header>
+      <div data-tab="buecher">
+        <div class="card">
+          <label class="drop" id="bdrop"><input id="bfile" type="file" accept=".epub,application/epub+zip" multiple class="sr">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <b>EPUB hierher ziehen oder auswählen</b><span>ohne Kopierschutz · der Hub wandelt in Kapitel um · Lesestand bleibt am Gerät</span></label>
+          <div id="blist" class="list" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <div data-tab="foto" hidden>
+        <div class="card photo-card">
+          <div class="qr" id="pqr" aria-label="QR-Code zur Foto-Seite"></div>
+          <div><h2>Foto für eine Frage</h2>
+            <p class="muted" style="margin:8px 0 16px">QR-Code mit dem Handy scannen, Foto machen – es erscheint am Gerät. Die nächste Frage geht mit dem Bild an ein Modell, das Bilder ansehen kann.</p>
+            <div class="row"><a class="btn primary" href="photo.html">Foto-Seite öffnen</a><code id="purl"></code></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Werkstatt -->
+    <section id="s-werkstatt" data-section hidden>
+      <header class="page-head"><div><h1>Werkstatt</h1><p>Aufträge an den Coding-Agenten auf deinem Server – eigene KI, keine Cloud. Geprüfte Änderungen erscheinen sofort in der <a href="vorschau/" target="_blank">Vorschau</a>, aufs Gerät kommen sie erst nach „Übernehmen“.</p></div>
+        <span class="pill" id="wstat">–</span></header>
+      <div class="werk">
+        <div class="werk-list">
+          <div class="card">
+            <label class="field"><span>Neuer Auftrag</span><textarea class="input" id="wtext" rows="3" placeholder="z. B.: Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“"></textarea></label>
+            <div class="row" style="margin-top:10px"><span class="muted tiny"><kbd>Strg</kbd> + <kbd>Enter</kbd> sendet</span><span class="spacer"></span><button class="btn primary" id="wgo">Auftrag geben</button></div>
+          </div>
+          <div class="card" style="padding:8px 20px"><div id="wtasks" class="list"></div></div>
+        </div>
+        <div class="werk-detail card" id="wdetail"><div class="empty"><b>Kein Auftrag gewählt</b>Wähle links einen Auftrag oder gib einen neuen.</div></div>
+      </div>
+    </section>
+
+    <!-- Einrichtung -->
+    <section id="s-einrichtung" data-section hidden>
+      <header class="page-head"><div><h1>Einrichtung</h1><p>Ein neues Gerät mit dem Hub koppeln. Es bekommt die Adressen deiner OpenWebUI, den API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p></div></header>
+      <div class="card steps">
+        <div class="step"><span class="n">1</span><div class="grow"><h3>Adressen eintragen</h3><p class="muted small">Unter diesen Adressen erreicht das Gerät deine OpenWebUI – nicht die interne Docker-Adresse.</p>
+          <div class="grid cols-2" style="margin-top:12px;gap:12px">
+            <label class="field"><span>OpenWebUI zu Hause</span><input id="pu1" class="input" placeholder="http://192.168.1.10:3000" autocomplete="off"></label>
+            <label class="field"><span>Unterwegs <span class="hint">optional</span></span><input id="pu2" class="input" placeholder="https://owui.example.org" autocomplete="off"></label>
+          </div></div></div>
+        <div class="step"><span class="n">2</span><div class="grow"><h3>Code erzeugen</h3><p class="muted small">Der Code gilt einige Minuten und nur einmal.</p>
+          <div class="row" style="margin-top:12px"><button class="btn primary" id="pgo">Code erzeugen</button><span class="muted small" id="pmsg" aria-live="polite"></span></div>
+          <div class="paircode" id="pbox" hidden><span class="code num" id="pcode"></span><span class="pill" id="pleft"></span><button class="btn sm" id="pcopy">Kopieren</button></div></div></div>
+        <div class="step"><span class="n">3</span><div class="grow"><h3>Am Gerät eingeben</h3><p class="muted small">Auf der Einrichtungsseite des Geräts „Mit Hub koppeln“ wählen, Hub-Adresse und Code eingeben.</p></div></div>
+      </div>
+      <div class="section-title">Gekoppelte Geräte</div>
+      <div class="card" style="padding:8px 22px"><div id="plist" class="list"></div></div>
+    </section>
+
+    <!-- System -->
+    <section id="s-system" data-section hidden>
+      <header class="page-head"><div><h1>System</h1><p>Hub-Version, Verbindung zur OpenWebUI und Geschwindigkeit der Modelle.</p></div></header>
+      <div class="card"><div class="card-head"><div><h2>Hub <span class="num" id="cur">…</span></h2><p class="muted small" id="ustate">Suche nach Updates …</p></div>
+        <div class="row"><button class="btn" id="recheck">Erneut prüfen</button><button class="btn primary" id="btn" disabled>Jetzt aktualisieren</button></div></div>
+        <div class="note warn" id="umsg" hidden></div>
+        <p class="muted small" style="margin-top:10px">Firmware-Updates fürs Gerät: Manifest unter <a href="api/ota/manifest"><code>/api/ota/manifest</code></a>.</p></div>
+
+      <div class="card"><div class="card-head"><div><h2>Verbindung prüfen</h2><p class="muted small">Erreichbarkeit, API-Schlüssel, Modelle, Bildfähigkeit, Spracherkennung, Sprachausgabe, Verlauf und Notizen – genau das, was das Gerät braucht.</p></div></div>
+        <div class="row"><button class="btn primary" id="stgo">Jetzt prüfen</button><label class="switch"><input type="checkbox" id="stask"> mit Testfrage an ein Modell</label><span class="muted small" id="stmsg" aria-live="polite"></span></div>
+        <div id="stlist" class="list" style="margin-top:10px"></div>
+        <div id="stspeed" hidden><hr class="line"><h3 style="font-size:15px">Geschwindigkeit vergleichen</h3>
+          <p class="muted small" style="margin:4px 0 12px">Jedes gewählte Modell bekommt dieselbe Frage („Warum ist der Himmel blau?“). Gemessen: Zeit bis zum ersten Wort und bis zur fertigen Antwort. Am Gerät kommen Netz und Anzeige dazu.</p>
+          <div id="spmodels" class="row"></div>
+          <div class="row" style="margin-top:12px"><button class="btn" id="spgo">Vergleichen</button><span class="muted small" id="spmsg" aria-live="polite"></span></div>
+          <div id="splist" class="bars"></div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog class="dlg" id="dlg"><form method="dialog"><h2 id="dlg-t"></h2><p id="dlg-p"></p>
+  <textarea class="input" id="dlg-in" rows="3" hidden></textarea>
+  <div class="row"><button class="btn" value="no" id="dlg-no">Abbrechen</button><button class="btn primary" value="ok" id="dlg-ok">OK</button></div></form></dialog>
+
+<script src="vendor/qrcode.js"></script>
+<script src="hub.js"></script>
 </body>
 </html>

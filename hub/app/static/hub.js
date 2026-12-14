@@ -1,0 +1,531 @@
+// OWUI Ink Hub – Oberfläche: Navigation, Bereiche, Aufrufe an die Hub-API (unverändert, siehe hub/app/main.py)
+'use strict';
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- Hilfen
+// Element bauen: h('div', {class: 'x', onclick: fn}, 'Text', kind, …) – Texte immer als Text, nie als HTML
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k === 'value') el.value = v;   // Textfelder kennen value nur als Eigenschaft
+    else if (k in el && typeof v !== 'string') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c);
+  return el;
+}
+async function api(path, opt = {}) {
+  const headers = {'X-OWUI-Ink': '1', ...(opt.headers || {})};
+  let body = opt.body;
+  if (body && typeof body === 'object' && !(body instanceof Blob)) { body = JSON.stringify(body); headers['Content-Type'] = 'application/json'; }
+  const r = await fetch(path, {method: opt.method || 'GET', headers, body, cache: 'no-store'});
+  const type = r.headers.get('content-type') || '';
+  const data = type.includes('json') ? await r.json().catch(() => ({})) : await r.text();
+  if (!r.ok) throw Object.assign(new Error((data && data.detail) || `Fehler ${r.status}`), {status: r.status, data});
+  return data;
+}
+function toast(msg, err) {
+  const t = h('div', {class: 'toast' + (err ? ' err' : ''), role: err ? 'alert' : 'status', text: msg});
+  $('toasts').append(t);
+  setTimeout(() => t.remove(), err ? 7000 : 4000);
+}
+// Dialog statt confirm()/prompt(): ask({title, text, ok, danger, input}) → true/Text oder false
+function ask({title, text = '', ok = 'OK', danger = false, input = null}) {
+  const d = $('dlg');
+  $('dlg-t').textContent = title; $('dlg-p').textContent = text;
+  $('dlg-ok').textContent = ok; $('dlg-ok').className = 'btn primary' + (danger ? ' danger' : '');
+  const inp = $('dlg-in'); inp.hidden = input == null; inp.value = ''; inp.placeholder = input || '';
+  return new Promise((res) => {
+    d.onclose = () => res(d.returnValue === 'ok' ? (input == null ? true : inp.value.trim() || false) : false);
+    d.returnValue = ''; d.showModal(); (input == null ? $('dlg-ok') : inp).focus();
+  });
+}
+function ago(t) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
+  if (s < 90) return 'gerade eben';
+  if (s < 5400) return 'vor ' + Math.round(s / 60) + ' min';
+  if (s < 36 * 3600) return 'vor ' + Math.round(s / 3600) + ' h';
+  return new Date(t * 1000).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'});
+}
+function setPill(el, kind, text) { el.className = 'pill' + (kind ? ' ' + kind : ''); el.textContent = text; }
+const ms = (v) => v == null ? '–' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1).replace('.', ',') + ' s';
+
+// ---------------------------------------------------------------- Navigation (Hash: #bereich oder #bereich/reiter)
+const SECTIONS = ['uebersicht', 'geraet', 'inhalte', 'werkstatt', 'einrichtung', 'system'];
+const loaders = {};      // Bereich → Ladefunktion (beim ersten Öffnen und bei Rückkehr)
+let current = null;
+function route() {
+  let [s, tab] = location.hash.slice(1).split('/');
+  if (!SECTIONS.includes(s) || document.querySelector(`#nav a[data-s="${s}"]`).hidden) s = 'uebersicht';
+  for (const id of SECTIONS) $('s-' + id).hidden = id !== s;
+  for (const a of document.querySelectorAll('#nav a')) {
+    if (a.dataset.s === s) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  const tabs = document.querySelector(`[data-tabs="${s}"]`);
+  if (tabs) showTab(tabs, tab || tabs.dataset.cur || tabs.querySelector('button').dataset.t);
+  if (current !== s) { current = s; window.scrollTo(0, 0); }
+  if (loaders[s]) loaders[s]();
+}
+function showTab(tabs, t) {
+  const sec = tabs.closest('section');
+  if (!sec.querySelector(`[data-tab="${t}"]`)) t = tabs.querySelector('button').dataset.t;
+  tabs.dataset.cur = t;
+  for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-selected', b.dataset.t === t);
+  for (const p of sec.querySelectorAll('[data-tab]')) p.hidden = p.dataset.tab !== t;
+  if (loaders[sec.id.slice(2) + '/' + t]) loaders[sec.id.slice(2) + '/' + t]();
+}
+for (const tabs of document.querySelectorAll('[data-tabs]'))
+  tabs.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    history.replaceState(null, '', '#' + tabs.dataset.tabs + '/' + b.dataset.t); showTab(tabs, b.dataset.t);
+  });
+window.addEventListener('hashchange', route);
+
+// ---------------------------------------------------------------- Hub-Version und Update
+let upd = null;
+async function check() {
+  $('ustate').textContent = 'Suche nach Updates …'; $('btn').disabled = true; $('umsg').hidden = true;
+  setPill($('o-hub-pill'), 'busy', 'prüft');
+  try {
+    upd = await api('/api/update/check');
+    $('cur').textContent = upd.current; $('hubver').textContent = 'Hub ' + upd.current; $('o-hub').textContent = 'Version ' + upd.current;
+    if (upd.error) { $('ustate').textContent = upd.error; setPill($('o-hub-pill'), 'warn', 'unbekannt'); $('o-hub-sub').textContent = upd.error; return; }
+    if (!upd.update_available) {
+      $('ustate').textContent = 'Aktuell – neueste Version ist ' + upd.latest + '.';
+      setPill($('o-hub-pill'), 'ok', 'aktuell'); $('o-hub-sub').textContent = 'Neueste Version ist installiert.'; return;
+    }
+    $('ustate').textContent = 'Version ' + upd.latest + ' ist verfügbar.';
+    setPill($('o-hub-pill'), 'warn', 'Update'); $('o-hub-sub').textContent = 'Version ' + upd.latest + ' ist verfügbar.';
+    if (upd.can_apply) $('btn').disabled = false;
+    else { $('umsg').hidden = false; $('umsg').textContent = 'Für Updates per Klick im Stack PORTAINER_URL und PORTAINER_API_TOKEN setzen (Portainer → My account → Access tokens, siehe docs/portainer.md). Sonst in Portainer „Pull and redeploy“.'; }
+  } catch (e) { $('ustate').textContent = 'Update-Prüfung fehlgeschlagen.'; setPill($('o-hub-pill'), 'err', 'Fehler'); }
+}
+$('recheck').onclick = check;
+$('btn').onclick = async () => {
+  if (!await ask({title: 'Hub aktualisieren?', text: 'Portainer lädt das neue Image und startet den Hub neu. Das dauert etwa eine Minute; die Seite lädt danach von selbst neu.', ok: 'Aktualisieren'})) return;
+  $('btn').disabled = true;
+  try {
+    const d = await api('/api/update/apply', {method: 'POST'});
+    toast(d.message || 'Update gestartet.');
+    $('ustate').textContent = 'Update läuft – die Seite lädt danach automatisch neu.';
+    const t0 = Date.now();
+    const wait = setInterval(async () => {
+      try { const hl = await (await fetch('/health', {cache: 'no-store'})).json();
+        if (Date.now() - t0 > 15000 && hl.status === 'ok') { clearInterval(wait); location.reload(); } } catch (e) { /* Hub startet neu */ }
+    }, 3000);
+  } catch (e) { toast(e.message || 'Update fehlgeschlagen.', true); $('btn').disabled = false; }
+};
+
+// ---------------------------------------------------------------- Gerät: Bericht, Einstellungen, Wörter
+const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light'];
+let report = null, words = [], dsaved = null;
+function dread() {
+  const v = {};
+  for (const k of DKEYS) {
+    if (k === 'font') { v.font = Number($('s_font').dataset.v || 1); continue; }
+    const el = $('s_' + k); v[k] = el.type === 'checkbox' ? el.checked : Number(el.value);
+  }
+  if ($('s_model').value) v.model = $('s_model').value;
+  return v;
+}
+function dshow(st) {
+  for (const k of DKEYS) {
+    if (st[k] === undefined) continue;
+    if (k === 'font') { setFont(st.font); continue; }
+    const el = $('s_' + k); if (el.type === 'checkbox') el.checked = st[k]; else el.value = st[k];
+  }
+  if (st.model) {
+    const sel = $('s_model');
+    if (![...sel.options].some((o) => o.value === st.model)) sel.append(new Option(st.model, st.model));
+    sel.value = st.model;
+  }
+  dvalues(); dsaved = JSON.stringify(dread()); ddirty();
+}
+function setFont(v) {
+  $('s_font').dataset.v = v;
+  for (const b of $('s_font').querySelectorAll('button')) { b.classList.toggle('on', Number(b.dataset.v) === Number(v)); b.setAttribute('aria-checked', Number(b.dataset.v) === Number(v)); }
+}
+function dvalues() { for (const k of ['light', 'warmth', 'volume']) $('v_' + k).textContent = $('s_' + k).value + ' %'; }
+function ddirty() {
+  const dirty = dsaved !== null && JSON.stringify(dread()) !== dsaved;
+  $('dsave').disabled = !dirty; $('dbar').classList.toggle('dirty', dirty);
+  $('dstate').textContent = dirty ? 'Geänderte Werte – noch nicht gesendet' : 'Keine Änderungen';
+}
+$('s_font').onclick = (e) => { const b = e.target.closest('button'); if (b) { setFont(b.dataset.v); ddirty(); } };
+for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_light', 'model'])
+  $('s_' + k).addEventListener(k === 'light' || k === 'warmth' || k === 'volume' ? 'input' : 'change', () => { dvalues(); ddirty(); });
+$('dsave').onclick = async () => {
+  $('dsave').disabled = true;
+  try {
+    await api('/api/device/settings', {method: 'PUT', body: dread()});
+    dsaved = JSON.stringify(dread()); ddirty(); toast('Gesendet. Das Gerät übernimmt die Werte beim nächsten Abgleich.');
+  } catch (e) { toast(e.message || 'Senden fehlgeschlagen.', true); ddirty(); }
+};
+async function mload() {   // Standard-Assistent: Modelle der OpenWebUI über den Geräte-Proxy des Hubs
+  try {
+    const list = ((await api('/api/device/owui/api/models')).data || []).filter((m) => !(m.info && m.info.meta && m.info.meta.hidden) && m.owned_by !== 'arena');
+    const asst = (m) => !!(m.preset || (m.info && m.info.base_model_id));
+    list.sort((a, b) => (asst(b) - asst(a)) || (a.name || a.id).localeCompare(b.name || b.id, 'de'));
+    const sel = $('s_model'), keep = sel.value;
+    for (const m of list) if (![...sel.options].some((o) => o.value === m.id)) sel.append(new Option(m.name || m.id, m.id));
+    sel.value = keep;
+  } catch (e) { /* ohne Modellliste bleibt nur „wie am Gerät gewählt“ */ }
+}
+async function rload() {
+  try {
+    const [r, d] = await Promise.all([api('/api/device/report'), api('/api/device/settings')]);
+    report = r;
+    const fresh = r.seen && Date.now() / 1000 - r.at < 900;
+    if (r.seen) {
+      setPill($('devpill'), fresh ? 'ok' : '', fresh ? 'Gerät online' : 'Gerät');
+      $('devseen').textContent = 'zuletzt ' + ago(r.at) + (r.version ? ' · ' + r.version : '');
+      setPill($('o-dev-pill'), fresh ? 'ok' : '', fresh ? 'online' : 'zuletzt ' + ago(r.at));
+      $('o-dev').textContent = r.version ? 'Firmware ' + r.version : 'Gemeldet';
+      $('o-dev-sub').textContent = 'Zuletzt gemeldet ' + ago(r.at) + ((r.settings && r.settings.model) ? ' · ' + r.settings.model : '');
+      $('devinfo').textContent = 'Zuletzt gemeldet ' + ago(r.at) + (r.version ? ' · Firmware ' + r.version : '') + '. Neue Werte übernimmt das Gerät beim nächsten Abgleich; was danach am Gerät eingestellt wird, gilt weiter.';
+      if (!$('dbar').classList.contains('dirty')) dshow(r.settings);
+    } else {
+      setPill($('devpill'), '', 'Gerät'); setPill($('o-dev-pill'), '', 'nicht gekoppelt');
+      if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true});
+    }
+    words = r.words || []; wrender();
+  } catch (e) { $('devinfo').textContent = 'Konnte den Gerätestand nicht laden.'; }
+}
+function wrender() {
+  const f = $('wfilter').value.trim().toLocaleLowerCase('de-DE');
+  const box = $('wlist'); box.textContent = '';
+  const shown = words.filter(([w]) => !f || w.toLocaleLowerCase('de-DE').includes(f));
+  for (const [w, n] of shown)
+    box.append(h('span', {class: 'chip'}, w, h('small', {text: '×' + n}),
+      h('button', {title: w + ' vergessen', 'aria-label': w + ' vergessen', text: '✕', onclick: () => wforget({words: [w]}, '„' + w + '“ wird vergessen.')})));
+  if (!shown.length) box.append(h('div', {class: 'empty', style: 'width:100%'}, f ? 'Kein Wort passt zur Suche.' : report && report.seen ? 'Noch keine eigenen Wörter.' : 'Das Gerät hat noch nichts gemeldet.'));
+  $('wall').disabled = !words.length;
+  $('wcount').textContent = words.length + ' Wörter' + (report && report.seen ? ' · ' + (report.pairs || 0) + ' Wortfolgen' : '') + (report && report.pending ? ' · Löschung wartet' : '');
+}
+$('wfilter').oninput = wrender;
+async function wforget(body, msg) {
+  try { await api('/api/device/words/forget', {method: 'POST', body}); await rload(); toast(msg + ' Das Gerät setzt es beim nächsten Abgleich um.'); }
+  catch (e) { toast('Löschen fehlgeschlagen.', true); }
+}
+$('wall').onclick = async () => {
+  if (await ask({title: 'Alle eigenen Wörter vergessen?', text: 'Das Gerät vergisst alle gelernten Wörter und Wortfolgen. Das lässt sich nicht rückgängig machen.', ok: 'Alle vergessen', danger: true}))
+    wforget({all: true}, 'Alle Wörter werden vergessen.');
+};
+
+// ---------------------------------------------------------------- Schnellstart-Kacheln
+const QDEF = [
+  {label: 'Nachrichten', prompt: 'Was sind die wichtigsten Nachrichten von heute? Fasse die 5 wichtigsten Meldungen kurz zusammen, mit Quelle.', web: true, edit: false},
+  {label: 'Wetter heute', prompt: 'Wie wird das Wetter heute und morgen bei mir? Kurz, mit Temperaturen und Regenrisiko.', web: true, edit: false},
+  {label: 'Übersetzen', prompt: 'Übersetze ins Englische: ', web: false, edit: true},
+  {label: 'Einfach erklärt', prompt: 'Erkläre mir einfach und kurz: ', web: false, edit: true}];
+let quick = [], qloaded = false;
+function qrender() {
+  const box = $('qrows'); box.textContent = '';
+  quick.forEach((q, i) => {
+    // Das Namensfeld sieht aus wie die Kachel am Gerät (schwarzer Rahmen, halbfett)
+    const label = h('input', {class: 'input qlabel', type: 'text', maxLength: 40, value: q.label, placeholder: 'Name der Kachel', 'aria-label': 'Name der Kachel',
+      oninput: () => { q.label = label.value; }});
+    const prompt = h('textarea', {class: 'input', maxLength: 1000, value: q.prompt, placeholder: 'Frage an den Assistenten', 'aria-label': 'Frage', oninput: () => { q.prompt = prompt.value; }});
+    const sw = (k, t) => { const c = h('input', {type: 'checkbox', checked: q[k], onchange: () => { q[k] = c.checked; }}); return h('label', {class: 'switch'}, c, t); };
+    const move = (d) => () => { [quick[i + d], quick[i]] = [quick[i], quick[i + d]]; qrender(); };
+    box.append(h('div', {class: 'qcard'},
+      h('div', {class: 'qhead'}, h('b', {text: 'Kachel ' + (i + 1)}),
+        h('button', {class: 'btn sm icon ghost', title: 'nach vorn', 'aria-label': 'nach vorn', text: '↑', disabled: i === 0, onclick: move(-1)}),
+        h('button', {class: 'btn sm icon ghost', title: 'nach hinten', 'aria-label': 'nach hinten', text: '↓', disabled: i === quick.length - 1, onclick: move(1)}),
+        h('button', {class: 'btn sm icon ghost', title: 'löschen', 'aria-label': 'Kachel löschen', text: '✕', onclick: () => { quick.splice(i, 1); qrender(); }})),
+      label, prompt, h('div', {class: 'opts'}, sw('web', 'Websuche'), sw('edit', 'erst bearbeiten'))));
+  });
+  if (!quick.length) box.append(h('div', {class: 'empty'}, 'Keine Kacheln – „+ Kachel“ legt eine an.'));
+  $('qadd').disabled = quick.length >= 8; $('qcount').textContent = quick.length + '/8';
+}
+async function qload() {
+  try { const d = await api('/api/device/quick'); quick = (d.actions || QDEF).map((q) => ({...q})); if (d.error) toast(d.error, true); }
+  catch (e) { quick = QDEF.map((q) => ({...q})); toast('Konnte Kacheln nicht laden.', true); }
+  qloaded = true; qrender();
+}
+async function qput(body, done) {
+  try { const d = await api('/api/device/quick', {method: 'PUT', body}); quick = (d.actions || QDEF).map((q) => ({...q})); qrender(); toast(done); }
+  catch (e) { toast(e.message || 'Speichern fehlgeschlagen.', true); }
+}
+$('qadd').onclick = () => { if (quick.length < 8) { quick.push({label: '', prompt: '', web: false, edit: false}); qrender(); $('qrows').lastChild.querySelector('input').focus(); } };
+$('qsave').onclick = () => qput({actions: quick}, 'Gespeichert. Das Gerät übernimmt die Kacheln beim nächsten Verbinden.');
+$('qreset').onclick = async () => { if (await ask({title: 'Vorgaben wiederherstellen?', text: 'Deine Kacheln werden durch die vier Vorgaben ersetzt.', ok: 'Wiederherstellen'})) qput({actions: null}, 'Vorgaben wiederhergestellt.'); };
+
+// ---------------------------------------------------------------- Bücher und Foto
+async function bload() {
+  try {
+    const d = await api('/api/books');
+    $('o-books').textContent = d.books.length === 1 ? '1 Buch' : d.books.length + ' Bücher';
+    const box = $('blist'); box.textContent = '';
+    for (const b of d.books)
+      box.append(h('div', {class: 'item'},
+        h('div', {class: 'main'}, h('div', {class: 'title', text: b.title || b.file || b.id}),
+          h('div', {class: 'meta', text: [b.author, b.chapters.length + ' Kapitel'].filter(Boolean).join(' · ')})),
+        h('button', {class: 'btn sm danger', text: 'Löschen', onclick: async () => {
+          if (!await ask({title: 'Buch löschen?', text: '„' + (b.title || b.id) + '“ wird aus dem Hub gelöscht.', ok: 'Löschen', danger: true})) return;
+          try { await api('/api/books/' + b.id, {method: 'DELETE'}); toast('Gelöscht.'); } catch (e) { toast(e.message, true); }
+          bload();
+        }})));
+    if (!d.books.length) box.append(h('div', {class: 'empty'}, h('b', {text: 'Noch keine Bücher'}), 'EPUB-Dateien oben ablegen.'));
+  } catch (e) { $('o-books').textContent = '–'; }
+}
+async function upload(files) {
+  for (const f of files) {
+    toast('„' + f.name + '“ wird umgewandelt …');
+    try {
+      const d = await api('/api/books', {method: 'POST', body: f, headers: {'Content-Type': 'application/epub+zip', 'X-Filename': encodeURIComponent(f.name)}});
+      toast('„' + d.title + '“ hinzugefügt (' + d.chapters + ' Kapitel).');
+    } catch (e) { toast(e.message || 'Hochladen fehlgeschlagen.', true); }
+  }
+  $('bfile').value = ''; bload();
+}
+$('bfile').onchange = () => upload([...$('bfile').files]);
+const drop = $('bdrop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); upload([...e.dataTransfer.files].filter((f) => /\.epub$/i.test(f.name))); });
+function photoQr() {
+  const url = new URL('photo.html', location.href).href;
+  $('purl').textContent = url;
+  if (window.qrcode && !$('pqr').firstChild) {
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    $('pqr').innerHTML = q.createSvgTag({cellSize: 4, margin: 0, scalable: true});  // SVG aus der Bibliothek, Inhalt ist die eigene Adresse
+  }
+}
+
+// ---------------------------------------------------------------- Kopplung
+let ptimer = null;
+async function pload() {
+  try {
+    const d = await api('/api/pair');
+    if (!$('pu1').value) $('pu1').value = d.url_primary || '';
+    if (!$('pu2').value) $('pu2').value = d.url_secondary || '';
+    if (!d.key_set) $('pmsg').textContent = 'Im Hub ist kein API-Schlüssel gesetzt (OWUI_API_KEY).';
+    if (!$('pbox').hidden && !d.code_active) { $('pbox').hidden = true; clearInterval(ptimer); toast('Code verwendet oder abgelaufen.'); }
+    const box = $('plist'); box.textContent = '';
+    for (const dev of d.devices)
+      box.append(h('div', {class: 'item'},
+        h('div', {class: 'main'}, h('div', {class: 'title', text: dev.name}), h('div', {class: 'meta', text: 'gekoppelt ' + new Date(dev.created * 1000).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'})})),
+        h('button', {class: 'btn sm danger', text: 'Entfernen', onclick: async () => {
+          if (!await ask({title: 'Gerät entfernen?', text: '„' + dev.name + '“ kommt dann nicht mehr an Bücher, Fotos und Einstellungen im Hub.', ok: 'Entfernen', danger: true})) return;
+          await api('/api/pair/devices/' + dev.id, {method: 'DELETE'}).catch((e) => toast(e.message, true)); pload();
+        }})));
+    if (!d.devices.length) box.append(h('div', {class: 'empty'}, 'Noch kein Gerät gekoppelt.'));
+  } catch (e) { $('pmsg').textContent = 'Kopplung nicht erreichbar.'; }
+}
+$('pgo').onclick = async () => {
+  let d;
+  try { d = await api('/api/pair/code', {method: 'POST', body: {url_primary: $('pu1').value, url_secondary: $('pu2').value}}); }
+  catch (e) { toast(e.message || 'Code konnte nicht erzeugt werden.', true); return; }
+  $('pbox').hidden = false; $('pcode').textContent = d.code.slice(0, 3) + ' ' + d.code.slice(3); $('pcode').dataset.code = d.code; $('pmsg').textContent = '';
+  let left = d.expires_in; clearInterval(ptimer);
+  const tick = () => {
+    if (left <= 0) { $('pbox').hidden = true; clearInterval(ptimer); toast('Code abgelaufen.'); return; }
+    setPill($('pleft'), left < 60 ? 'warn' : '', 'noch ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'));
+    if (left % 5 === 0) pload();
+    left--;
+  };
+  tick(); ptimer = setInterval(tick, 1000);
+};
+$('pcopy').onclick = async () => { try { await navigator.clipboard.writeText($('pcode').dataset.code); toast('Code kopiert.'); } catch (e) { toast('Kopieren nicht möglich.', true); } };
+
+// ---------------------------------------------------------------- Verbindung prüfen und Geschwindigkeit
+function owuiTile() {
+  let st = null; try { st = JSON.parse(localStorage.getItem('owui-ink-selftest')); } catch (e) { /* nichts gespeichert */ }
+  if (!st) return;
+  setPill($('o-owui-pill'), st.ok ? 'ok' : 'err', st.ok ? 'bereit' : 'Problem');
+  $('o-owui').textContent = st.ok ? 'Alles bereit' : 'Es fehlt etwas';
+  $('o-owui-sub').textContent = 'Geprüft ' + ago(st.at) + (st.ok ? '' : ' – Details unter System.');
+}
+$('stgo').onclick = async () => {
+  $('stmsg').textContent = 'Prüfe …'; $('stlist').textContent = ''; $('stgo').disabled = true;
+  try {
+    const d = await api('/api/selftest', {method: 'POST', body: {ask: $('stask').checked}});
+    for (const c of d.checks)
+      $('stlist').append(h('div', {class: 'item'},
+        h('span', {class: 'pill ' + (c.ok === true ? 'ok' : c.ok === false ? 'err' : ''), text: c.ok === true ? 'ok' : c.ok === false ? 'fehlt' : '–'}),
+        h('div', {class: 'main'}, h('div', {class: 'title', text: c.label}), h('div', {class: 'meta', text: c.detail})),
+        c.ms != null ? h('span', {class: 'muted small num', text: ms(c.ms)}) : null));
+    $('stmsg').textContent = d.ok ? 'Alles bereit für das Gerät.' : 'Es fehlt noch etwas.';
+    localStorage.setItem('owui-ink-selftest', JSON.stringify({ok: d.ok, at: Date.now() / 1000})); owuiTile();
+    $('spmodels').textContent = '';
+    (d.models || []).forEach((m, i) => $('spmodels').append(h('label', {class: 'check'}, h('input', {type: 'checkbox', value: m.id, checked: i < 2}), m.name)));
+    $('stspeed').hidden = !(d.models || []).length;
+  } catch (e) { $('stmsg').textContent = e.message || 'Hub nicht erreichbar.'; }
+  finally { $('stgo').disabled = false; }
+};
+$('spgo').onclick = async () => {
+  const ids = [...$('spmodels').querySelectorAll('input:checked')].map((c) => c.value).slice(0, 4);
+  if (!ids.length) { toast('Bitte mindestens ein Modell wählen.', true); return; }
+  $('spmsg').textContent = 'Messe ' + ids.length + (ids.length > 1 ? ' Modelle nacheinander …' : ' Modell …'); $('splist').textContent = ''; $('spgo').disabled = true;
+  try {
+    const d = await api('/api/selftest/speed', {method: 'POST', body: {models: ids}});
+    const names = Object.fromEntries([...$('spmodels').querySelectorAll('label')].map((l) => [l.querySelector('input').value, l.textContent.trim()]));
+    const max = Math.max(1, ...d.results.map((x) => x.total_ms || 0));
+    const best = Math.min(...d.results.filter((x) => x.first_ms != null).map((x) => x.first_ms));
+    for (const x of d.results) {
+      const track = h('div', {class: 'track'});
+      if (x.total_ms != null) track.append(h('i', {style: `width:${100 * x.total_ms / max}%`}));
+      if (x.first_ms != null) track.append(h('em', {style: `width:${100 * x.first_ms / max}%`}));
+      $('splist').append(h('div', {class: 'b'},
+        h('div', {class: 'b-head'}, h('b', {}, (names[x.model] || x.model) + ' ', x.first_ms === best && d.results.length > 1 ? h('span', {class: 'pill ok', text: 'am schnellsten'}) : null,
+          x.ok === false ? h('span', {class: 'pill err', text: 'Fehler'}) : null),
+          h('span', {class: 'muted small num', text: 'erstes Wort ' + ms(x.first_ms) + ' · fertig ' + ms(x.total_ms)})),
+        track, x.detail ? h('span', {class: 'muted tiny', text: x.detail}) : null));
+    }
+    $('spmsg').textContent = '';
+  } catch (e) { $('spmsg').textContent = e.message || 'Hub nicht erreichbar.'; }
+  finally { $('spgo').disabled = false; }
+};
+
+// ---------------------------------------------------------------- Werkstatt
+const WS = {wartet: ['', 'wartet'], arbeitet: ['busy ink', 'arbeitet'], 'prüft': ['busy ink', 'prüft'], bereit: ['ok', 'bereit'],
+  fehlgeschlagen: ['err', 'fehlgeschlagen'], 'übernimmt': ['busy ink', 'übernimmt'], 'übernommen': ['ok', 'übernommen'], verworfen: ['', 'verworfen']};
+const wpill = (s) => h('span', {class: 'pill ' + (WS[s] || [''])[0], text: (WS[s] || ['', s])[1]});
+let wsel = null, wes = null, wlast = null, wdiff = null, wtimer = null;
+async function wstatus() {
+  // Werkstatt nur zeigen, wenn der Hub sie kennt (404 = nicht eingerichtet)
+  try {
+    const st = await api('/api/werkstatt/status');
+    document.querySelector('#nav a[data-s="werkstatt"]').hidden = false; $('o-werk-tile').hidden = false;
+    setPill($('wstat'), st.agent ? 'ok' : 'warn', st.agent ? 'Agent bereit' + (st.model ? ' · ' + st.model : '') : 'Agent nicht erreichbar');
+    return true;
+  } catch (e) {
+    document.querySelector('#nav a[data-s="werkstatt"]').hidden = true; $('o-werk-tile').hidden = true;
+    if (current === 'werkstatt') location.hash = '#uebersicht';
+    return false;
+  }
+}
+async function wload() {
+  let d;
+  try { d = await api('/api/werkstatt/tasks'); } catch (e) { if (e.status === 404) { wstatus(); return; } toast('Werkstatt: ' + e.message, true); return; }
+  const running = d.tasks.filter((t) => ['wartet', 'arbeitet', 'prüft', 'übernimmt'].includes(t.state));
+  const ready = d.tasks.filter((t) => t.state === 'bereit');
+  setPill($('o-werk-pill'), running.length ? 'busy ink' : ready.length ? 'ok' : '', running.length ? 'arbeitet' : ready.length ? 'bereit' : 'ruhig');
+  $('o-werk').textContent = running.length ? '#' + running[0].id + ' ' + running[0].title : ready.length ? ready.length + ' zum Übernehmen' : d.tasks.length + ' Aufträge';
+  $('o-werk-sub').textContent = running.length ? running[0].detail || '' : ready.length ? 'Geprüft, wartet auf „Übernehmen“.' : 'Neuen Auftrag geben.';
+  const dot = document.querySelector('#nav a[data-s="werkstatt"] .dot');
+  if (ready.length && !dot) document.querySelector('#nav a[data-s="werkstatt"]').append(h('span', {class: 'dot', title: 'Auftrag bereit'}));
+  if (!ready.length && dot) dot.remove();
+  const list = $('wtasks'); list.textContent = '';
+  for (const t of d.tasks)
+    list.append(h('div', {class: 'item clickable' + (t.id === wsel ? ' sel' : ''), tabindex: 0, role: 'button',
+      onclick: () => wopen(t.id), onkeydown: (e) => { if (e.key === 'Enter') wopen(t.id); }},
+      h('div', {class: 'main'}, h('div', {class: 'title', text: '#' + t.id + ' ' + t.title}),
+        h('div', {class: 'meta'}, (t.detail || '') + (t.updated ? ' · ' + ago(t.updated) : ''))),
+      d.preview === t.id ? h('span', {class: 'badge', text: 'Vorschau'}) : null, wpill(t.state)));
+  if (!d.tasks.length) list.append(h('div', {class: 'empty'}, h('b', {text: 'Noch keine Aufträge'}), 'Beschreibe oben, was sich ändern soll.'));
+  if (wsel) wshow(await api('/api/werkstatt/tasks/' + wsel + '?log=200'));
+}
+function wopen(id) {
+  if (wsel !== id) wdiff = null;
+  wsel = id; if (wes) wes.close();
+  $('wdetail').closest('.werk').classList.add('detail-open');
+  wes = new EventSource('/api/werkstatt/tasks/' + id + '/events');  // Browser schickt die Hub-Anmeldung mit
+  const refresh = () => { clearTimeout(wtimer); wtimer = setTimeout(wload, 300); };
+  wes.addEventListener('task', refresh); wes.addEventListener('line', refresh);
+  wload();
+}
+function parseDiff(text) {   // einfacher Unified-Diff-Leser: Dateien mit Zeilen
+  const files = []; let f = null;
+  for (const line of text.replace(/\n$/, '').split('\n')) {
+    if (line.startsWith('diff --git')) { f = {path: line.split(' b/').pop(), lines: [], add: 0, del: 0}; files.push(f); continue; }
+    if (line.startsWith('+++ ')) {   // auch Diffs ohne „diff --git“-Kopf: neue Datei ab „+++ b/…“
+      const p = line.slice(4).replace(/^b\//, '');
+      if (!f || f.lines.length) { f = {path: p, lines: [], add: 0, del: 0}; files.push(f); } else if (p !== '/dev/null') f.path = p;
+      continue;
+    }
+    if (!f || line.startsWith('index ') || line.startsWith('--- ') || line.startsWith('new file') || line.startsWith('deleted file')) continue;
+    f.lines.push(line);
+    if (line[0] === '+') f.add++; else if (line[0] === '-') f.del++;
+  }
+  return files;
+}
+function renderDiff(text) {
+  const files = parseDiff(text);
+  if (!files.length) return h('div', {class: 'empty', text: 'Keine Änderungen.'});
+  return h('div', {class: 'diff'}, files.map((f, i) => h('details', {open: i < 3},
+    h('summary', {}, h('span', {text: f.path}), h('span', {class: 'n'}, h('i', {text: '+' + f.add}), ' ', h('em', {text: '−' + f.del}))),
+    h('pre', {}, f.lines.map((l) => h('span', {class: l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : l.startsWith('@@') ? 'h' : '', text: l || ' '}))))));
+}
+function wshow(t) {
+  const el = $('wdetail');
+  const keepScroll = el.querySelector('.log') && el.querySelector('.log').scrollTop + el.querySelector('.log').clientHeight >= el.querySelector('.log').scrollHeight - 8;
+  el.textContent = '';
+  const act = (path, body, msg) => async () => { try { await api('/api/werkstatt/' + path, {method: 'POST', body: body || {}}); if (msg) toast(msg); wload(); } catch (e) { toast(e.message, true); } };
+  const actions = h('div', {class: 'wd-actions'});
+  const a = t.actions || [];
+  if (a.includes('accept')) actions.append(h('button', {class: 'btn primary', text: 'Übernehmen', onclick: async () => {
+    if (await ask({title: 'Änderung übernehmen?', text: 'Die Änderung geht nach main, bekommt eine neue Version und wird als signiertes Update fürs Gerät gebaut.', ok: 'Übernehmen'}))
+      act(`tasks/${t.id}/accept`, null, 'Wird übernommen – Update folgt per OTA.')();
+  }}));
+  if (t.preview) actions.append(h('a', {class: 'btn', href: 'vorschau/', target: '_blank', text: 'Vorschau öffnen'}));
+  if (a.includes('message')) actions.append(h('button', {class: 'btn', text: 'Nachbessern …', onclick: async () => {
+    const x = await ask({title: 'Nachbessern', text: 'Was soll der Agent noch ändern? Nach einem Zeitlimit genügt „mach weiter“.', ok: 'Senden', input: 'z. B. „Der Text ist zu lang“'});
+    if (x) act(`tasks/${t.id}/message`, {text: x}, 'Nachbesserung gesendet.')();
+  }}));
+  if (a.includes('discard')) actions.append(h('button', {class: 'btn danger', text: 'Verwerfen', onclick: async () => {
+    if (await ask({title: 'Auftrag verwerfen?', text: 'Der Zweig wird gelöscht.', ok: 'Verwerfen', danger: true})) act(`tasks/${t.id}/discard`)();
+  }}));
+  if (a.includes('abort')) actions.append(h('button', {class: 'btn danger', text: 'Abbrechen', onclick: act(`tasks/${t.id}/abort`, null, 'Wird abgebrochen.')}));
+  if (a.includes('revert')) actions.append(h('button', {class: 'btn', text: 'Zurücknehmen', onclick: async () => {
+    if (await ask({title: 'Änderung zurücknehmen?', text: 'Ein neuer Auftrag nimmt sie mit git revert zurück und durchläuft wieder alle Prüfungen.', ok: 'Zurücknehmen'})) act(`revert/${t.id}`, null, 'Rücknahme angelegt.')();
+  }}));
+  el.append(h('div', {class: 'wd-head'},
+    h('button', {class: 'btn sm ghost wback', text: '← Aufträge', onclick: () => { wsel = null; if (wes) wes.close(); el.closest('.werk').classList.remove('detail-open'); wload(); }}),
+    h('h2', {text: '#' + t.id + ' ' + t.title}), wpill(t.state)),
+    t.detail ? h('p', {class: 'muted small', style: 'margin-top:4px', text: t.detail + (t.version ? ' · Version ' + t.version : '')}) : null,
+    actions.childNodes.length ? actions : null);
+  if (t.tests_changed) el.append(h('div', {class: 'note warn', style: 'margin-top:14px'}, h('b', {text: 'Tests geändert'}), ' – der Agent hat Tests oder Prüfskripte angefasst. Bitte im Diff genau ansehen.'));
+  if (t.summary) el.append(h('div', {class: 'wd-sec'}, h('h3', {text: 'Zusammenfassung'}), h('p', {text: t.summary})));
+  if (t.files && t.files.length) {
+    const max = Math.max(1, ...t.files.map((f) => f.add + f.del));
+    el.append(h('div', {class: 'wd-sec'}, h('h3', {text: `${t.files_total} Dateien · +${t.add} −${t.del}`}),
+      h('div', {class: 'files'}, t.files.map((f) => h('div', {},
+        h('code', {text: f.path, title: f.path}),
+        h('span', {class: 'n'}, h('i', {text: '+' + f.add}), ' ', h('em', {text: '−' + f.del})),
+        h('span', {class: 'bar'}, h('i', {style: `width:${100 * f.add / max}%`}), h('em', {style: `width:${100 * f.del / max}%`})))))));
+  }
+  if (t.checks && t.checks.length)
+    el.append(h('div', {class: 'wd-sec'}, h('h3', {text: 'Prüfungen'}),
+      h('div', {class: 'checks'}, t.checks.map((x) => h('span', {class: 'pill ' + (x.ok ? 'ok' : 'err'), text: `${x.stage} · ${x.secs} s`})))));
+  const log = h('pre', {class: 'log', text: (t.log || []).join('\n') + (t.check_log ? '\n\n' + t.check_log : '')});
+  el.append(h('div', {class: 'wd-sec'}, h('h3', {text: 'Verlauf'}), log));
+  if (keepScroll !== false) log.scrollTop = log.scrollHeight;
+  if (t.files && t.files.length) {
+    const box = h('div', {class: 'wd-sec'}, h('div', {class: 'row between', style: 'margin-bottom:8px'}, h('h3', {style: 'margin:0', text: 'Änderungen'}),
+      wdiff == null ? h('button', {class: 'btn sm', text: 'Ganzen Diff zeigen', onclick: async () => {
+        try { wdiff = await api(`/api/werkstatt/tasks/${t.id}/diff`); box.append(renderDiff(wdiff)); box.querySelector('button').remove(); } catch (e) { toast(e.message, true); }
+      }}) : null));
+    if (wdiff != null) box.append(renderDiff(wdiff));
+    el.append(box);
+  }
+  wlast = t;
+}
+async function wsubmit() {
+  const text = $('wtext').value.trim(); if (!text) { $('wtext').focus(); return; }
+  $('wgo').disabled = true;
+  try { const t = await api('/api/werkstatt/tasks', {method: 'POST', body: {text}}); $('wtext').value = ''; toast('Auftrag angenommen.'); wopen(t.id); }
+  catch (e) { toast(e.message, true); }
+  $('wgo').disabled = false;
+}
+$('wgo').onclick = wsubmit;
+$('wtext').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); wsubmit(); } });
+
+// ---------------------------------------------------------------- Start
+loaders.uebersicht = () => { rload(); bload(); owuiTile(); wstatus().then((ok) => ok && wload()); };
+loaders.geraet = () => { rload(); };
+loaders['geraet/schnellstart'] = () => { if (!qloaded) qload(); };
+loaders.inhalte = () => { bload(); };
+loaders['inhalte/foto'] = photoQr;
+loaders.werkstatt = () => { wload(); };
+loaders.einrichtung = () => { pload(); };
+loaders.system = () => {};
+check();
+mload().then(rload);
+wstatus().then(route);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && loaders[current]) loaders[current](); });

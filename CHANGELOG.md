@@ -2,6 +2,28 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.16.0] – 2026-12-14
+
+### Geändert
+- **Neue Hub-Oberfläche** im E-Ink-Stil: Papierweiß, Schwarz, feine Linien, Schrift Inter.
+  - Seitenleiste mit den Bereichen Übersicht, Gerät, Inhalte, Werkstatt, Einrichtung und System; am Handy eine
+    Leiste unten. Adressen wie `#geraet/schnellstart` funktionieren als Lesezeichen und mit „Zurück“.
+  - **Übersicht** mit Statuskacheln für Gerät, OpenWebUI, Hub-Version, Werkstatt und Bücher.
+  - Einstellungen mit Schaltern und einer Speicherleiste, die erst bei Änderungen aktiv wird; Schnellstart-Kacheln
+    als Karten mit Reihenfolge; Bücher per Drag & Drop; QR-Code zur Foto-Seite.
+  - Werkstatt zweispaltig: Aufträge links, rechts Status, Prüfstufen, Live-Verlauf und eingefärbter Diff.
+  - Eigene Dialoge und Meldungen statt Browser-Pop-ups.
+- **Virtuelles Gerät** und **Foto-Seite** im selben Stil. Unter `/vorschau/` zeigt das Gerät ein Abzeichen
+  „Vorschau (Werkstatt)“; „Netz“ und „Fehler durchspielen“ sind standardmäßig eingeklappt.
+- Platzhalter-Karten (Web-Flasher, Update-Manifest) entfernt; das Manifest steht als Link unter System.
+
+### Behoben
+- Hub: Meldungen der Werkstatt landeten wegen einer doppelten Element-ID bei „Eigene Wörter“.
+
+### Tests
+- Neuer Browser-Test `hub/tests/ui.cjs` (Navigation, Einstellungen, Kacheln, Bücher, Kopplung, Werkstatt,
+  Handy-Ansicht, keine doppelten IDs, keine Konsolenfehler), läuft in der CI.
+
 ## [0.15.1] – 2026-12-14
 
 ### Behoben

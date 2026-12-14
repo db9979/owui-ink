@@ -164,6 +164,7 @@ function check(cond, what) {
     headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: '{"actions":null}'}));
 
   // Fehler-Szenario: Schlüssel ungültig
+  await page.click('details:has(#fault) summary');  // „Fehler durchspielen“ ist anfangs zugeklappt
   await page.selectOption('#fault', 'badkey');
   await page.evaluate(() => window.owuiDevice.submit('Hallo?'));
   s = await waitFor((s) => s.error, 'Fehler wird angezeigt');

@@ -106,7 +106,9 @@ async def require_login(request: Request, call_next):
 async def device_no_cache(request: Request, call_next):
     # Nach einem Update sollen Seite und WebAssembly zusammenpassen: immer neu prüfen (ETag → 304)
     response = await call_next(request)
-    if request.url.path.startswith(("/device", "/vorschau")):
+    path = request.url.path
+    if path.startswith(("/device", "/vorschau", "/vendor/")) or path in (
+            "/", "/index.html", "/hub.js", "/hub.css", "/ui.css", "/photo.html"):
         response.headers.setdefault("Cache-Control", "no-cache")
     return response
 

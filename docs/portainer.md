@@ -53,7 +53,7 @@ eigenes Modell, kein externes. Die zusätzlichen Variablen (`WERKSTATT_TOKEN`, `
 
 ## Update-Button im Hub
 
-Oben auf der Hub-Startseite steht die laufende Version. Gibt es ein neueres Release, erscheint **Jetzt aktualisieren**.
+Die laufende Version steht im Hub links unter dem Logo und unter **System**. Gibt es ein neueres Release, erscheint in der **Übersicht** und unter **System** der Knopf **Jetzt aktualisieren**.
 Der Button bittet Portainer über einen Webhook, das neue Image zu laden und den Stack neu zu starten (etwa eine Minute; die Seite lädt danach von selbst neu).
 
 Der Hub nutzt dafür die **Portainer-API mit einem Zugriffstoken**. Das geht in der kostenlosen Community Edition,
@@ -68,7 +68,7 @@ Einrichten:
    - `PORTAINER_API_TOKEN` = das Token aus Schritt 1
    - `PORTAINER_VERIFY_TLS` = `false`, wenn Portainer sein eigenes selbstsigniertes Zertifikat nutzt
    - nur falls der Stack anders heißt: `PORTAINER_STACK_NAME`
-3. **Update the stack**. Danach zeigt die Hub-Startseite bei neuen Versionen **Jetzt aktualisieren**.
+3. **Update the stack**. Danach zeigt der Hub bei neuen Versionen **Jetzt aktualisieren**.
 
 Was beim Klick passiert: Der Hub sucht seinen Stack, übergibt Portainer dieselbe Stack-Datei und dieselben Variablen
 mit „Image neu laden“ (*Re-pull image*). Portainer lädt das neue Image und ersetzt den Hub-Container.
@@ -94,7 +94,7 @@ Der Hub lässt dabei nur die Endpunkte durch, die das Gerät braucht (Modelle, C
 
 ### Schnellstart-Kacheln
 
-Auf der Hub-Startseite unter **Schnellstart am Gerät** legst du bis zu 8 Kacheln an, die im leeren Gespräch
+Im Hub unter **Gerät → Schnellstart** legst du bis zu 8 Kacheln an, die im leeren Gespräch
 erscheinen (z. B. „Nachrichten“, „Bundesliga“, „Übersetzen“). Pro Kachel: Name, Frage, *Websuche* (erzwingt die
 Websuche für diese Frage) und *erst bearbeiten* (öffnet den Text in der Tastatur, z. B. „Übersetze ins Englische:“).
 Gespeichert wird im Volume `/data` des Stacks; das virtuelle Gerät übernimmt die Kacheln beim Öffnen der Seite.

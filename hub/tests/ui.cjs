@@ -1,0 +1,150 @@
+// Browser-Test der Hub-Oberfläche: Hub + Mock-OpenWebUI + Mock-Werkstatt + Chromium.
+//   node hub/tests/ui.cjs http://127.0.0.1:8810/ [screenshot-ordner]
+// Prüft: Navigation aller Bereiche (Desktop und Handy) · Einstellungen senden · Kachel speichern ·
+// EPUB hoch- und wieder löschen · Kopplungscode · Verbindungsprüfung · Werkstatt-Auftrag bis „übernommen“ ·
+// keine doppelten IDs, keine Fehler in der Konsole.
+const {chromium} = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const base = (process.argv[2] || 'http://127.0.0.1:8810/').replace(/\/?$/, '/');
+const out = process.argv[3];
+let failed = 0;
+function check(cond, what) {
+  console.log(`${cond ? 'OK  ' : 'FEHLER'} ${what}`);
+  if (!cond) failed++;
+}
+const H = {'X-OWUI-Ink': '1'};
+const get = async (p) => (await fetch(base + p, {headers: H})).json();
+
+(async () => {
+  if (out) fs.mkdirSync(out, {recursive: true});
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({viewport: {width: 1440, height: 900}, locale: 'de-DE'});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (name) => { if (out) await page.screenshot({path: `${out}/${name}.png`, fullPage: true}); };
+  const nav = async (s) => { await page.click(`#nav a[data-s="${s}"]`); await page.waitForTimeout(400); };
+  const toast = async (re) => {
+    try { await page.waitForFunction((src) => [...document.querySelectorAll('.toast')].some((t) => new RegExp(src).test(t.textContent)), re.source, {timeout: 8000}); return true; }
+    catch (e) { return false; }
+  };
+
+  await page.goto(base);
+  await page.waitForSelector('#nav a[aria-current=page]');
+  check(await page.getAttribute('#nav a[aria-current=page]', 'data-s') === 'uebersicht', 'Start in der Übersicht');
+  await page.waitForFunction(() => !document.querySelector('#nav a[data-s="werkstatt"]').hidden, null, {timeout: 8000}).catch(() => {});
+  check(await page.isVisible('#nav a[data-s="werkstatt"]'), 'Werkstatt in der Navigation (Hub kennt sie)');
+  await shot('ui_uebersicht');
+
+  // Jeder Bereich zeigt genau seinen Abschnitt
+  for (const s of ['geraet', 'inhalte', 'werkstatt', 'einrichtung', 'system', 'uebersicht']) {
+    await nav(s);
+    const shown = await page.$$eval('section[data-section]', (els) => els.filter((e) => !e.hidden).map((e) => e.id));
+    check(shown.length === 1 && shown[0] === 's-' + s && page.url().endsWith('#' + s), `Bereich ${s} geöffnet`);
+  }
+
+  // Gerät → Einstellungen: Änderung aktiviert die Speicherleiste, Senden landet im Hub
+  await nav('geraet');
+  check(await page.isDisabled('#dsave'), 'Senden ohne Änderung gesperrt');
+  await page.fill('#s_volume', '30');
+  await page.click('#s_font button[data-v="2"]');
+  await page.click('label.switch:has(#s_dock_light)');
+  check(!(await page.isDisabled('#dsave')), 'Änderung aktiviert „An das Gerät senden“');
+  const dock = await page.isChecked('#s_dock_light');
+  await page.click('#dsave');
+  check(await toast(/Gesendet/), 'Rückmeldung „Gesendet“');
+  const st = (await get('api/device/settings')).settings || {};
+  check(st.volume === 30 && st.font === 2 && st.dock_light === dock, `Hub hat die Werte (${JSON.stringify(st)})`);
+  await shot('ui_geraet');
+
+  // Schnellstart: Kachel hinzufügen und speichern
+  await page.click('[data-tabs="geraet"] button[data-t="schnellstart"]');
+  await page.waitForSelector('#qrows .qcard');
+  const before = await page.$$eval('#qrows .qcard', (c) => c.length);
+  await page.click('#qadd');
+  const card = page.locator('#qrows .qcard').last();
+  await card.locator('input.qlabel').fill('Witz');
+  await card.locator('textarea').fill('Erzähl mir einen kurzen Witz.');
+  await card.locator('label.switch', {hasText: 'Websuche'}).click();
+  await page.click('#qsave');
+  check(await toast(/Gespeichert/), 'Kacheln gespeichert');
+  const q = (await get('api/device/quick')).actions || [];
+  check(q.length === before + 1 && q[q.length - 1].label === 'Witz' && q[q.length - 1].web === true, `Neue Kachel im Hub (${q.length} Kacheln)`);
+  check(page.url().endsWith('#geraet/schnellstart'), 'Reiter steht in der Adresse');
+  await shot('ui_schnellstart');
+  await page.click('#qreset'); await page.click('#dlg-ok');
+  check(await toast(/Vorgaben/), 'Vorgaben über den Dialog wiederhergestellt');
+
+  // Inhalte: EPUB hochladen, löschen (Dialog)
+  await nav('inhalte');
+  const epub = require('child_process').execFileSync('python3', [path.join(__dirname, 'make_sample_epub.py')]);
+  const tmp = path.join(require('os').tmpdir(), 'owui-ui-test.epub'); fs.writeFileSync(tmp, epub);
+  await page.setInputFiles('#bfile', tmp);
+  check(await toast(/hinzugefügt/), 'EPUB hochgeladen');
+  await page.waitForSelector('#blist .item');
+  check(/Effi Briest/.test(await page.textContent('#blist')), 'Buch in der Liste');
+  await shot('ui_buecher');
+  await page.click('#blist .item button'); await page.click('#dlg-ok');
+  check(await toast(/Gelöscht/), 'Buch gelöscht');
+  await page.click('[data-tabs="inhalte"] button[data-t="foto"]');
+  await page.waitForSelector('#pqr svg');
+  check(/photo\.html$/.test(await page.textContent('#purl')), 'QR-Code zur Foto-Seite');
+
+  // Einrichtung: Kopplungscode
+  await nav('einrichtung');
+  await page.fill('#pu1', 'http://192.168.1.10:3000');
+  await page.click('#pgo');
+  await page.waitForSelector('#pbox:not([hidden])');
+  check(/^\d{3} \d{3}$/.test((await page.textContent('#pcode')).trim()), `Kopplungscode ${(await page.textContent('#pcode')).trim()}`);
+  await shot('ui_einrichtung');
+
+  // System: Verbindung prüfen (Mock-OpenWebUI)
+  await nav('system');
+  await page.click('#stgo');
+  await page.waitForSelector('#stlist .item', {timeout: 30000});
+  check(await page.$$eval('#stlist .item', (i) => i.length) >= 3, 'Prüfliste gefüllt');
+  await nav('uebersicht');
+  check(!/Noch nicht geprüft/.test(await page.textContent('#o-owui')), 'Übersicht zeigt das Prüfergebnis');
+
+  // Werkstatt: Auftrag geben, bis „bereit“, Diff zeigen, übernehmen (Dialog)
+  await nav('werkstatt');
+  await page.fill('#wtext', 'Mache den Hinweis Halten zum Sprechen kurz');
+  await page.keyboard.press('Control+Enter');
+  check(await toast(/Auftrag angenommen/), 'Auftrag per Strg+Enter gesendet');
+  await page.waitForFunction(() => /bereit/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), null, {timeout: 30000}).catch(() => {});
+  check(/bereit/.test(await page.textContent('#wdetail .wd-head .pill')), 'Auftrag bereit');
+  check(await page.isVisible('#wdetail a[href="vorschau/"]'), 'Knopf „Vorschau öffnen“');
+  await page.click('#wdetail button:has-text("Ganzen Diff zeigen")');
+  await page.waitForSelector('#wdetail .diff details');
+  check(await page.$$eval('#wdetail .diff .a', (l) => l.length) > 0, 'Diff mit eingefärbten Zeilen');
+  await shot('ui_werkstatt');
+  await page.click('#wdetail button:has-text("Übernehmen")');
+  check(await page.isVisible('#dlg'), 'Übernehmen fragt nach');
+  await page.click('#dlg-ok');
+  await page.waitForFunction(() => /übernommen/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
+  check(/übernommen/.test(await page.textContent('#wdetail .wd-head .pill')), 'Auftrag übernommen');
+
+  // Handy: Leiste unten, Werkstatt-Detail als eigene Ansicht
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(base + '#werkstatt'); await page.reload(); await page.waitForTimeout(1000);
+  const bar = await page.locator('aside.side').boundingBox();
+  check(bar && bar.y > 700, 'Handy: Navigation als Leiste unten');
+  await page.click('#wtasks .item');
+  await page.waitForSelector('#wdetail .wback');
+  check(!(await page.isVisible('.werk-list')), 'Handy: Detail ersetzt die Liste');
+  await shot('ui_handy_werkstatt');
+  await page.click('#wdetail .wback');
+  check(await page.isVisible('.werk-list'), 'Handy: „← Aufträge“ zurück zur Liste');
+
+  // Saubere Seite
+  const dup = await page.evaluate(() => { const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); return ids.filter((x, i) => ids.indexOf(x) !== i); });
+  check(dup.length === 0, `keine doppelten IDs ${dup.join(', ')}`);
+  check(errors.length === 0, `keine Fehler in der Browser-Konsole ${errors.join(' | ')}`);
+
+  await browser.close();
+  console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

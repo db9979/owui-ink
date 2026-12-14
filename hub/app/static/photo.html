@@ -2,51 +2,57 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Foto an OWUI Ink</title>
+<link rel="stylesheet" href="ui.css">
 <style>
-body{margin:0;font-family:Inter,system-ui,sans-serif;background:#F4F4F2;color:#1A1A1A}
-main{max-width:520px;margin:0 auto;padding:20px;display:grid;gap:16px}
-h1{font-size:20px;margin:4px 0}
-p{margin:0;color:#444;line-height:1.5}
-label.big,button{display:flex;align-items:center;justify-content:center;height:64px;border-radius:16px;font:600 18px Inter,system-ui,sans-serif;cursor:pointer}
-label.big{background:#111;color:#fff}
-button{border:1.5px solid #111;background:#fff;color:#111}
-img{width:100%;border-radius:12px;border:1.5px solid #111;display:none}
-#msg{min-height:1.5em;font-size:15px}
-a{color:#111}
+main{max-width:480px;margin:0 auto;padding:24px 20px calc(32px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px;min-height:100vh}
+.top{display:flex;align-items:center;gap:12px}
+.top .logo{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--ink);color:#fff}
+.top b{display:block;color:var(--ink)}.top small{color:var(--muted);font-size:12.5px}
+h1{font-size:26px;margin-top:12px}
+.lead{color:var(--muted)}
+.pick{display:flex;align-items:center;gap:14px;height:72px;padding:0 20px;border-radius:18px;font:600 17px var(--font);cursor:pointer;border:1px solid var(--ink)}
+.pick.primary{background:var(--ink);color:#fff}
+.pick:not(.primary){background:var(--paper);color:var(--ink)}
+.pick svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.pick:focus-within{box-shadow:var(--focus)}
+.frame{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--paper)}
+.frame img{display:block;width:100%;max-height:52vh;object-fit:contain;background:var(--wash)}
+.frame .pill{position:absolute;left:12px;top:12px}
+.back{margin-top:auto;text-align:center;font-size:14px}
 </style>
 </head>
 <body>
 <main>
-<h1>Foto an OWUI Ink</h1>
-<p>Foto machen oder auswählen. Es erscheint gleich am Gerät; dann dort die Frage dazu sprechen oder tippen.</p>
-<label class="big">Foto machen<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
-<label class="big" style="background:#fff;color:#111;border:1.5px solid #111">Aus der Galerie<input id="pick" type="file" accept="image/*" hidden></label>
-<img id="prev" alt="Vorschau">
-<div id="msg" aria-live="polite"></div>
-<button id="drop" hidden>Foto am Gerät wieder entfernen</button>
-<p><a href="./">Zurück zum Hub</a></p>
+  <div class="top"><span class="logo" aria-hidden="true">◆</span><div><b>OWUI Ink</b><small>Foto für eine Frage</small></div></div>
+  <h1>Foto ans Gerät</h1>
+  <p class="lead">Foto machen oder auswählen. Es erscheint gleich am Gerät – dann dort die Frage dazu sprechen oder tippen.</p>
+  <label class="pick primary"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>Foto machen<input id="cam" type="file" accept="image/*" capture="environment" class="sr"></label>
+  <label class="pick"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>Aus der Galerie<input id="pick" type="file" accept="image/*" class="sr"></label>
+  <div class="frame" id="frame" hidden><img id="prev" alt="Vorschau des Fotos"><span class="pill" id="msg" aria-live="polite"></span></div>
+  <button class="btn" id="drop" hidden>Foto am Gerät wieder entfernen</button>
+  <a class="back" href="./">Zurück zum Hub</a>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
+function state(kind, text) { $('msg').className = 'pill' + (kind ? ' ' + kind : ''); $('msg').textContent = text; }
 async function send(file) {
   if (!file) return;
   $('prev').src = URL.createObjectURL(file);
-  $('prev').style.display = 'block';
-  $('msg').textContent = 'Sende …';
-  const r = await fetch('/api/device/photo', {method: 'POST', headers: {'Content-Type': file.type || 'application/octet-stream', 'X-OWUI-Ink': '1'}, body: file});
-  const d = await r.json().catch(() => ({}));
-  $('msg').textContent = r.ok ? 'Am Gerät angekommen. Jetzt dort die Frage stellen.' : (d.detail || 'Senden fehlgeschlagen.');
-  $('drop').hidden = !r.ok;
+  $('frame').hidden = false; state('busy', 'wird gesendet …'); $('drop').hidden = true;
+  try {
+    const r = await fetch('/api/device/photo', {method: 'POST', headers: {'Content-Type': file.type || 'application/octet-stream', 'X-OWUI-Ink': '1'}, body: file});
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { state('ok', 'am Gerät – jetzt dort fragen'); $('drop').hidden = false; }
+    else state('err', d.detail || 'Senden fehlgeschlagen');
+  } catch (e) { state('err', 'Hub nicht erreichbar'); }
 }
 $('cam').onchange = (e) => send(e.target.files[0]);
 $('pick').onchange = (e) => send(e.target.files[0]);
 $('drop').onclick = async () => {
   await fetch('/api/device/photo', {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
-  $('msg').textContent = 'Foto entfernt.';
-  $('drop').hidden = true;
-  $('prev').style.display = 'none';
+  $('drop').hidden = true; $('frame').hidden = true;
 };
 </script>
 </body>

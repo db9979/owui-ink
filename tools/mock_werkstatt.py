@@ -128,7 +128,14 @@ class H(BaseHTTPRequestHandler):
             return
         if m := re.fullmatch(r"tasks/(\d+)/diff", path):
             if t := self.task(m[1]):
-                body = b"--- a/i18n.cc\n+++ b/i18n.cc\n-    \"Halten zum Sprechen\",\n+    \"Gedr\xc3\xbcckt halten\",\n"
+                body = ("diff --git a/firmware/components/core/src/i18n.cc b/firmware/components/core/src/i18n.cc\n"
+                        "index 1a2b3c4..5d6e7f8 100644\n--- a/firmware/components/core/src/i18n.cc\n"
+                        "+++ b/firmware/components/core/src/i18n.cc\n@@ -120,3 +120,3 @@ const char* kDe[] = {\n"
+                        "     \"Tastatur\",\n-    \"Halten zum Sprechen\",\n+    \"Gedrückt halten\",\n     \"Chats\",\n"
+                        "diff --git a/host/tests/test_i18n.cc b/host/tests/test_i18n.cc\n"
+                        "--- a/host/tests/test_i18n.cc\n+++ b/host/tests/test_i18n.cc\n@@ -40,2 +40,5 @@\n"
+                        "     CHECK(Tr(StrId::Talk) != nullptr);\n+    // Werkstatt: neuer Hinweistext\n"
+                        "+    CHECK(std::string(Tr(StrId::HoldToTalk)) == \"Gedrückt halten\");\n+\n").encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))

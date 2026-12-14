@@ -2,7 +2,7 @@
 
 Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-Ink, optional 4G): ein moderner KI-Sprachassistent für **deine eigene [OpenWebUI](https://github.com/open-webui/open-webui)-Instanz**. Sprechen oder tippen, Antworten lesen und hören, mit deinen Modellen, Assistenten, Werkzeugen und Wissensdatenbanken. Oberfläche auf Deutsch und Englisch.
 
-> **Status: 0.15.1 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
+> **Status: 0.16.0 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
 
 ## Was es kann
 Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
@@ -23,7 +23,7 @@ Geplant bzw. erst auf der Hardware prüfbar:
 - **Bilder** aus Antworten (auch generierte) direkt auf dem E-Ink-Display.
 - **WLAN und 4G** mit nahtlosem Umschalten, Datensparmodus, zweite Instanz-URL für unterwegs.
 - **Docking-Modus** am USB-Strom: immer bereit, große Uhr, freihändig.
-- **owui-ink-hub** (Docker): virtuelles Gerät im Browser ✅, Geräte-Einstellungen und eigene Wörter ✅, Bücher und Foto-Seite ✅, Updates ✅, Relay für schnellere Antworten ✅, Web-Flasher mit Backup der Originalfirmware.
+- **owui-ink-hub** (Docker, Weboberfläche mit Seitenleiste im E-Ink-Stil): virtuelles Gerät im Browser ✅, Geräte-Einstellungen und eigene Wörter ✅, Bücher und Foto-Seite ✅, Updates ✅, Relay für schnellere Antworten ✅, Web-Flasher mit Backup der Originalfirmware.
 - Ideen und ihr Stand (Bluetooth-Tastatur und Aktivierungswort: Logik fertig, Treiber offen; E-Book-Vorlagen wie CrossPoint Reader): [`docs/ideen.md`](docs/ideen.md). Alle Änderungen: [`CHANGELOG.md`](CHANGELOG.md).
 
 Hardware und Inbetriebnahme: [`docs/hardware.md`](docs/hardware.md) · Installation mit Portainer: [`docs/portainer.md`](docs/portainer.md) · Bedienung und Tasten: [`docs/bedienung.md`](docs/bedienung.md) · Ausführlich: [`docs/konzept.md`](docs/konzept.md) · Architektur: [`docs/architektur.md`](docs/architektur.md) · OpenWebUI-API: [`docs/api-compat.md`](docs/api-compat.md)

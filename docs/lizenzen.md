@@ -14,7 +14,8 @@
 - **Pillow** (MIT-CMU, im Hub-Container): wandelt Bilder fremder Seiten in Graustufen-PNG um.
 - **cJSON** 1.7.18 (MIT, Dave Gamble): unverändert in `firmware/components/core/third_party/cjson/` mit Lizenzdatei. Mitgeliefert statt über den Komponenten-Manager, damit Host-Tests, Firmware und WebAssembly-Build dieselbe Version nutzen.
 - **LVGL** 9.5.0 (MIT): wird beim Bauen von GitHub geholt (`firmware/cmake/lvgl.cmake`), nicht im Repo abgelegt.
-- **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern.
+- **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern. Dieselben Dateien liefert der Hub für seine Weboberfläche aus (`hub/app/static/fonts/`, mit `OFL.txt`).
+- **qrcode-generator** 1.4.4 (MIT, Kazuhiko Arase): unverändert in `hub/app/static/vendor/qrcode.js` mit Lizenzkopf. Erzeugt im Browser den QR-Code zur Foto-Seite; kein Netzzugriff.
 - **Emscripten** (MIT/UIUC): erzeugt WebAssembly und Laufzeit-JavaScript des virtuellen Geräts; die Laufzeit steht unter derselben Lizenz.
 - **opencode** (MIT, Anomaly/SST): Coding-Agent im Werkstatt-Container, per npm in fester Version installiert, nicht im Repo.
 - **Playwright** und Chromium (Apache-2.0 bzw. BSD-3-Clause): E2E-Prüfung im Werkstatt-Container und in der CI, nicht im Repo.

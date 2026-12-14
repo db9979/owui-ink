@@ -8,6 +8,8 @@
   const KEY = {Talk: 0, Home: 1, Prev: 2, Next: 3, VolUp: 4, VolDown: 5, Power: 6};
   const $ = (id) => document.getElementById(id);
   let M = null;  // Emscripten-Modul
+  // Unter /vorschau/ läuft der geprüfte Stand eines Werkstatt-Auftrags: deutlich kennzeichnen
+  if (location.pathname.includes('/vorschau') && $('preview-badge')) $('preview-badge').hidden = false;
 
   // ------------------------------------------------------------------ Display (16 Graustufen)
   const canvas = $('screen');

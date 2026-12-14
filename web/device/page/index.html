@@ -4,13 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OWUI Ink – Virtuelles Gerät</title>
+<link rel="stylesheet" href="../ui.css">
 <link rel="stylesheet" href="device.css">
 </head>
 <body>
-<header>
-  <a href="../" class="back">← Hub</a>
+<header class="top">
+  <a href="../" class="back" aria-label="Zurück zum Hub"><span class="logo" aria-hidden="true">◆</span><span>OWUI Ink</span></a>
+  <span class="sep" aria-hidden="true">/</span>
   <span class="title">Virtuelles Gerät</span>
-  <span class="sub">Echte Firmware-Logik als WebAssembly · Antworten von deiner OpenWebUI über den Hub</span>
+  <span class="pill ink" id="preview-badge" hidden>Vorschau · Werkstatt</span>
+  <span class="sub">Echte Firmware als WebAssembly · Antworten von deiner OpenWebUI</span>
 </header>
 <div id="banner" class="banner" hidden></div>
 <main>
@@ -37,43 +40,43 @@
       <span class="dot"></span> BOOT halten zum Sprechen
     </button>
     <p id="devstate" class="devstate" aria-live="polite"></p>
-    <p class="hint">Bildschirm mit der Maus oder per Touch bedienen · <kbd>Leertaste</kbd> halten = sprechen · <kbd>Bild ↑/↓</kbd> blättern · <kbd>Esc</kbd> = Home (halten: Schnelleinstellungen) · <kbd>+</kbd>/<kbd>−</kbd> Lautstärke (halten: Licht) · <kbd>P</kbd> = POWER</p>
+    <ul class="keys" aria-label="Tastatur">
+      <li><kbd>Leertaste</kbd> halten: sprechen</li><li><kbd>Bild ↑</kbd><kbd>Bild ↓</kbd> blättern</li>
+      <li><kbd>Esc</kbd> Home (halten: Schnelleinstellungen)</li><li><kbd>+</kbd><kbd>−</kbd> Lautstärke (halten: Licht)</li><li><kbd>P</kbd> POWER</li>
+    </ul>
   </section>
 
   <aside class="panel">
     <div class="card">
       <h2>Gerät</h2>
-      <div class="row"><label>Sprache</label>
-        <div class="seg" id="lang"><button data-v="0" class="on">Deutsch</button><button data-v="1">English</button></div></div>
-      <div class="row"><label>Mikrofon</label><button id="mic" class="small">Erlauben</button><span id="micstate" class="muted"></span></div>
-      <div class="row"><label for="speech">Vorlesen</label><input type="checkbox" id="speech" checked></div>
-      <div class="row"><label for="websearch">Websuche</label><input type="checkbox" id="websearch"></div>
-      <div class="row"><label>Bildschirm</label>
-        <button class="small" id="show-setup">Einrichtung</button>
-        <button class="small" id="restart">Neustart</button></div>
+      <div class="prow"><span>Sprache</span><div class="seg" id="lang"><button data-v="0" class="on">Deutsch</button><button data-v="1">English</button></div></div>
+      <div class="prow"><span>Mikrofon</span><span class="grow-r"><span id="micstate" class="muted small"></span><button id="mic" class="btn sm">Erlauben</button></span></div>
+      <label class="prow switch-row" for="speech"><span>Vorlesen</span><span class="switch"><input type="checkbox" id="speech" checked></span></label>
+      <label class="prow switch-row" for="websearch"><span>Websuche</span><span class="switch"><input type="checkbox" id="websearch"></span></label>
+      <div class="prow"><span>Bildschirm</span><span class="grow-r"><button class="btn sm" id="show-setup">Einrichtung</button><button class="btn sm" id="restart">Neustart</button></span></div>
     </div>
 
     <div class="card">
       <h2>Energie</h2>
-      <div class="row"><label for="battery">Akku</label><input type="range" id="battery" min="0" max="100" value="82"><span id="battery-v">82 %</span></div>
-      <div class="row"><label for="dock">Docking (USB-Strom)</label><input type="checkbox" id="dock"></div>
+      <div class="prow"><label for="battery">Akku</label><span class="range"><input type="range" id="battery" min="0" max="100" value="82"><output id="battery-v">82 %</output></span></div>
+      <label class="prow switch-row" for="dock"><span>Docking (USB-Strom)</span><span class="switch"><input type="checkbox" id="dock"></span></label>
     </div>
 
-    <div class="card">
-      <h2>Netz</h2>
-      <div class="row"><label for="wifi">WLAN</label><input type="checkbox" id="wifi" checked></div>
-      <div class="row"><label for="wifi-bad">WLAN gestört</label><input type="checkbox" id="wifi-bad"></div>
-      <div class="row"><label for="cell">4G</label><input type="checkbox" id="cell" checked></div>
-      <div class="row"><label for="saver">Datensparmodus</label>
-        <select id="saver"><option value="1">Automatisch (nur 4G)</option><option value="2">An</option><option value="0">Aus</option></select></div>
-      <div class="row"><label for="delay">Zusätzliche Latenz</label>
-        <select id="delay"><option value="0">keine</option><option value="300">300 ms</option><option value="1500">1,5 s</option><option value="4000">4 s</option></select></div>
-    </div>
+    <details class="card">
+      <summary><h2>Netz</h2><span class="muted small">WLAN, 4G, Latenz</span></summary>
+      <label class="prow switch-row" for="wifi"><span>WLAN</span><span class="switch"><input type="checkbox" id="wifi" checked></span></label>
+      <label class="prow switch-row" for="wifi-bad"><span>WLAN gestört</span><span class="switch"><input type="checkbox" id="wifi-bad"></span></label>
+      <label class="prow switch-row" for="cell"><span>4G</span><span class="switch"><input type="checkbox" id="cell" checked></span></label>
+      <div class="prow"><label for="saver">Datensparmodus</label>
+        <select class="input sm" id="saver"><option value="1">Automatisch (nur 4G)</option><option value="2">An</option><option value="0">Aus</option></select></div>
+      <div class="prow"><label for="delay">Zusätzliche Latenz</label>
+        <select class="input sm" id="delay"><option value="0">keine</option><option value="300">300 ms</option><option value="1500">1,5 s</option><option value="4000">4 s</option></select></div>
+    </details>
 
-    <div class="card">
-      <h2>Fehler durchspielen</h2>
-      <div class="row"><label for="fault">Szenario</label>
-        <select id="fault">
+    <details class="card">
+      <summary><h2>Fehler durchspielen</h2><span class="muted small">für Tests</span></summary>
+      <div class="prow"><label for="fault">Szenario</label>
+        <select class="input sm" id="fault">
           <option value="">kein Fehler</option>
           <option value="unreachable">Instanz nicht erreichbar</option>
           <option value="badkey">API-Schlüssel ungültig</option>
@@ -81,11 +84,11 @@
           <option value="nostt">Spracherkennung fehlt</option>
           <option value="notts">Sprachausgabe fehlt</option>
         </select></div>
-    </div>
+    </details>
 
     <div class="card" aria-live="polite">
       <h2>Messwerte</h2>
-      <dl class="metrics">
+      <dl class="kv">
         <dt>Zustand</dt><dd id="m-state">–</dd>
         <dt>Assistent</dt><dd id="m-model">–</dd>
         <dt>Verbindung</dt><dd id="m-link">–</dd>
