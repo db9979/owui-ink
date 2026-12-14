@@ -49,10 +49,11 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
 3. Jede Verhaltensänderung bekommt einen Test (`host/tests/…` oder `hub/tests/…`) oder eine Sim-Szene.
    Bestehende Tests nicht abschwächen oder löschen.
 4. Schnelle Prüfung während der Arbeit: `werkstatt/quick-check.sh` (Kern-Tests), `werkstatt/quick-check.sh hub`
-   (Hub-Tests) oder `werkstatt/quick-check.sh alle`. Scheitert der Kern-Build an CMake/LVGL (kaputter
+   (Hub-Tests), `werkstatt/quick-check.sh wasm` (virtuelles Gerät) oder `werkstatt/quick-check.sh alle`. Scheitert der Kern-Build an CMake/LVGL (kaputter
    Build-Ordner), `werkstatt/quick-check.sh neu` – nicht selbst in `build/` oder CMake-Interna suchen. Andere Testbefehle (`python3 -m unittest …`, `ctest`) sind
    gesperrt – immer über dieses Skript. Die vollständigen Prüfungen (Hub, WASM, E2E, Firmware-Build) laufen danach
-   automatisch.
+   automatisch. Scheitert eine Prüfung an der Umgebung (fehlende Rechte, fehlende Werkzeuge im Container) statt an
+   deinem Code, nicht in Systemordnern suchen: kurz in der Zusammenfassung melden und aufhören.
 5. Keine Geheimnisse, Schlüssel, Passwörter oder privaten Adressen ins Repo.
 6. Die Version nie per Hand ändern (`VERSION`, `PROJECT_VER`, README-Status) – das macht `tools/bump_version.py`
    beim Übernehmen. Einen kurzen Eintrag unter dem obersten CHANGELOG-Abschnitt darfst du ergänzen.

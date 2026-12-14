@@ -2,6 +2,15 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.11] – 2026-12-14
+
+### Behoben
+- Werkstatt: Die Prüfung „wasm“ scheiterte im Container immer nach wenigen Sekunden – der Emscripten-Cache gehörte root, Dienst und Agent laufen als eigene Nutzer (`Permission denied` auf die Sperrdateien). Der Cache wird jetzt beim Bau des Images gefüllt und ist für die Gruppe `werk` beschreibbar.
+- Werkstatt: Vollständige Prüfung (`check.sh`) nimmt LVGL ebenfalls aus dem Image, statt es bei jedem Lauf von GitHub zu laden.
+
+### Neu
+- `werkstatt/quick-check.sh wasm` baut das virtuelle Gerät wie die Prüfung. AGENTS.md: bei Umgebungsfehlern nicht in Systemordnern suchen, sondern melden.
+
 ## [0.18.10] – 2026-12-14
 
 ### Verbessert

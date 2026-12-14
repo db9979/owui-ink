@@ -2,7 +2,8 @@
 # Schnelle Prüfung für den Agenten. Läuft in der Arbeitskopie.
 #   werkstatt/quick-check.sh        Kern bauen und testen (ctest)
 #   werkstatt/quick-check.sh hub    Hub-Tests (Python, hub/tests)
-#   werkstatt/quick-check.sh alle   beides
+#   werkstatt/quick-check.sh wasm   virtuelles Gerät (WebAssembly) bauen, wie die Prüfung „wasm“
+#   werkstatt/quick-check.sh alle   Kern und Hub
 #   werkstatt/quick-check.sh neu    Kern-Build verwerfen und neu bauen (bei kaputtem Build-Ordner)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -27,6 +28,17 @@ kern() {
   ctest --test-dir "$B" --output-on-failure 2>&1 | tail -30
 }
 
+wasm() {
+  local W=${WERKSTATT_QUICK_WASM:-build/quick-wasm} extra=()
+  local want; want=$(sed -n 's/.*OWUI_LVGL_VERSION "\([^"]*\)".*/\1/p' firmware/cmake/lvgl.cmake)
+  if [ -n "$want" ] && [ "$(cat /opt/lvgl/.owui-version 2>/dev/null)" = "$want" ]; then
+    extra+=(-DFETCHCONTENT_SOURCE_DIR_OWUI_LVGL=/opt/lvgl)
+  fi
+  [ -n "${EMSDK:-}" ] || . "${EMSDK_DIR:-/opt/emsdk}/emsdk_env.sh" >/dev/null 2>&1
+  { emcmake cmake -S web/device -B "$W" -DCMAKE_BUILD_TYPE=Release "${extra[@]}" && cmake --build "$W" -j"$(nproc)"; } 2>&1 | tail -30
+  return "${PIPESTATUS[0]}"
+}
+
 hub() {
   # Ausgabe gekürzt: bei Erfolg nur die Zusammenfassung, bei Fehlern die letzten Zeilen mit den Fehlern.
   local out rc=0
@@ -40,6 +52,7 @@ case "$WHAT" in
   kern) kern ;;
   neu)  rm -rf "$B" "$B.cmake.log"; kern ;;
   hub)  hub ;;
+  wasm) wasm ;;
   alle) kern; hub ;;
-  *) echo "Unbekannt: $WHAT (kern, hub, alle oder neu)" >&2; exit 2 ;;
+  *) echo "Unbekannt: $WHAT (kern, hub, wasm, alle oder neu)" >&2; exit 2 ;;
 esac

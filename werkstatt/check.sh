@@ -8,13 +8,19 @@ SRC=$(cd "$1" && pwd); OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 B=${WERKSTATT_BUILD:-$OUT/build}; mkdir -p "$B"
 STAGES=${WERKSTATT_STAGES:-ctest,hub,sim,wasm,e2e,idf}
 J=$(nproc)
+# LVGL aus dem Werkstatt-Image nehmen, wenn die Version passt (kein Download nötig)
+LV=()
+lv_want=$(sed -n 's/.*OWUI_LVGL_VERSION "\([^"]*\)".*/\1/p' "$SRC/firmware/cmake/lvgl.cmake" 2>/dev/null)
+if [ -n "$lv_want" ] && [ "$(cat /opt/lvgl/.owui-version 2>/dev/null)" = "$lv_want" ]; then
+  LV=(-DFETCHCONTENT_SOURCE_DIR_OWUI_LVGL=/opt/lvgl)
+fi
 
-st_ctest() { cmake -S host -B "$B/host" && cmake --build "$B/host" -j"$J" && ctest --test-dir "$B/host" --output-on-failure; }
+st_ctest() { cmake -S host -B "$B/host" "${LV[@]}" && cmake --build "$B/host" -j"$J" && ctest --test-dir "$B/host" --output-on-failure; }
 st_hub()   { (cd hub && python3 -m unittest discover -s tests); }
-st_sim()   { cmake -S host -B "$B/host" >/dev/null && cmake --build "$B/host" -j"$J" --target owui_sim && mkdir -p "$OUT/shots" && "$B/host/owui_sim" "$OUT/shots"; }
+st_sim()   { cmake -S host -B "$B/host" "${LV[@]}" >/dev/null && cmake --build "$B/host" -j"$J" --target owui_sim && mkdir -p "$OUT/shots" && "$B/host/owui_sim" "$OUT/shots"; }
 st_wasm()  {
   ( [ -n "${EMSDK:-}" ] || . "${EMSDK_DIR:-/opt/emsdk}/emsdk_env.sh" >/dev/null 2>&1
-    emcmake cmake -S web/device -B "$B/wasm" -DCMAKE_BUILD_TYPE=Release && cmake --build "$B/wasm" -j"$J" ) &&
+    emcmake cmake -S web/device -B "$B/wasm" -DCMAKE_BUILD_TYPE=Release "${LV[@]}" && cmake --build "$B/wasm" -j"$J" ) &&
   rm -rf "$OUT/wasm" && cp -r "$B/wasm/dist" "$OUT/wasm"
 }
 st_e2e()   {

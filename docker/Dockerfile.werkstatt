@@ -39,6 +39,13 @@ RUN groupadd -g 1100 werk \
  && useradd -m -u 1102 -G werk -s /bin/bash agent \
  && mkdir -p /data/werkstatt /data/vorschau /data/firmware /opt/werkstatt
 
+# Emscripten schreibt bei jedem Build Sperr- und Cachedateien in seinen Cache. Der gehört nach der Installation
+# root; Dienst und Agent laufen als eigene Nutzer. Cache einmal füllen und für die Gruppe "werk" beschreibbar machen.
+RUN . /opt/emsdk/emsdk_env.sh >/dev/null 2>&1 \
+ && printf 'int main(void){return 0;}\n' > /tmp/em.c && emcc /tmp/em.c -o /tmp/em.js && rm -f /tmp/em.* \
+ && C=/opt/emsdk/upstream/emscripten/cache && chgrp -R werk "$C" && chmod -R g+rwX "$C" \
+ && find "$C" -type d -exec chmod g+s {} +
+
 COPY werkstatt/service.py werkstatt/entrypoint.sh werkstatt/opencode.json /opt/werkstatt/
 RUN chmod +x /opt/werkstatt/entrypoint.sh
 ENV WERKSTATT_DATA=/data/werkstatt WERKSTATT_VORSCHAU=/data/vorschau WERKSTATT_FIRMWARE=/data/firmware \
