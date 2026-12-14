@@ -154,6 +154,21 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.waitForSelector('#wdetail .diff details');
   check(await page.$$eval('#wdetail .diff .a', (l) => l.length) > 0, 'Diff mit eingefärbten Zeilen');
   await shot('ui_werkstatt');
+  // Lange Logzeilen in zugeklappten Schrittgruppen (nach Nachbesserungen) dürfen die Seite nicht verbreitern
+  await page.evaluate(() => {
+    const long = 'Fehler: git add -A: The following paths are ignored by one of your .gitignore files: build hint: Use -f if you really want to add them. hint: Turn this message off by running "git config advice.addIgnoredFile false"';
+    const log = ['Aufgabe angelegt', ...Array(40).fill('liest hub/app/main.py'), long, 'Nachbessern: mach weiter', ...Array(10).fill('ändert hub/app/epub.py'), long, 'Nachbessern: nochmal',
+      'führt aus: git branch -a --list | head -30 && git status && git log --oneline -3 main',
+      'Werkzeug bash fehlgeschlagen: The user has specified a rule which prevents you from using this specific tool call. Here are some of the relevant rules {"permission":"bash","pattern":"*","action":"deny"}'];
+    wtab = 'gespraech';
+    wshow({id: 99, title: 'Breitentest', text: 'Breitentest', state: 'arbeitet', detail: '', log, actions: ['abort'], files: [], checks: [],
+      summary: 'Fertig. Die Grenze liegt jetzt bei 500 MB: `MAX_EPUB_BYTES` und `MAX_UNPACKED` in `hub/app/epub.py`; `hub/app/main.py:890` nimmt den Wert aus der Konstante, Zweig `werkstatt/3-upload-dateien-groesser-50mb-500`.'});
+  });
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Werkstatt passt in die Seitenbreite (lange Logzeilen)');
+  check(await page.evaluate(() => [...document.querySelectorAll('#wdetail .bubble.me')].every((b) => b.getBoundingClientRect().right <= window.innerWidth)), 'Nachbesserungen sichtbar (nicht rechts abgeschnitten)');
+  await page.evaluate(() => wload());
+  await page.waitForSelector('#wdetail button:has-text("Übernehmen")', {timeout: 8000}).catch(() => {});
+  await page.click('#wdetail .wd-tabs button:has-text("Änderungen")').catch(() => {});
   await page.click('#wdetail button:has-text("Übernehmen")');
   check(await page.isVisible('#dlg'), 'Übernehmen fragt nach');
   await page.click('#dlg-ok');

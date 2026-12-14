@@ -54,7 +54,10 @@ def run(t, fix=""):
     broken = "kaputt" in (t["text"] + fix).lower() and "repariere" not in fix.lower()
     touch(t, "arbeitet", "Agent arbeitet")
     for line in ("liest firmware/components/core/src/i18n.cc", "ändert firmware/components/core/src/i18n.cc",
-                 "führt aus: werkstatt/quick-check.sh"):
+                 "führt aus: werkstatt/quick-check.sh",
+                 # lange Zeile ohne Umbruchstellen wie echte Werkzeugfehler – darf die Seite nicht verbreitern
+                 "Werkzeug bash fehlgeschlagen: The_user_has_specified_a_rule_which_prevents_you_from_using_this_"
+                 "specific_tool_call._Here_are_some_of_the_relevant_rules_" + "x" * 160):
         time.sleep(STEP)
         touch(t, line=line)
     t["summary"] = "Ich habe den Text in i18n.cc geändert und den Test angepasst."

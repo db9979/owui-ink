@@ -199,6 +199,9 @@ class WerkstattTest(unittest.TestCase):
             Stub.emit(sid, "read", "running", {"filePath": str(d / "README.md")})
             Stub.emit(sid, "write", "running", {"filePath": str(d / name)})
             (d / name).write_text(content)
+            # wie werkstatt/quick-check.sh: ignorierter Build-Ordner in der Arbeitskopie
+            (d / "build/quick").mkdir(parents=True, exist_ok=True)
+            (d / "build/quick/CMakeCache.txt").write_text("x\n")
             return summary
         return run
 

@@ -378,7 +378,11 @@ def _prompt(t: dict) -> str:
 
 
 def _commit_agent_work(t: dict, msg: str) -> bool:
-    git("add", "-A", "--", ".", ":(exclude)build")
+    # Build-Ordner sind per .gitignore ausgeschlossen. Ein Pfadausschluss wie ":(exclude)build" lässt git add
+    # scheitern, sobald der (ignorierte) Ordner existiert – daher alles hinzufügen und build/ sicherheitshalber
+    # wieder austragen, falls es jemand nicht ignoriert.
+    git("add", "-A")
+    git("reset", "-q", "--", "build")
     if not git("status", "--porcelain", "--untracked-files=no"):
         return False
     git("commit", "-q", "-m", msg)

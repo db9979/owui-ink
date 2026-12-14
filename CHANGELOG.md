@@ -2,6 +2,12 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.9] – 2026-12-14
+
+### Behoben
+- Werkstatt: Das Sichern der Agentenarbeit scheiterte mit „git add -A: The following paths are ignored … build“, sobald ein `build/`-Ordner in der Arbeitskopie lag (seit `quick-check.sh` ihn anlegt). Jetzt `git add -A` ohne Pfadausschluss, `build/` bleibt per `.gitignore` draußen. Die Werkstatt-Tests legen dafür immer einen Build-Ordner an.
+- Hub, Werkstatt: Lange Logzeilen (z. B. Fehlermeldungen in zugeklappten Schrittgruppen) machten die Seite breiter als das Fenster; Nachbesserungs-Blasen lagen dann rechts außerhalb. Die Spalten sind jetzt auf die Fensterbreite begrenzt; der Browser-Test prüft das mit einem solchen Verlauf.
+
 ## [0.18.8] – 2026-12-14
 
 ### Verbessert
