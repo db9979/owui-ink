@@ -55,6 +55,9 @@ Der Workflow `.gitea/workflows/images.yml` braucht einen Token, um Images hochzu
 2. Berechtigungen: **package: Lesen und Schreiben**, **repository: Lesen und Schreiben**.
 3. Repo → **Einstellungen → Actions → Secrets** → **Secret hinzufügen**: Name `REGISTRY_TOKEN`, Wert = der Token.
    (Gehört der Token einem anderen Benutzer als dem Repo-Besitzer, zusätzlich `REGISTRY_USER` = dessen Name.)
+4. Meldet der Schritt „Anmelden“ `unauthorized`: Token mit **package: Lesen und Schreiben** neu erzeugen (beim
+   Bearbeiten lassen sich Rechte nicht ändern), Secret ersetzen. Der Token muss dem Benutzer gehören, der im Log
+   bei „Anmeldung als …“ steht – sonst `REGISTRY_USER` setzen.
 
 Ab jetzt baut jeder Push auf `main` beide Images:
 

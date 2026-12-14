@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.4] – 2026-12-14
+
+### Verbessert
+- Gitea-Workflow: Token wird vor der Registry-Anmeldung geprüft und die Fehlermeldung sagt, woran es liegt (ungültig, fehlende Paketrechte, falscher Benutzer). Leerzeichen und Zeilenumbrüche im Secret werden entfernt.
+
 ## [0.18.3] – 2026-12-14
 
 ### Behoben

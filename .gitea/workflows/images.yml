@@ -34,7 +34,22 @@ jobs:
           echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
           echo "SHORT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
       - name: Anmelden
-        run: echo "$TOKEN" | docker login "${REGISTRY%%/*}" -u "$USER_NAME" --password-stdin
+        run: |
+          # Leerzeichen und Zeilenumbrüche aus dem Secret entfernen (passiert leicht beim Einfügen).
+          T="$(printf '%s' "$TOKEN" | tr -d '[:space:]')"
+          # Token vorab prüfen, damit die Fehlermeldung sagt, woran es liegt.
+          code=$(curl -s -o check.json -w '%{http_code}' -H "Authorization: token $T" "$SERVER/api/v1/packages/$OWNER?limit=1")
+          [ "$code" = 200 ] || echo "Gitea sagt: $(python3 -c 'import json;print(json.load(open("check.json")).get("message",""))' 2>/dev/null)"
+          rm -f check.json
+          case "$code" in
+            200) echo "Token gültig, Paketrechte vorhanden" ;;
+            401) echo "::error::REGISTRY_TOKEN ist ungültig (Gitea antwortet 401). Token neu erzeugen und Secret ersetzen."; exit 1 ;;
+            403|404) echo "::error::REGISTRY_TOKEN hat keine Paketrechte oder gehört nicht zu '$OWNER' (HTTP $code). Berechtigung package: Lesen und Schreiben setzen; bei fremdem Benutzer Secret REGISTRY_USER anlegen."; exit 1 ;;
+            *)   echo "Vorabprüfung: HTTP $code" ;;
+          esac
+          echo "Anmeldung als '$USER_NAME' an ${REGISTRY%%/*}"
+          printf '%s' "$T" | docker login "${REGISTRY%%/*}" -u "$USER_NAME" --password-stdin \
+            || { echo "::error::Anmeldung abgelehnt. Gehört der Token dem Benutzer '$USER_NAME'? Sonst Secret REGISTRY_USER = Benutzername des Token-Besitzers."; exit 1; }
       - name: Hub-Image
         run: |
           docker build -f docker/Dockerfile.hub -t "$REGISTRY/owui-ink-hub:$VERSION" -t "$REGISTRY/owui-ink-hub:latest" \
@@ -48,13 +63,14 @@ jobs:
       - name: Release anlegen (Signal für die Update-Prüfung)
         run: |
           API="${SERVER%/}/api/v1/repos/$REPO"
-          if curl -fsS -o /dev/null -H "Authorization: token $TOKEN" "$API/releases/tags/v$VERSION"; then
+          T="$(printf '%s' "$TOKEN" | tr -d '[:space:]')"
+          if curl -fsS -o /dev/null -H "Authorization: token $T" "$API/releases/tags/v$VERSION"; then
             echo "Release v$VERSION gibt es schon"; exit 0
           fi
           # Abschnitt dieser Version aus dem CHANGELOG als Beschreibung
           awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ && f {exit} f' CHANGELOG.md > notes.md
           python3 -c 'import json,os,sys; print(json.dumps({"tag_name": "v"+os.environ["VERSION"], "target_commitish": os.environ["GITHUB_SHA"], "name": "OWUI Ink "+os.environ["VERSION"], "body": open("notes.md").read()}))' > release.json
-          curl -fsS -X POST -H "Authorization: token $TOKEN" -H "Content-Type: application/json" \
+          curl -fsS -X POST -H "Authorization: token $T" -H "Content-Type: application/json" \
             --data @release.json "$API/releases" > /dev/null
           echo "Release v$VERSION angelegt"
       - name: Aufräumen
