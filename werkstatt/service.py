@@ -369,7 +369,7 @@ def _run_checks(t: dict, out: Path) -> bool:
 def _prompt(t: dict) -> str:
     return (f"Auftrag vom Gerät (Werkstatt #{t['id']}):\n{t['text']}\n\n"
             "Halte dich an AGENTS.md. Ändere nur, was für den Auftrag nötig ist, ergänze passende Tests und "
-            "prüfe mit werkstatt/quick-check.sh. Fasse am Ende auf Deutsch in zwei, drei Sätzen zusammen.")
+            "prüfe mit werkstatt/quick-check.sh (Kern) bzw. werkstatt/quick-check.sh hub (Hub). Fasse am Ende auf Deutsch in zwei, drei Sätzen zusammen.")
 
 
 def _commit_agent_work(t: dict, msg: str) -> bool:

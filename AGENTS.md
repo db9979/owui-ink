@@ -46,8 +46,10 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
    `python3 tools/addstr.py NameId "Deutsch" "English"` anlegen und als `Tr(StrId::NameId)` verwenden.
 3. Jede Verhaltensänderung bekommt einen Test (`host/tests/…` oder `hub/tests/…`) oder eine Sim-Szene.
    Bestehende Tests nicht abschwächen oder löschen.
-4. Schnelle Prüfung während der Arbeit: `werkstatt/quick-check.sh` (Kern-Tests). Die vollständigen Prüfungen
-   (Hub, WASM, E2E, Firmware-Build) laufen danach automatisch.
+4. Schnelle Prüfung während der Arbeit: `werkstatt/quick-check.sh` (Kern-Tests), `werkstatt/quick-check.sh hub`
+   (Hub-Tests) oder `werkstatt/quick-check.sh alle`. Andere Testbefehle (`python3 -m unittest …`, `ctest`) sind
+   gesperrt – immer über dieses Skript. Die vollständigen Prüfungen (Hub, WASM, E2E, Firmware-Build) laufen danach
+   automatisch.
 5. Keine Geheimnisse, Schlüssel, Passwörter oder privaten Adressen ins Repo.
 6. Die Version nie per Hand ändern (`VERSION`, `PROJECT_VER`, README-Status) – das macht `tools/bump_version.py`
    beim Übernehmen. Einen kurzen Eintrag unter dem obersten CHANGELOG-Abschnitt darfst du ergänzen.

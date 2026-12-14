@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.6] – 2026-12-14
+
+### Verbessert
+- Werkstatt: `werkstatt/quick-check.sh hub` führt die Hub-Tests aus (`alle` = Kern und Hub). Bisher konnte der Agent bei Hub-Änderungen keine Tests starten, weil andere Testbefehle gesperrt sind. AGENTS.md und Auftragstext nennen das.
+
 ## [0.18.5] – 2026-12-14
 
 ### Neu
