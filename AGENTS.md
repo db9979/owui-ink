@@ -47,7 +47,8 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
 3. Jede Verhaltensänderung bekommt einen Test (`host/tests/…` oder `hub/tests/…`) oder eine Sim-Szene.
    Bestehende Tests nicht abschwächen oder löschen.
 4. Schnelle Prüfung während der Arbeit: `werkstatt/quick-check.sh` (Kern-Tests), `werkstatt/quick-check.sh hub`
-   (Hub-Tests) oder `werkstatt/quick-check.sh alle`. Andere Testbefehle (`python3 -m unittest …`, `ctest`) sind
+   (Hub-Tests) oder `werkstatt/quick-check.sh alle`. Scheitert der Kern-Build an CMake/LVGL (kaputter
+   Build-Ordner), `werkstatt/quick-check.sh neu` – nicht selbst in `build/` oder CMake-Interna suchen. Andere Testbefehle (`python3 -m unittest …`, `ctest`) sind
    gesperrt – immer über dieses Skript. Die vollständigen Prüfungen (Hub, WASM, E2E, Firmware-Build) laufen danach
    automatisch.
 5. Keine Geheimnisse, Schlüssel, Passwörter oder privaten Adressen ins Repo.

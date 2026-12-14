@@ -102,7 +102,7 @@ Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
 - **Der Agent hat keine Schlüssel und kein Push-Recht.**
   - Er läuft als eigener Linux-Nutzer `agent` und bekommt nur Modell-Adresse, Modell-Schlüssel und Modell-ID.
   - Er darf nur die Arbeitskopie schreiben.
-  - Shell-Befehle sind bis auf Lesebefehle, `git status/diff/log/show`, `tools/addstr.py` und `werkstatt/quick-check.sh` (Kern; mit `hub` die Hub-Tests, mit `alle` beides) verboten. Kein `git push`, kein Netzwerk, kein Docker.
+  - Shell-Befehle sind bis auf Lesebefehle, `git status/diff/log/show`, `tools/addstr.py` und `werkstatt/quick-check.sh` (Kern; mit `hub` die Hub-Tests, mit `alle` beides, mit `neu` Kern-Build neu aufsetzen; LVGL liegt dafür im Image unter `/opt/lvgl`) verboten. Kein `git push`, kein Netzwerk, kein Docker.
   - Websuche und Webabruf sind aus (`werkstatt/opencode.json`).
   - opencode liest **keine Konfiguration aus der Arbeitskopie** (`OPENCODE_DISABLE_PROJECT_CONFIG`). Sonst könnte der
     Agent per `opencode.json` oder `.opencode/` seine eigenen Rechte erweitern. Abrufe bei opencode-Servern sind

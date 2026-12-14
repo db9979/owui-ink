@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.7] – 2026-12-14
+
+### Behoben
+- Werkstatt: Der schnelle Kern-Build des Agenten lud LVGL beim ersten Lauf von GitHub und blieb daran hängen. LVGL liegt jetzt im Werkstatt-Image (`/opt/lvgl`, gleiche Version wie `firmware/cmake/lvgl.cmake`), `quick-check.sh` nutzt es. Neu: `werkstatt/quick-check.sh neu` setzt einen kaputten Build-Ordner neu auf; CMake-Fehler werden mit Hinweis ausgegeben.
+
 ## [0.18.6] – 2026-12-14
 
 ### Verbessert

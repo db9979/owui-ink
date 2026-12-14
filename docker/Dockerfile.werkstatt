@@ -5,6 +5,7 @@ FROM espressif/idf:v6.1.1
 ARG EMSDK_VERSION=7.0.5
 ARG OPENCODE_VERSION=1.19.6
 ARG PLAYWRIGHT_VERSION=1.63.0
+ARG LVGL_VERSION=v9.5.0
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -16,6 +17,11 @@ RUN git clone --depth 1 https://github.com/emscripten-core/emsdk.git /opt/emsdk 
  && /opt/emsdk/emsdk install ${EMSDK_VERSION} && /opt/emsdk/emsdk activate ${EMSDK_VERSION} \
  && ln -s "$(ls -d /opt/emsdk/node/*/ | head -1)" /opt/node \
  && chmod -R a+rX /opt/emsdk
+
+# LVGL vorab im Image: der schnelle Kern-Build (werkstatt/quick-check.sh) braucht dann kein Netz.
+# Version wie in firmware/cmake/lvgl.cmake; passt sie nicht, lädt CMake wie gewohnt selbst.
+RUN git clone --depth 1 -b ${LVGL_VERSION} https://github.com/lvgl/lvgl.git /opt/lvgl \
+ && rm -rf /opt/lvgl/.git && echo ${LVGL_VERSION} > /opt/lvgl/.owui-version && chmod -R a+rX /opt/lvgl
 
 # Python für Dienst, Hub-Tests und Mock; Node mit Playwright/Chromium für den E2E-Test; opencode fest gepinnt
 COPY werkstatt/requirements.txt /tmp/req/werkstatt.txt
