@@ -106,6 +106,9 @@ CHECK_STUB = r"""#!/usr/bin/env bash
 # Stub für Tests: schlägt fehl, wenn FAIL existiert; legt WASM und Firmware an
 SRC=$1; OUT=$2; mkdir -p "$OUT/wasm" "$OUT/firmware"; cd "$SRC"
 if [ -f FAIL ]; then echo '{"stage":"ctest","ok":false,"secs":1,"log":"FAIL vorhanden"}'; exit 1; fi
+if [ -n "${WERKSTATT_TEST_ENVFAIL:-}" ] && [ -f "$WERKSTATT_TEST_ENVFAIL" ]; then
+  echo '{"stage":"ctest","ok":true,"secs":1,"log":""}'
+  echo '{"stage":"wasm","ok":false,"secs":1,"log":"PermissionError: cache.lock"}'; exit 1; fi
 echo '{"stage":"ctest","ok":true,"secs":1,"log":""}'
 echo "<html>$(cat VERSION)</html>" > "$OUT/wasm/index.html"
 echo "bin $(cat VERSION)" > "$OUT/firmware/owui-ink.bin"
@@ -155,6 +158,7 @@ class WerkstattTest(unittest.TestCase):
             "WERKSTATT_FIRMWARE": str(cls.tmp / "firmware"), "WERKSTATT_REPO": str(origin),
             "OPENCODE_URL": f"http://127.0.0.1:{cls.server.server_address[1]}", "OTA_SIGNING_KEY_FILE": str(key),
             "WERKSTATT_TOKEN": "geheim", "WERKSTATT_MAX_LINES": "50",
+            "WERKSTATT_TEST_ENVFAIL": str(cls.tmp / "ENVFAIL"),
         }
         cls.old_env = {k: os.environ.get(k) for k in env}
         os.environ.update(env)
@@ -277,6 +281,31 @@ class WerkstattTest(unittest.TestCase):
         self.assertIn("FAIL vorhanden", calls[1])
         self.assertEqual(calls and Stub.prompts[0][0], Stub.prompts[1][0], "Nachbessern in derselben Session")
         self.assertEqual(t["summary"], "Fehler behoben.")
+        self.client.post(f"/tasks/{t['id']}/discard")
+        self.wait(t["id"], {"verworfen"})
+
+    def test_environment_failure_is_not_sent_to_agent(self):
+        """Scheitert eine Stufe auch auf main, ist es ein Umgebungsfehler: kein automatisches Nachbessern."""
+        Stub.behaviour = self.writes("umgebung.txt", "x\n", "Fertig.")
+        envfail = self.tmp / "ENVFAIL"
+        envfail.write_text("x")
+        try:
+            t = self.client.post("/tasks", json={"text": "Auftrag bei kaputter Umgebung"}).json()
+            t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        finally:
+            envfail.unlink()
+        self.assertEqual(t["state"], "fehlgeschlagen")
+        self.assertTrue(t["env_error"])
+        self.assertIn("Umgebungsfehler", t["detail"])
+        self.assertIn("wasm", t["detail"])
+        self.assertIn("Gegenprobe auf main: auch dort fehlgeschlagen", t["log"])
+        self.assertEqual(len(Stub.prompts), 1, "Agent wird nicht zum Nachbessern geschickt")
+        # Umgebung repariert: Nachbessern prüft erneut und kommt durch
+        Stub.behaviour = self.writes("umgebung2.txt", "y\n", "Nochmal geprüft.")
+        self.assertEqual(self.client.post(f"/tasks/{t['id']}/message", json={"text": "bitte erneut prüfen"}).status_code, 200)
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "bereit", t)
+        self.assertFalse(t["env_error"])
         self.client.post(f"/tasks/{t['id']}/discard")
         self.wait(t["id"], {"verworfen"})
 

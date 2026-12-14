@@ -87,6 +87,10 @@ Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
 - Nenne, wo es sichtbar ist („im Einstellungsbildschirm“, „im Hub auf der Karte Bücher“).
 - Ein lokales Modell mit rund 30 Milliarden Parametern ist kein erfahrener Entwickler. Die Prüfungen fangen Fehler
   ab; ein fehlgeschlagener Auftrag kostet nichts. Der Agent bekommt das Prüf-Log einmal automatisch zum Nachbessern.
+  Vorher macht die Werkstatt eine **Gegenprobe**: dieselben Prüfstufen auf `main` ohne die Änderungen. Scheitern sie
+  dort auch, liegt es an der Werkstatt selbst (Rechte, Werkzeuge im Image, Netz) – der Auftrag endet dann mit
+  „Umgebungsfehler“, der Agent wird nicht losgeschickt. Nach der Korrektur mit „Nachbessern“ (z. B. „erneut prüfen“)
+  weitermachen. Bestandene Gegenproben merkt sich der Dienst je Stand von `main`.
 
 ### Wenn ein Auftrag zu lange dauert
 - Nach **30 min** (`WERKSTATT_TIMEOUT`) hält der Dienst den Agenten an. Bei laufender Arbeit steht alle 10 min

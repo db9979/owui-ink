@@ -610,7 +610,12 @@ function wshow(t) {
     h('ol', {class: 'wsteps' + (cur < 0 ? ' off' : '')}, WSTEPS.map((name, i) => h('li', {
       class: i < cur || (i === cur && how === 'done') ? 'done' : i === cur ? (how === 'err' ? 'err' : 'now') : '', text: name}))),
     actions.childNodes.length ? actions : null);
-  if (t.state === 'fehlgeschlagen' && t.detail)
+  if (t.state === 'fehlgeschlagen' && t.env_error)
+    el.append(h('div', {class: 'note warn wd-note env-error'}, h('b', {text: 'Umgebungsfehler – liegt nicht am Auftrag. '}),
+      'Die Prüfung scheitert auch auf dem unveränderten Stand, deshalb wurde der Agent nicht losgeschickt. ',
+      'Die Werkstatt selbst (Image/Container) braucht eine Korrektur; danach mit „Nachbessern“ (z. B. „erneut prüfen“) weiter. ',
+      h('span', {class: 'muted', text: t.detail})));
+  else if (t.state === 'fehlgeschlagen' && t.detail)
     el.append(h('div', {class: 'note err wd-note'}, h('b', {text: 'Nicht geschafft: '}), t.detail));
   else if (t.detail && !RUNNING.includes(t.state))
     el.append(h('p', {class: 'muted small wd-detail', text: t.detail + (t.version ? ' · Version ' + t.version : '')}));

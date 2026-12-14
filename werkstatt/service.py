@@ -365,6 +365,50 @@ def _run_checks(t: dict, out: Path) -> bool:
     return rc == 0 and bool(checks) and all(c["ok"] for c in checks)
 
 
+_main_ok: set[tuple[str, str]] = set()  # (Commit von main, Stufen), die dort schon bestanden haben
+
+
+def _main_fails_too(t: dict, stages: list[str]) -> bool:
+    """Gegenprobe: dieselben Stufen auf main ohne die Änderungen des Auftrags. Scheitern sie dort auch, liegt der
+    Fehler an der Werkstatt-Umgebung (Rechte, Werkzeuge, Netz) und nicht am Auftrag – dann nicht nachbessern lassen.
+    Nur Erfolge werden gemerkt: ist die Umgebung repariert, besteht main beim nächsten Mal."""
+    try:
+        sha = git("rev-parse", f"origin/{MAIN}")
+        key = (sha, ",".join(stages))
+        if key in _main_ok:
+            return False
+        _log(t, f"Gegenprobe: Prüfung {stages[-1]} auf {MAIN} ohne die Änderungen")
+        wt = DATA / "main-check"
+        if (wt / ".git").exists():
+            git("checkout", "-q", "--force", "--detach", sha, cwd=wt)
+            git("clean", "-q", "-fdx", "-e", "build", cwd=wt)
+        else:
+            shutil.rmtree(wt, ignore_errors=True)
+            git("worktree", "prune")
+            git("worktree", "add", "-q", "--force", "--detach", str(wt), sha)
+        out = RUNS / "main-check"
+        shutil.rmtree(out, ignore_errors=True)
+        env = dict(os.environ, WERKSTATT_BUILD=str(DATA / "build-main"), WERKSTATT_STAGES=",".join(stages))
+        proc = subprocess.Popen([str(_check_script()), str(wt), str(out)], cwd=wt, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        _current["proc"] = proc
+        try:
+            res = [json.loads(x) for x in proc.communicate(timeout=TIMEOUT)[0].splitlines() if x.startswith("{")]
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return False
+        finally:
+            _current["proc"] = None
+        ok = proc.returncode == 0 and bool(res) and all(r.get("ok") for r in res if isinstance(r, dict))
+        if ok:
+            _main_ok.add(key)
+        _log(t, f"Gegenprobe auf {MAIN}: {'bestanden – Fehler kommt aus dem Auftrag' if ok else 'auch dort fehlgeschlagen'}")
+        return not ok
+    except Exception as e:  # Gegenprobe selbst kaputt: wie bisher den Agenten nachbessern lassen
+        _log(t, f"Gegenprobe nicht möglich: {e}")
+        return False
+
+
 # ------------------------------------------------------------------ Abläufe
 
 SHELL_HINT = ("Shell nur für die in AGENTS.md erlaubten Befehle; einen abgelehnten Befehl nicht umformuliert wiederholen, sondern die Dateiwerkzeuge oder werkstatt/quick-check.sh nehmen.")
@@ -404,12 +448,22 @@ def _evaluate(t: dict) -> bool:
         return False
     out = RUNS / t["id"]
     shutil.rmtree(out, ignore_errors=True)
+    with _lock:
+        t["env_error"] = False
     for attempt in range(AUTO_FIX + 1):
         if _run_checks(t, out):
             return True
-        if _current["abort"] or attempt == AUTO_FIX:
+        if _current["abort"]:
             break
         failed = next((c["stage"] for c in t["checks"] if not c["ok"]), "?")
+        if _main_fails_too(t, [c["stage"] for c in t["checks"]]):
+            with _lock:
+                t["env_error"] = True
+            _set(t, "fehlgeschlagen", f"Umgebungsfehler: Prüfung {failed} scheitert auch auf {MAIN} – "
+                                      "liegt an der Werkstatt, nicht am Auftrag")
+            return False
+        if attempt == AUTO_FIX:
+            break
         _set(t, "arbeitet", f"bessert nach ({failed})")
         _log(t, f"Prüfung {failed} fehlgeschlagen – Agent bessert nach")
         summary = _ask_agent(t, f"Die Prüfung „{failed}“ ist fehlgeschlagen. Ende des Logs:\n```\n"
@@ -629,6 +683,7 @@ def _full(t: dict, log_lines: int = 60) -> dict:
         "preview": bool(t.get("preview")), "version": t.get("version", ""), "firmware": t.get("firmware", ""),
         "log": [x["text"] for x in (t.get("log") or [])[-log_lines:]], "actions": _actions(t),
         "check_log": t.get("check_log", "") if t["state"] == "fehlgeschlagen" else "",
+        "env_error": bool(t.get("env_error")) and t["state"] == "fehlgeschlagen",
     })
     return d
 

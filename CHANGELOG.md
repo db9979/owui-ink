@@ -2,6 +2,14 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.12] – 2026-12-14
+
+### Neu
+- Werkstatt: Gegenprobe bei fehlgeschlagener Prüfung – dieselben Stufen laufen auf `main` ohne die Änderungen. Scheitern sie dort auch, endet der Auftrag als „Umgebungsfehler – liegt nicht am Auftrag“; der Agent wird nicht zum Nachbessern geschickt und sucht nicht mehr in Systemordnern. Der Hub erklärt das in einem eigenen Hinweis.
+
+### Behoben
+- Werkstatt-Image: Der Aufwärmschritt für den Emscripten-Cache (0.18.11) lief unter `sh` und fand `emcc` nicht; der Image-Bau brach ab. Läuft jetzt unter `bash`.
+
 ## [0.18.11] – 2026-12-14
 
 ### Behoben

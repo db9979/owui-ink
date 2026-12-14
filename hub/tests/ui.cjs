@@ -166,6 +166,10 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   });
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Werkstatt passt in die Seitenbreite (lange Logzeilen)');
   check(await page.evaluate(() => [...document.querySelectorAll('#wdetail .bubble.me')].every((b) => b.getBoundingClientRect().right <= window.innerWidth)), 'Nachbesserungen sichtbar (nicht rechts abgeschnitten)');
+  // Umgebungsfehler: eigener Hinweis statt „Nicht geschafft“
+  await page.evaluate(() => wshow({id: 98, title: 'Umgebung', text: 'Umgebung', state: 'fehlgeschlagen', env_error: true,
+    detail: 'Umgebungsfehler: Prüfung wasm scheitert auch auf main – liegt an der Werkstatt, nicht am Auftrag', log: [], actions: ['message', 'discard'], files: [], checks: [{stage: 'wasm', ok: false, secs: 2}], summary: ''}));
+  check(/liegt nicht am Auftrag/.test(await page.textContent('#wdetail .env-error').catch(() => '')), 'Umgebungsfehler wird als solcher erklärt');
   // Breiter Bildschirm: Werkstatt nutzt die ganze Breite
   await page.setViewportSize({width: 1920, height: 1080});
   await page.waitForTimeout(300);

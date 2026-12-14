@@ -41,8 +41,10 @@ RUN groupadd -g 1100 werk \
 
 # Emscripten schreibt bei jedem Build Sperr- und Cachedateien in seinen Cache. Der gehört nach der Installation
 # root; Dienst und Agent laufen als eigene Nutzer. Cache einmal füllen und für die Gruppe "werk" beschreibbar machen.
-RUN . /opt/emsdk/emsdk_env.sh >/dev/null 2>&1 \
- && printf 'int main(void){return 0;}\n' > /tmp/em.c && emcc /tmp/em.c -o /tmp/em.js && rm -f /tmp/em.* \
+# (emsdk_env.sh braucht bash – /bin/sh ist dash und findet emcc danach nicht)
+RUN bash -c '. /opt/emsdk/emsdk_env.sh >/dev/null 2>&1 \
+      && printf "int main(void){return 0;}\n" > /tmp/em.c && emcc /tmp/em.c -o /tmp/em.js' \
+ && rm -f /tmp/em.c /tmp/em.js /tmp/em.wasm \
  && C=/opt/emsdk/upstream/emscripten/cache && chgrp -R werk "$C" && chmod -R g+rwX "$C" \
  && find "$C" -type d -exec chmod g+s {} +
 
