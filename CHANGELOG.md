@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.10] – 2026-12-14
+
+### Verbessert
+- Hub: nutzt breite Bildschirme besser (Inhalt bis 1680 px statt 1120 px). Die Werkstatt nimmt die ganze Fensterbreite; Gespräch und Diff wachsen mit der Fensterhöhe, die Auftragsliste bleibt beim Scrollen stehen. Der Browser-Test prüft die Breite bei 1920 px.
+
 ## [0.18.9] – 2026-12-14
 
 ### Behoben

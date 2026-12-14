@@ -66,6 +66,7 @@ function route() {
   let [s, tab] = location.hash.slice(1).split('/');
   if (!SECTIONS.includes(s) || document.querySelector(`#nav a[data-s="${s}"]`).hidden) s = 'uebersicht';
   for (const id of SECTIONS) $('s-' + id).hidden = id !== s;
+  $('main').classList.toggle('wide', s === 'werkstatt');
   for (const a of document.querySelectorAll('#nav a')) {
     if (a.dataset.s === s) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }

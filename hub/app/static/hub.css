@@ -14,7 +14,8 @@
 #nav a .dot{margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 2px var(--paper)}
 .devstat{margin-top:auto;display:flex;flex-direction:column;gap:6px;padding:14px 12px;border-radius:12px;background:var(--wash);text-decoration:none;color:inherit}
 .devstat small{color:var(--muted);font-size:12.5px}
-main{padding:36px 40px 120px;max-width:1120px;width:100%;min-width:0}
+main{padding:36px 40px 120px;max-width:1680px;width:100%;min-width:0}
+main.wide{max-width:none}  /* Werkstatt: ganze Fensterbreite */
 
 /* Übersicht */
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:var(--gap)}
@@ -70,11 +71,11 @@ main{padding:36px 40px 120px;max-width:1120px;width:100%;min-width:0}
 .qr svg,.qr img{width:100%;height:100%;display:block}
 
 /* Werkstatt */
-.werk{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:var(--gap);align-items:start}
+.werk{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:var(--gap);align-items:start}
 .werk>*{min-width:0}  /* lange Logzeilen dürfen die Spalte nicht verbreitern */
-.werk-list{display:flex;flex-direction:column;gap:var(--gap)}
+.werk-list{display:flex;flex-direction:column;gap:var(--gap);position:sticky;top:24px}
 .werk-list .card + .card{margin-top:0}
-.werk-detail{position:sticky;top:24px;min-height:300px}
+.werk-detail{min-height:300px}
 .wd-head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .wd-head h2{font-size:19px;flex:1;min-width:200px}
 .wd-actions{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 4px}
@@ -100,7 +101,7 @@ main{padding:36px 40px 120px;max-width:1120px;width:100%;min-width:0}
 .wd-tabs{margin:20px 0 14px;display:flex;width:100%}
 .wd-tabs button{flex:1}
 /* Gespräch */
-.thread{display:flex;flex-direction:column;gap:10px;max-height:min(60vh,560px);overflow:auto;padding:2px}
+.thread{display:flex;flex-direction:column;gap:10px;max-height:max(320px,calc(100vh - 420px));overflow:auto;padding:2px}
 .bubble{max-width:88%;padding:10px 14px;border-radius:16px;font-size:14.5px;overflow-wrap:anywhere}
 .bubble .who{display:block;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;margin-bottom:3px;opacity:.7}
 .bubble p{margin:0;white-space:pre-wrap}
@@ -140,7 +141,7 @@ main{padding:36px 40px 120px;max-width:1120px;width:100%;min-width:0}
 .diff summary::-webkit-details-marker{display:none}
 .diff summary::before{content:"▸";color:var(--muted)}.diff details[open] summary::before{content:"▾"}
 .diff summary .n{margin-left:auto;font-weight:400;font-variant-numeric:tabular-nums}.diff summary .n i{font-style:normal;color:var(--ok)}.diff summary .n em{font-style:normal;color:var(--err)}
-.diff pre{margin:0;overflow:auto;max-height:520px}
+.diff pre{margin:0;overflow:auto;max-height:max(400px,calc(100vh - 320px))}
 .diff pre span{display:block;padding:0 14px;white-space:pre}
 .diff .a{background:var(--add)}.diff .d{background:var(--del)}.diff .h{color:var(--muted);background:#FAFAF7}
 .wback{display:none}
@@ -183,7 +184,7 @@ main{padding:36px 40px 120px;max-width:1120px;width:100%;min-width:0}
   .bubble{max-width:94%}
   .werk.detail-open .werk-list{display:none}
   .werk:not(.detail-open) .werk-detail{display:none}
-  .werk-detail{position:static}
+  .werk-detail,.werk-list{position:static}
   .wback{display:inline-flex}
   .toasts{bottom:84px;right:12px;left:12px;max-width:none}
   .savebar{bottom:76px}

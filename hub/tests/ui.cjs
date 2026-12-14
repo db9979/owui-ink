@@ -166,6 +166,11 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   });
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Werkstatt passt in die Seitenbreite (lange Logzeilen)');
   check(await page.evaluate(() => [...document.querySelectorAll('#wdetail .bubble.me')].every((b) => b.getBoundingClientRect().right <= window.innerWidth)), 'Nachbesserungen sichtbar (nicht rechts abgeschnitten)');
+  // Breiter Bildschirm: Werkstatt nutzt die ganze Breite
+  await page.setViewportSize({width: 1920, height: 1080});
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => { const r = document.querySelector('#wdetail').getBoundingClientRect(); return r.width > 1100 && window.innerWidth - r.right <= 80; }), 'Werkstatt nutzt bei 1920 px die ganze Breite');
+  await page.setViewportSize({width: 1440, height: 900});
   await page.evaluate(() => wload());
   await page.waitForSelector('#wdetail button:has-text("Übernehmen")', {timeout: 8000}).catch(() => {});
   await page.click('#wdetail .wd-tabs button:has-text("Änderungen")').catch(() => {});
