@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.2] – 2026-12-14
+
+### Doku
+- `docs/gitea.md`: Runner-Stack in Portainer genauer – Compose path `deploy/portainer/docker-compose.gitea-runner.yml` (nicht `docker-compose.yml`), Log-Prüfung, Docker-Socket.
+
 ## [0.18.1] – 2026-12-14
 
 ### Doku

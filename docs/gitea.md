@@ -32,10 +32,16 @@ sonst jemand kann dorthin pushen.
    `[actions] ENABLED = true`).
 2. Repo → **Einstellungen → Repository → Erweiterte Einstellungen**: Haken bei **Actions**.
 3. Repo → **Einstellungen → Actions → Runner** → **Neuen Runner erstellen** → Registrierungstoken kopieren.
-4. In Portainer einen Stack aus `deploy/portainer/docker-compose.gitea-runner.yml` anlegen. Variablen:
-   - `GITEA_INSTANCE_URL` = `<gitea>`
-   - `GITEA_RUNNER_REGISTRATION_TOKEN` = Token aus Schritt 3
-5. Nach dem Start steht der Runner in Gitea als „Idle“.
+4. In Portainer: **Stacks → Add stack**, Name z. B. `owui-ink-runner`, Build method **Repository**:
+   - Repository URL `<gitea>/<ich>/owui-ink`, Reference `refs/heads/main`
+   - **Compose path `deploy/portainer/docker-compose.gitea-runner.yml`** – nicht das vorgeschlagene
+     `docker-compose.yml`. Der Pfad lässt sich später nicht mehr ändern; bei falschem Pfad den Stack löschen
+     und neu anlegen. (Mit `docker-compose.yml` entsteht ein Stack ohne Container.)
+   - Environment variables: `GITEA_INSTANCE_URL` = `<gitea>`,
+     `GITEA_RUNNER_REGISTRATION_TOKEN` = Token aus Schritt 3
+5. Im Container-Log von `owui-ink-gitea-runner` steht „registered successfully“; danach steht der Runner in
+   Gitea als „Idle“. Der Runner braucht `/var/run/docker.sock` (bei Docker Desktop unter Windows mit WSL2
+   vorhanden).
 
 Platz: Das Werkstatt-Image ist groß (ESP-IDF, Emscripten, Chromium). Der Docker-Host braucht beim Bauen etwa
 15–20 GB frei.
