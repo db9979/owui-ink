@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.5] – 2026-12-14
+
+### Neu
+- Gitea-Workflow: optionale Actions-Variable `REGISTRY_HOST` (interne Adresse `IP:Port` von Gitea). Dann wird am Reverse Proxy vorbei gepusht – nötig, wenn der Proxy große Image-Schichten mit `413 Request Entity Too Large` abweist. Gezogen wird weiter über die öffentliche Adresse.
+
 ## [0.18.4] – 2026-12-14
 
 ### Verbessert

@@ -58,6 +58,14 @@ Der Workflow `.gitea/workflows/images.yml` braucht einen Token, um Images hochzu
 4. Meldet der Schritt „Anmelden“ `unauthorized`: Token mit **package: Lesen und Schreiben** neu erzeugen (beim
    Bearbeiten lassen sich Rechte nicht ändern), Secret ersetzen. Der Token muss dem Benutzer gehören, der im Log
    bei „Anmeldung als …“ steht – sonst `REGISTRY_USER` setzen.
+5. Meldet der Werkstatt-Schritt `413 Request Entity Too Large`, lässt der Reverse Proxy vor Gitea die großen
+   Schichten nicht durch. Entweder dort `client_max_body_size 0;` setzen, oder am Proxy vorbei pushen:
+   - Docker auf dem Runner-Host muss die interne Adresse über HTTP erlauben. Docker Desktop → Settings →
+     **Docker Engine** → `"insecure-registries": ["<ip>:<port>"]` ergänzen → **Apply & restart**
+     (startet alle Container neu, auch den Runner).
+   - Repo → **Einstellungen → Actions → Variablen** → `REGISTRY_HOST` = `<ip>:<port>` (ohne `http://`).
+   - Die Images heißen dann beim Push `<ip>:<port>/<ich>/…`; in Portainer werden sie weiter über die öffentliche
+     Adresse gezogen (dieselbe Registry).
 
 Ab jetzt baut jeder Push auf `main` beide Images:
 

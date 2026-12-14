@@ -23,6 +23,8 @@ jobs:
       SERVER: ${{ gitea.server_url }}
       REPO: ${{ gitea.repository }}
       OWNER: ${{ gitea.repository_owner }}
+      # Optional: interne Adresse von Gitea (IP:Port), um am Reverse Proxy vorbei zu pushen (413 bei großen Schichten).
+      PUSH_HOST: ${{ vars.REGISTRY_HOST }}
     steps:
       - uses: actions/checkout@v4
       - name: Version und Registry bestimmen
@@ -30,6 +32,11 @@ jobs:
           [ -n "$TOKEN" ] || { echo "Secret REGISTRY_TOKEN fehlt (siehe docs/gitea.md)"; exit 1; }
           HOST="${SERVER#https://}"; HOST="${HOST#http://}"; HOST="${HOST%/}"
           OWNER_LC="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          PH="$(printf '%s' "${PUSH_HOST:-}" | tr -d '[:space:]')"; PH="${PH#http://}"; PH="${PH#https://}"; PH="${PH%/}"
+          if [ -n "$PH" ]; then
+            echo "Push über interne Adresse $PH (gezogen wird weiter über $HOST)"
+            HOST="$PH"
+          fi
           echo "REGISTRY=$HOST/$OWNER_LC" >> "$GITHUB_ENV"
           echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
           echo "SHORT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
@@ -49,7 +56,7 @@ jobs:
           esac
           echo "Anmeldung als '$USER_NAME' an ${REGISTRY%%/*}"
           printf '%s' "$T" | docker login "${REGISTRY%%/*}" -u "$USER_NAME" --password-stdin \
-            || { echo "::error::Anmeldung abgelehnt. Gehört der Token dem Benutzer '$USER_NAME'? Sonst Secret REGISTRY_USER = Benutzername des Token-Besitzers."; exit 1; }
+            || { echo "::error::Anmeldung abgelehnt. Gehört der Token dem Benutzer '$USER_NAME'? Sonst Secret REGISTRY_USER = Benutzername des Token-Besitzers. Bei interner Adresse über HTTP: steht sie in Docker unter insecure-registries?"; exit 1; }
       - name: Hub-Image
         run: |
           docker build -f docker/Dockerfile.hub -t "$REGISTRY/owui-ink-hub:$VERSION" -t "$REGISTRY/owui-ink-hub:latest" \
