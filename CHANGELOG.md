@@ -2,6 +2,21 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.16.1] – 2026-12-14
+
+### Geändert
+- **Werkstatt im Hub übersichtlicher und interaktiver:**
+  - Fortschrittsleiste: Auftrag → Agent → Prüfungen → Bereit → Übernommen.
+  - Reiter „Gespräch“, „Änderungen“ und „Prüfungen“. Das Gespräch zeigt Auftrag und Nachbesserungen als
+    Sprechblasen, die Schritte des Agenten gruppiert und aufklappbar, live mit dem letzten Schritt.
+  - Antwortfeld mit Schnellbausteinen (z. B. „mach weiter“) direkt unter dem Gespräch statt Dialog.
+  - Änderungen: Datei anklicken springt in den Diff, der Diff lädt von selbst.
+
+### Behoben
+- Werkstatt: „Nachbessern“ nach einem Neustart des Containers (z. B. nach einem Update) scheiterte mit
+  „404 Not Found“, weil opencode die alte Sitzung nicht mehr kennt. Jetzt startet eine neue Sitzung mit dem
+  ursprünglichen Auftrag und dem Hinweis, den Stand aus dem Git-Zweig zu lesen.
+- Hub: lange Fehlermeldungen liefen aus der Auftragsliste heraus.
 ## [0.16.0] – 2026-12-14
 
 ### Geändert

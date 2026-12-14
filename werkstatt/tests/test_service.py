@@ -25,6 +25,7 @@ class Stub:
     events: list = []
     prompts: list = []
     aborted: list = []
+    lost: set = set()         # Sitzungen, die opencode nach einem Neustart nicht mehr kennt
     n = 0
     cond = threading.Condition()
 
@@ -56,6 +57,9 @@ class StubHandler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/global/health":
             return self._json({"healthy": True})
+        if u.path.startswith("/session/") and u.path.count("/") == 2:
+            sid = u.path.split("/")[2]
+            return self._json({"id": sid}) if sid not in Stub.lost else self._json({}, 404)
         if u.path == "/event":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -87,6 +91,8 @@ class StubHandler(BaseHTTPRequestHandler):
             return self._json(True)
         if u.path.endswith("/message"):
             sid = u.path.split("/")[2]
+            if sid in Stub.lost:
+                return self._json({"name": "NotFoundError"}, 404)
             text = body["parts"][0]["text"]
             Stub.prompts.append((sid, text))
             summary = Stub.behaviour(sid, text, Path(directory))
@@ -327,6 +333,32 @@ class WerkstattTest(unittest.TestCase):
         t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
         self.assertEqual(t["state"], "bereit", t)
         self.assertEqual(Stub.prompts[0][0], Stub.prompts[-1][0])  # dieselbe Sitzung, Agent kennt den Stand
+        self.client.post(f"/tasks/{t['id']}/discard")
+        self.wait(t["id"], {"verworfen"})
+
+    def test_lost_session_after_restart_starts_new_one_with_context(self):
+        def fail(sid, text, d):
+            (d / "FAIL").write_text("x")
+            return "Kaputt."
+        Stub.behaviour = fail
+        t = self.client.post("/tasks", json={"text": "Uhr auf dem Sperrbildschirm"}).json()
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        old_sid = Stub.prompts[-1][0]
+        Stub.lost.add(old_sid)  # Container neu gestartet: opencode kennt die Sitzung nicht mehr
+
+        def fix(sid, text, d):
+            (d / "FAIL").unlink()
+            (d / "uhr.txt").write_text("12:00\n")
+            return "Repariert."
+        Stub.behaviour = fix
+        self.client.post(f"/tasks/{t['id']}/message", json={"text": "mach weiter"})
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "bereit", t)
+        sid, text = Stub.prompts[-1]
+        self.assertNotEqual(sid, old_sid)
+        self.assertIn("Uhr auf dem Sperrbildschirm", text)
+        self.assertIn("git log", text)
+        self.assertIn("mach weiter", text)
         self.client.post(f"/tasks/{t['id']}/discard")
         self.wait(t["id"], {"verworfen"})
 

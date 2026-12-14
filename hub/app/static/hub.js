@@ -416,13 +416,13 @@ async function wload() {
     list.append(h('div', {class: 'item clickable' + (t.id === wsel ? ' sel' : ''), tabindex: 0, role: 'button',
       onclick: () => wopen(t.id), onkeydown: (e) => { if (e.key === 'Enter') wopen(t.id); }},
       h('div', {class: 'main'}, h('div', {class: 'title', text: '#' + t.id + ' ' + t.title}),
-        h('div', {class: 'meta'}, (t.detail || '') + (t.updated ? ' · ' + ago(t.updated) : ''))),
+        h('div', {class: 'meta clamp1'}, (t.updated ? ago(t.updated) : '') + (t.detail && t.state !== 'fehlgeschlagen' ? ' · ' + t.detail : ''))),
       d.preview === t.id ? h('span', {class: 'badge', text: 'Vorschau'}) : null, wpill(t.state)));
   if (!d.tasks.length) list.append(h('div', {class: 'empty'}, h('b', {text: 'Noch keine Aufträge'}), 'Beschreibe oben, was sich ändern soll.'));
   if (wsel) wshow(await api('/api/werkstatt/tasks/' + wsel + '?log=200'));
 }
 function wopen(id) {
-  if (wsel !== id) wdiff = null;
+  if (wsel !== id) { wdiff = null; wtab = 'gespraech'; wdraft = ''; }
   wsel = id; if (wes) wes.close();
   $('wdetail').closest('.werk').classList.add('detail-open');
   wes = new EventSource('/api/werkstatt/tasks/' + id + '/events');  // Browser schickt die Hub-Anmeldung mit
@@ -452,57 +452,140 @@ function renderDiff(text) {
     h('summary', {}, h('span', {text: f.path}), h('span', {class: 'n'}, h('i', {text: '+' + f.add}), ' ', h('em', {text: '−' + f.del}))),
     h('pre', {}, f.lines.map((l) => h('span', {class: l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : l.startsWith('@@') ? 'h' : '', text: l || ' '}))))));
 }
+// Fortschritt: an welchem Schritt steht der Auftrag, ist er dort gescheitert?
+const WSTEPS = ['Auftrag', 'Agent', 'Prüfungen', 'Bereit', 'Übernommen'];
+function wstep(t) {
+  const failedCheck = (t.checks || []).some((x) => !x.ok);
+  return {wartet: [0, ''], arbeitet: [1, ''], 'prüft': [2, ''], bereit: [3, 'done'], 'übernimmt': [4, ''], 'übernommen': [4, 'done'],
+    fehlgeschlagen: [failedCheck ? 2 : 1, 'err'], verworfen: [-1, '']}[t.state] || [0, ''];
+}
+const RUNNING = ['wartet', 'arbeitet', 'prüft', 'übernimmt'];
+// Verlauf als Gespräch: Auftrag und Nachbesserungen als Blasen, Agentenschritte dazwischen gruppiert
+function wthread(t) {
+  const items = [{who: 'me', text: t.text || t.title}];
+  let steps = [];
+  const flush = () => { if (steps.length) items.push({who: 'steps', steps}); steps = []; };
+  for (const raw of t.log || []) {
+    const line = typeof raw === 'string' ? raw : raw.text;
+    if (line === 'Aufgabe angelegt') continue;
+    if (line.startsWith('Nachbessern: ')) { flush(); items.push({who: 'me', text: line.slice(13)}); continue; }
+    steps.push(line);
+  }
+  flush();
+  if (t.summary) items.push({who: 'agent', text: t.summary});
+  return items;
+}
+let wtab = 'gespraech', wdraft = '';
 function wshow(t) {
   const el = $('wdetail');
-  const keepScroll = el.querySelector('.log') && el.querySelector('.log').scrollTop + el.querySelector('.log').clientHeight >= el.querySelector('.log').scrollHeight - 8;
+  const box = el.querySelector('.thread');
+  const atBottom = !box || box.scrollTop + box.clientHeight >= box.scrollHeight - 12;
+  const ta = el.querySelector('.composer textarea');
+  const hadFocus = ta && document.activeElement === ta;
+  if (ta) wdraft = ta.value;
   el.textContent = '';
-  const act = (path, body, msg) => async () => { try { await api('/api/werkstatt/' + path, {method: 'POST', body: body || {}}); if (msg) toast(msg); wload(); } catch (e) { toast(e.message, true); } };
-  const actions = h('div', {class: 'wd-actions'});
+  const act = (path, body, msg) => async () => { try { await api('/api/werkstatt/' + path, {method: 'POST', body: body || {}}); if (msg) toast(msg); wload(); return true; } catch (e) { toast(e.message, true); return false; } };
   const a = t.actions || [];
+  const actions = h('div', {class: 'wd-actions'});
   if (a.includes('accept')) actions.append(h('button', {class: 'btn primary', text: 'Übernehmen', onclick: async () => {
     if (await ask({title: 'Änderung übernehmen?', text: 'Die Änderung geht nach main, bekommt eine neue Version und wird als signiertes Update fürs Gerät gebaut.', ok: 'Übernehmen'}))
       act(`tasks/${t.id}/accept`, null, 'Wird übernommen – Update folgt per OTA.')();
   }}));
   if (t.preview) actions.append(h('a', {class: 'btn', href: 'vorschau/', target: '_blank', text: 'Vorschau öffnen'}));
-  if (a.includes('message')) actions.append(h('button', {class: 'btn', text: 'Nachbessern …', onclick: async () => {
-    const x = await ask({title: 'Nachbessern', text: 'Was soll der Agent noch ändern? Nach einem Zeitlimit genügt „mach weiter“.', ok: 'Senden', input: 'z. B. „Der Text ist zu lang“'});
-    if (x) act(`tasks/${t.id}/message`, {text: x}, 'Nachbesserung gesendet.')();
-  }}));
-  if (a.includes('discard')) actions.append(h('button', {class: 'btn danger', text: 'Verwerfen', onclick: async () => {
-    if (await ask({title: 'Auftrag verwerfen?', text: 'Der Zweig wird gelöscht.', ok: 'Verwerfen', danger: true})) act(`tasks/${t.id}/discard`)();
-  }}));
   if (a.includes('abort')) actions.append(h('button', {class: 'btn danger', text: 'Abbrechen', onclick: act(`tasks/${t.id}/abort`, null, 'Wird abgebrochen.')}));
   if (a.includes('revert')) actions.append(h('button', {class: 'btn', text: 'Zurücknehmen', onclick: async () => {
     if (await ask({title: 'Änderung zurücknehmen?', text: 'Ein neuer Auftrag nimmt sie mit git revert zurück und durchläuft wieder alle Prüfungen.', ok: 'Zurücknehmen'})) act(`revert/${t.id}`, null, 'Rücknahme angelegt.')();
   }}));
+  if (a.includes('discard')) actions.append(h('button', {class: 'btn ghost', text: 'Verwerfen', onclick: async () => {
+    if (await ask({title: 'Auftrag verwerfen?', text: 'Der Zweig wird gelöscht.', ok: 'Verwerfen', danger: true})) act(`tasks/${t.id}/discard`)();
+  }}));
+
+  // Kopf: Titel, Status, Fortschritt, Aktionen
+  const [cur, how] = wstep(t);
   el.append(h('div', {class: 'wd-head'},
     h('button', {class: 'btn sm ghost wback', text: '← Aufträge', onclick: () => { wsel = null; if (wes) wes.close(); el.closest('.werk').classList.remove('detail-open'); wload(); }}),
     h('h2', {text: '#' + t.id + ' ' + t.title}), wpill(t.state)),
-    t.detail ? h('p', {class: 'muted small', style: 'margin-top:4px', text: t.detail + (t.version ? ' · Version ' + t.version : '')}) : null,
+    h('ol', {class: 'wsteps' + (cur < 0 ? ' off' : '')}, WSTEPS.map((name, i) => h('li', {
+      class: i < cur || (i === cur && how === 'done') ? 'done' : i === cur ? (how === 'err' ? 'err' : 'now') : '', text: name}))),
     actions.childNodes.length ? actions : null);
-  if (t.tests_changed) el.append(h('div', {class: 'note warn', style: 'margin-top:14px'}, h('b', {text: 'Tests geändert'}), ' – der Agent hat Tests oder Prüfskripte angefasst. Bitte im Diff genau ansehen.'));
-  if (t.summary) el.append(h('div', {class: 'wd-sec'}, h('h3', {text: 'Zusammenfassung'}), h('p', {text: t.summary})));
-  if (t.files && t.files.length) {
-    const max = Math.max(1, ...t.files.map((f) => f.add + f.del));
-    el.append(h('div', {class: 'wd-sec'}, h('h3', {text: `${t.files_total} Dateien · +${t.add} −${t.del}`}),
-      h('div', {class: 'files'}, t.files.map((f) => h('div', {},
-        h('code', {text: f.path, title: f.path}),
-        h('span', {class: 'n'}, h('i', {text: '+' + f.add}), ' ', h('em', {text: '−' + f.del})),
-        h('span', {class: 'bar'}, h('i', {style: `width:${100 * f.add / max}%`}), h('em', {style: `width:${100 * f.del / max}%`})))))));
-  }
-  if (t.checks && t.checks.length)
-    el.append(h('div', {class: 'wd-sec'}, h('h3', {text: 'Prüfungen'}),
-      h('div', {class: 'checks'}, t.checks.map((x) => h('span', {class: 'pill ' + (x.ok ? 'ok' : 'err'), text: `${x.stage} · ${x.secs} s`})))));
-  const log = h('pre', {class: 'log', text: (t.log || []).join('\n') + (t.check_log ? '\n\n' + t.check_log : '')});
-  el.append(h('div', {class: 'wd-sec'}, h('h3', {text: 'Verlauf'}), log));
-  if (keepScroll !== false) log.scrollTop = log.scrollHeight;
-  if (t.files && t.files.length) {
-    const box = h('div', {class: 'wd-sec'}, h('div', {class: 'row between', style: 'margin-bottom:8px'}, h('h3', {style: 'margin:0', text: 'Änderungen'}),
-      wdiff == null ? h('button', {class: 'btn sm', text: 'Ganzen Diff zeigen', onclick: async () => {
-        try { wdiff = await api(`/api/werkstatt/tasks/${t.id}/diff`); box.append(renderDiff(wdiff)); box.querySelector('button').remove(); } catch (e) { toast(e.message, true); }
-      }}) : null));
-    if (wdiff != null) box.append(renderDiff(wdiff));
-    el.append(box);
+  if (t.state === 'fehlgeschlagen' && t.detail)
+    el.append(h('div', {class: 'note err wd-note'}, h('b', {text: 'Nicht geschafft: '}), t.detail));
+  else if (t.detail && !RUNNING.includes(t.state))
+    el.append(h('p', {class: 'muted small wd-detail', text: t.detail + (t.version ? ' · Version ' + t.version : '')}));
+  if (t.tests_changed) el.append(h('div', {class: 'note warn wd-note'}, h('b', {text: 'Tests geändert'}), ' – der Agent hat Tests oder Prüfskripte angefasst. Bitte die Änderungen genau ansehen.'));
+
+  // Reiter
+  const nfail = (t.checks || []).filter((x) => !x.ok).length;
+  const tabs = [['gespraech', 'Gespräch'], ['aenderungen', 'Änderungen' + (t.files_total ? ' · ' + t.files_total : '')],
+    ['pruefungen', 'Prüfungen' + ((t.checks || []).length ? (nfail ? ' · ' + nfail + ' ✕' : ' · ✓') : '')]];
+  if (!tabs.some(([k]) => k === wtab)) wtab = 'gespraech';
+  const pane = h('div', {class: 'wd-pane'});
+  el.append(h('div', {class: 'seg wd-tabs', role: 'tablist'}, tabs.map(([k, label]) => h('button', {role: 'tab', 'aria-selected': String(k === wtab), text: label,
+    onclick: () => { wtab = k; wshow(wlast); }}))), pane);
+
+  if (wtab === 'gespraech') {
+    const thread = h('div', {class: 'thread'});
+    const items = wthread(t);
+    items.forEach((it, i) => {
+      if (it.who === 'me') thread.append(h('div', {class: 'bubble me'}, h('span', {class: 'who', text: i ? 'Nachbesserung' : 'Auftrag'}), h('p', {text: it.text})));
+      else if (it.who === 'agent') thread.append(h('div', {class: 'bubble agent'}, h('span', {class: 'who', text: 'Agent · Zusammenfassung'}), h('p', {text: it.text})));
+      else {
+        const last = i === items.length - 1 || (i === items.length - 2 && items[i + 1].who === 'agent');
+        const live = last && RUNNING.includes(t.state);
+        const bad = (x) => /fehlgeschlagen|Fehler|Zeitlimit/.test(x);
+        thread.append(h('details', {class: 'steps-box' + (live ? ' live' : ''), open: live},
+          h('summary', {}, h('span', {class: 'spin', 'aria-hidden': 'true'}),
+            h('b', {text: live ? 'Agent arbeitet' : 'Agent'}), h('span', {class: 'muted', text: ' · ' + it.steps.length + (it.steps.length === 1 ? ' Schritt' : ' Schritte')}),
+            h('span', {class: 'lastline', text: it.steps[it.steps.length - 1]})),
+          h('ul', {}, it.steps.map((x) => h('li', {class: bad(x) ? 'bad' : /bestanden|geschafft/.test(x) ? 'good' : '', text: x})))));
+      }
+    });
+    if (RUNNING.includes(t.state) && items[items.length - 1].who === 'me')
+      thread.append(h('div', {class: 'steps-box live'}, h('div', {class: 'summary-like'}, h('span', {class: 'spin'}), h('b', {text: t.state === 'wartet' ? 'Wartet auf den Agenten …' : 'Agent liest sich ein …'}))));
+    pane.append(thread);
+    if (a.includes('message')) {
+      const input = h('textarea', {class: 'input', rows: 2, placeholder: 'Antworten oder nachbessern …', value: wdraft,
+        oninput: (e) => { wdraft = e.target.value; },
+        onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }});
+      const send = async () => {
+        const x = input.value.trim(); if (!x) { input.focus(); return; }
+        if (await act(`tasks/${t.id}/message`, {text: x}, 'Nachbesserung gesendet.')()) { wdraft = ''; input.value = ''; }
+      };
+      const quick = t.state === 'fehlgeschlagen'
+        ? ['mach weiter', 'Behebe die fehlgeschlagene Prüfung', 'Fasse den Auftrag kleiner und mach nur das Nötigste']
+        : ['Kürzer und einfacher', 'Füge einen Test hinzu', 'Erkläre, was du geändert hast'];
+      pane.append(h('div', {class: 'composer'},
+        h('div', {class: 'chips'}, quick.map((q) => h('button', {class: 'chip', type: 'button', text: q, onclick: () => { input.value = q; wdraft = q; input.focus(); }}))),
+        h('div', {class: 'row'}, input, h('button', {class: 'btn primary', text: 'Senden', onclick: send}))));
+      if (hadFocus) setTimeout(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); });
+    }
+    if (atBottom) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  } else if (wtab === 'aenderungen') {
+    if (!t.files || !t.files.length) pane.append(h('div', {class: 'empty'}, h('b', {text: 'Noch keine Änderungen'}), RUNNING.includes(t.state) ? 'Der Agent arbeitet noch.' : 'Der Agent hat nichts geändert.'));
+    else {
+      const max = Math.max(1, ...t.files.map((f) => f.add + f.del));
+      const diffBox = h('div', {class: 'wd-diff'});
+      pane.append(h('p', {class: 'muted small', text: `${t.files_total} Dateien · +${t.add} −${t.del} – Datei anklicken, um zu ihr zu springen.`}),
+        h('div', {class: 'files'}, t.files.map((f) => h('button', {type: 'button', title: f.path, onclick: () => {
+          const d = [...diffBox.querySelectorAll('details')].find((x) => x.dataset.path === f.path);
+          if (d) { d.open = true; d.scrollIntoView({behavior: 'smooth', block: 'start'}); }
+        }},
+          h('code', {text: f.path}),
+          h('span', {class: 'n'}, h('i', {text: '+' + f.add}), ' ', h('em', {text: '−' + f.del})),
+          h('span', {class: 'bar'}, h('i', {style: `width:${100 * f.add / max}%`}), h('em', {style: `width:${100 * f.del / max}%`}))))),
+        diffBox);
+      const fill = () => { diffBox.textContent = ''; diffBox.append(renderDiff(wdiff)); };
+      if (wdiff != null) fill();
+      else {
+        diffBox.append(h('p', {class: 'muted small', text: 'Diff wird geladen …'}));
+        api(`/api/werkstatt/tasks/${t.id}/diff`).then((d) => { wdiff = d; if (wsel === t.id) fill(); }).catch((e) => { diffBox.textContent = e.message; });
+      }
+    }
+  } else {
+    if (!(t.checks || []).length) pane.append(h('div', {class: 'empty'}, h('b', {text: 'Noch nicht geprüft'}), 'Nach der Arbeit des Agenten laufen Host-Tests, WebAssembly-Build und Gerät-Test.'));
+    else pane.append(h('ol', {class: 'checklist'}, t.checks.map((x) => h('li', {class: x.ok ? 'ok' : 'err'},
+      h('span', {class: 'mark', text: x.ok ? '✓' : '✕'}), h('b', {text: x.stage}), h('span', {class: 'muted', text: x.secs + ' s'})))));
+    if (t.check_log) pane.append(h('details', {class: 'card-sub', open: nfail > 0}, h('summary', {text: 'Ausgabe der Prüfung'}), h('pre', {class: 'log', text: t.check_log})));
   }
   wlast = t;
 }

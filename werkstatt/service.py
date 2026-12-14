@@ -263,9 +263,26 @@ def _stop_agent(sid: str):
     time.sleep(2)
 
 
+def _session_exists(sid: str) -> bool:
+    try:
+        _oc("GET", f"/session/{sid}", timeout=10)
+    except httpx.HTTPStatusError as e:
+        return e.response.status_code != 404
+    except httpx.HTTPError:  # opencode gerade nicht erreichbar: die eigentliche Anfrage meldet den Fehler
+        pass
+    return True
+
+
 def _ask_agent(t: dict, text: str) -> str:
     """Auftrag an opencode schicken und warten, bis der Agent fertig ist. Liefert seine Zusammenfassung."""
     sid = t.get("session")
+    if sid and not _session_exists(sid):
+        # opencode hält Sitzungen nur bis zum Neustart des Containers (z. B. nach einem Update)
+        _log(t, "frühere Agenten-Sitzung ist nach einem Neustart weg – neue Sitzung mit dem Stand des Zweigs")
+        sid = None
+        text = ("Du setzt eine frühere Arbeit fort, kennst den Verlauf aber nicht. Der bisherige Stand liegt im "
+                f"aktuellen Git-Zweig: sieh dir zuerst `git log --oneline -5` und `git diff {MAIN}...HEAD --stat` an."
+                f"\n\nUrsprünglicher Auftrag:\n{t.get('text', '')}\n\n{text}")
     if not sid:
         sid = _oc("POST", "/session", json={"title": f"Werkstatt #{t['id']}: {t['title'][:60]}"})["id"]
         with _lock:
