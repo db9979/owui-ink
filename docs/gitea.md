@@ -1,0 +1,106 @@
+# Gitea als führendes Repo
+
+Ziel: Dein eigenes Gitea ist das Haupt-Repo. Dort landen die Änderungen aus der Werkstatt und aus Claude, dort
+werden die Images gebaut, und der Hub prüft dort auf Updates. GitHub bekommt eine Kopie (Spiegel) und führt seine
+CI weiter als zusätzliche Prüfung aus.
+
+```
+Werkstatt ──push──┐
+Claude ─────push──┤
+                  ▼
+              Gitea (main) ──Push-Spiegel──► GitHub (CI als Zusatzprüfung)
+                  │
+                  ├─ Gitea Actions: Hub- und Werkstatt-Image → Gitea-Registry
+                  └─ danach Release vX.Y.Z ──► Hub: „Update verfügbar“ ──► Portainer zieht neues Image
+Firmware fürs Gerät: baut und signiert die Werkstatt selbst, der Hub verteilt sie per OTA (unverändert).
+```
+
+Platzhalter unten: `<gitea>` = Adresse deines Gitea (z. B. `https://gitea.example.lan`), `<ich>` = dein Benutzer.
+
+## 1. Spiegel in ein normales Repo umwandeln
+
+Ist `owui-ink` in Gitea als **Spiegel von GitHub** angelegt, ist es schreibgeschützt: Weder die Werkstatt noch
+sonst jemand kann dorthin pushen.
+
+1. Repo öffnen → **Einstellungen → Repository** → **Jetzt synchronisieren** (holt den neuesten Stand von GitHub).
+2. Ganz unten unter **Gefahrenzone**: **In ein normales Repository umwandeln**.
+3. Unter **Einstellungen → Repository → Standardzweig** auf `main` stellen.
+
+## 2. Gitea Actions einschalten und einen Runner starten
+
+1. Gitea-Server: Actions müssen erlaubt sein (ab Gitea 1.21 standardmäßig an; sonst in `app.ini`
+   `[actions] ENABLED = true`).
+2. Repo → **Einstellungen → Repository → Erweiterte Einstellungen**: Haken bei **Actions**.
+3. Repo → **Einstellungen → Actions → Runner** → **Neuen Runner erstellen** → Registrierungstoken kopieren.
+4. In Portainer einen Stack aus `deploy/portainer/docker-compose.gitea-runner.yml` anlegen. Variablen:
+   - `GITEA_INSTANCE_URL` = `<gitea>`
+   - `GITEA_RUNNER_REGISTRATION_TOKEN` = Token aus Schritt 3
+5. Nach dem Start steht der Runner in Gitea als „Idle“.
+
+Platz: Das Werkstatt-Image ist groß (ESP-IDF, Emscripten, Chromium). Der Docker-Host braucht beim Bauen etwa
+15–20 GB frei.
+
+## 3. Token für die Registry anlegen
+
+Der Workflow `.gitea/workflows/images.yml` braucht einen Token, um Images hochzuladen und das Release anzulegen.
+
+1. Gitea → Profilbild → **Einstellungen → Anwendungen → Zugriffstoken verwalten** → Name z. B. `owui-ink-images`.
+2. Berechtigungen: **package: Lesen und Schreiben**, **repository: Lesen und Schreiben**.
+3. Repo → **Einstellungen → Actions → Secrets** → **Secret hinzufügen**: Name `REGISTRY_TOKEN`, Wert = der Token.
+   (Gehört der Token einem anderen Benutzer als dem Repo-Besitzer, zusätzlich `REGISTRY_USER` = dessen Name.)
+
+Ab jetzt baut jeder Push auf `main` beide Images:
+
+- `<gitea-host>/<ich>/owui-ink-hub:latest`, `…:X.Y.Z`
+- `<gitea-host>/<ich>/owui-ink-werkstatt:latest`, `…:X.Y.Z`
+
+Danach legt er das Release `vX.Y.Z` an. Den Lauf siehst du unter Repo → **Actions**. Einmal von Hand starten geht
+dort mit **Workflow ausführen**.
+
+## 4. GitHub als Spiegel
+
+1. Auf GitHub einen **Fine-grained Token** anlegen: nur Repo `owui-ink`, Berechtigung **Contents: Read and write**.
+2. Gitea → Repo → **Einstellungen → Repository → Spiegeleinstellungen → Push-Spiegel**:
+   - Adresse `https://github.com/<github-benutzer>/owui-ink.git`
+   - Benutzer = dein GitHub-Name, Passwort = der Token
+   - Haken bei **Synchronisieren, wenn Commits gepusht werden**
+3. Wichtig: Ein Push-Spiegel überschreibt GitHub. Wer danach noch direkt nach GitHub pusht, verliert diese Commits
+   beim nächsten Spiegeln. Also nur noch nach Gitea pushen.
+
+## 5. Portainer auf Gitea umstellen
+
+In den Stacks `owui-ink` (und `owui-ink-werkstatt`) unter **Environment variables**:
+
+| Variable | Wert |
+|---|---|
+| `IMAGE_PREFIX` | `<gitea-host>/<ich>` (ohne `https://`, z. B. `gitea.example.lan/ich`) |
+| `OWUI_INK_UPDATE_REPO` | `<gitea>/<ich>/owui-ink` |
+| `OWUI_INK_UPDATE_TOKEN` | nur bei privatem Repo: Token mit **repository: Lesen** |
+| `WERKSTATT_REPO` (Werkstatt-Stack) | `<gitea>/<ich>/owui-ink.git` |
+
+- Ist dein Gitea-Benutzer bzw. das Repo **privat**, sind auch die Images privat: Portainer → **Registries → Add
+  registry → Custom registry**, Adresse `<gitea-host>`, Benutzer und ein Token mit **package: Lesen**.
+- Dann **Update the stack** mit **Re-pull image**.
+
+Danach zeigt der Hub unter **System** „neueste Version ist … (laut Gitea)“, und **Jetzt aktualisieren** zieht das
+Image aus deinem Gitea.
+
+## 6. Zugang für Claude (Cloud-Sitzungen)
+
+Damit Claude nach Gitea statt nach GitHub pusht:
+
+1. In Gitea einen Token anlegen: **repository: Lesen und Schreiben** (sonst nichts).
+2. In der Claude-Umgebung (Umgebungsmenü in der Titelleiste → **Bearbeiten → Netzwerk-Secrets → Secret
+   hinzufügen**):
+   - Host = dein Gitea-Host
+   - Header = `Authorization`
+   - Wert = `token ` und dahinter der Token
+3. Wirkt ab der nächsten Sitzung. Den Token nie in den Chat kopieren.
+
+## Prüfen
+
+- Gitea → Repo → **Actions**: Lauf „Images bauen (Gitea)“ grün.
+- Gitea → Profil → **Pakete**: `owui-ink-hub` und `owui-ink-werkstatt` mit der aktuellen Version.
+- Gitea → Repo → **Releases**: `vX.Y.Z`.
+- Hub → **System** → **Erneut prüfen**: Quelle „Gitea“.
+- GitHub zeigt denselben Stand wie Gitea.

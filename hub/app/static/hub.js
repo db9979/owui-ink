@@ -99,10 +99,10 @@ async function check() {
     $('cur').textContent = upd.current; $('hubver').textContent = 'Hub ' + upd.current; $('o-hub').textContent = 'Version ' + upd.current;
     if (upd.error) { $('ustate').textContent = upd.error; setPill($('o-hub-pill'), 'warn', 'unbekannt'); $('o-hub-sub').textContent = upd.error; return; }
     if (!upd.update_available) {
-      $('ustate').textContent = 'Aktuell – neueste Version ist ' + upd.latest + '.';
+      $('ustate').textContent = 'Aktuell – neueste Version ist ' + upd.latest + (upd.source ? ' (laut ' + upd.source + ')' : '') + '.';
       setPill($('o-hub-pill'), 'ok', 'aktuell'); $('o-hub-sub').textContent = 'Neueste Version ist installiert.'; return;
     }
-    $('ustate').textContent = 'Version ' + upd.latest + ' ist verfügbar.';
+    $('ustate').textContent = 'Version ' + upd.latest + ' ist verfügbar' + (upd.source ? ' (' + upd.source + ')' : '') + '.';
     setPill($('o-hub-pill'), 'warn', 'Update'); $('o-hub-sub').textContent = 'Version ' + upd.latest + ' ist verfügbar.';
     if (upd.can_apply) $('btn').disabled = false;
     else { $('umsg').hidden = false; $('umsg').textContent = 'Für Updates per Klick im Stack PORTAINER_URL und PORTAINER_API_TOKEN setzen (Portainer → My account → Access tokens, siehe docs/portainer.md). Sonst in Portainer „Pull and redeploy“.'; }

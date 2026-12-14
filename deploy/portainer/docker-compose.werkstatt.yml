@@ -3,7 +3,7 @@
 # Einrichtung und Sicherheitsmodell: docs/werkstatt.md. Werte unter "Environment variables" in Portainer setzen.
 services:
   owui-ink-hub:
-    image: ghcr.io/db9979/owui-ink-hub:${HUB_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/db9979}/owui-ink-hub:${HUB_TAG:-latest}  # eigenes Gitea: <gitea-host>/<benutzer>
     container_name: owui-ink-hub
     restart: unless-stopped
     ports:
@@ -18,13 +18,16 @@ services:
       PORTAINER_VERIFY_TLS: ${PORTAINER_VERIFY_TLS:-true}
       WERKSTATT_URL: http://owui-ink-werkstatt:8090
       WERKSTATT_TOKEN: ${WERKSTATT_TOKEN}             # langes Zufallswort, gleich wie bei der Werkstatt
+      # Update-Prüfung: Repo, dessen Releases als „neueste Version“ gelten (GitHub oder eigenes Gitea, docs/gitea.md)
+      OWUI_INK_UPDATE_REPO: ${OWUI_INK_UPDATE_REPO:-https://github.com/db9979/owui-ink}
+      OWUI_INK_UPDATE_TOKEN: ${OWUI_INK_UPDATE_TOKEN:-}  # nur bei privatem Repo: Token mit Leserecht
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - owui-ink-data:/data
     # networks: [openwebui_default, default]
 
   owui-ink-werkstatt:
-    image: ghcr.io/db9979/owui-ink-werkstatt:${WERKSTATT_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/db9979}/owui-ink-werkstatt:${WERKSTATT_TAG:-latest}
     container_name: owui-ink-werkstatt
     restart: unless-stopped
     # kein Port nach außen: nur der Hub spricht mit der Werkstatt

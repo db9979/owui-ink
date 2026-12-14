@@ -1,0 +1,19 @@
+# Gitea-Runner für OWUI Ink – Stack für Portainer (Stacks → Add stack), siehe docs/gitea.md
+# Baut bei jedem Push auf main die Images (.gitea/workflows/images.yml) und legt sie in die Registry deines Gitea.
+# Der Runner nutzt den Docker des Hosts: Jobs laufen als Geschwister-Container, Images landen im Host-Docker.
+services:
+  gitea-runner:
+    image: docker.io/gitea/act_runner:${RUNNER_TAG:-latest}
+    container_name: owui-ink-gitea-runner
+    restart: unless-stopped
+    environment:
+      GITEA_INSTANCE_URL: ${GITEA_INSTANCE_URL}                    # z. B. https://gitea.example.lan
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${GITEA_RUNNER_REGISTRATION_TOKEN}  # Gitea → Repo → Einstellungen → Actions → Runner
+      GITEA_RUNNER_NAME: ${GITEA_RUNNER_NAME:-owui-ink-runner}
+      GITEA_RUNNER_LABELS: ubuntu-latest:docker://docker.gitea.com/runner-images:ubuntu-latest
+    volumes:
+      - runner-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  runner-data:

@@ -1,0 +1,64 @@
+# Gitea Actions: Images bauen und in die Container-Registry deines Gitea legen, danach ein Release anlegen.
+# Das Release ist das Signal für die Update-Prüfung im Hub (OWUI_INK_UPDATE_REPO): Es entsteht erst, wenn beide
+# Images fertig sind – so meldet der Hub nie eine Version, die es noch nicht zum Herunterladen gibt.
+#
+# Gitea liest diesen Ordner statt .github/workflows (die GitHub-CI läuft weiter auf GitHub, wenn Gitea dorthin
+# spiegelt). Einrichtung: docs/gitea.md. Nötig ist ein Runner mit Docker und das Secret REGISTRY_TOKEN.
+name: Images bauen (Gitea)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      USER_NAME: ${{ secrets.REGISTRY_USER || gitea.repository_owner }}
+      SERVER: ${{ gitea.server_url }}
+      REPO: ${{ gitea.repository }}
+      OWNER: ${{ gitea.repository_owner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version und Registry bestimmen
+        run: |
+          [ -n "$TOKEN" ] || { echo "Secret REGISTRY_TOKEN fehlt (siehe docs/gitea.md)"; exit 1; }
+          HOST="${SERVER#https://}"; HOST="${HOST#http://}"; HOST="${HOST%/}"
+          OWNER_LC="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          echo "REGISTRY=$HOST/$OWNER_LC" >> "$GITHUB_ENV"
+          echo "VERSION=$(cat VERSION)" >> "$GITHUB_ENV"
+          echo "SHORT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+      - name: Anmelden
+        run: echo "$TOKEN" | docker login "${REGISTRY%%/*}" -u "$USER_NAME" --password-stdin
+      - name: Hub-Image
+        run: |
+          docker build -f docker/Dockerfile.hub -t "$REGISTRY/owui-ink-hub:$VERSION" -t "$REGISTRY/owui-ink-hub:latest" \
+            -t "$REGISTRY/owui-ink-hub:$SHORT" .
+          docker push --all-tags "$REGISTRY/owui-ink-hub"
+      - name: Werkstatt-Image (groß, braucht etwa 15 GB Platz)
+        run: |
+          docker build -f docker/Dockerfile.werkstatt -t "$REGISTRY/owui-ink-werkstatt:$VERSION" \
+            -t "$REGISTRY/owui-ink-werkstatt:latest" -t "$REGISTRY/owui-ink-werkstatt:$SHORT" .
+          docker push --all-tags "$REGISTRY/owui-ink-werkstatt"
+      - name: Release anlegen (Signal für die Update-Prüfung)
+        run: |
+          API="${SERVER%/}/api/v1/repos/$REPO"
+          if curl -fsS -o /dev/null -H "Authorization: token $TOKEN" "$API/releases/tags/v$VERSION"; then
+            echo "Release v$VERSION gibt es schon"; exit 0
+          fi
+          # Abschnitt dieser Version aus dem CHANGELOG als Beschreibung
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ && f {exit} f' CHANGELOG.md > notes.md
+          python3 -c 'import json,os,sys; print(json.dumps({"tag_name": "v"+os.environ["VERSION"], "target_commitish": os.environ["GITHUB_SHA"], "name": "OWUI Ink "+os.environ["VERSION"], "body": open("notes.md").read()}))' > release.json
+          curl -fsS -X POST -H "Authorization: token $TOKEN" -H "Content-Type: application/json" \
+            --data @release.json "$API/releases" > /dev/null
+          echo "Release v$VERSION angelegt"
+      - name: Aufräumen
+        if: always()
+        run: |
+          docker logout "${REGISTRY%%/*}" || true
+          docker image prune -f || true

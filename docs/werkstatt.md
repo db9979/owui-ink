@@ -21,7 +21,8 @@ Ergebnis: WASM → /vorschau/ im Hub · Firmware (signiert) → /data/firmware/<
 ## Einrichtung
 
 ### 1. Repo auf deinem Gitea
-- Lege das Repo auf deinem Gitea an, z. B. als Spiegel von GitHub oder per Push.
+- Lege das Repo auf deinem Gitea als **normales Repo** an (kein Pull-Spiegel: in einen Spiegel kann die Werkstatt
+  nicht pushen). Wie Gitea zum führenden Repo wird, mit Images und Update-Prüfung: [`gitea.md`](gitea.md).
 - Erstelle einen **Zugriffstoken** mit Schreibrecht nur auf dieses Repo, und zwar für einen eigenen Benutzer, z. B. `werkstatt`. Unter Gitea findest du das unter *Einstellungen → Anwendungen → Token*, Bereich `repository: write`.
 - Ein Schutz von `main` ist möglich. Der Werkstatt-Benutzer muss dann aber per Fast-Forward pushen dürfen.
 

@@ -2,6 +2,21 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.0] – 2026-12-14
+
+### Hinzugefügt
+- **Eigenes Gitea als führendes Repo** ([`docs/gitea.md`](docs/gitea.md)).
+  - Gitea Actions (`.gitea/workflows/images.yml`): Jeder Push auf `main` baut Hub- und Werkstatt-Image in die
+    Registry deines Gitea. Erst danach entsteht das Release `vX.Y.Z`, damit der Hub kein Update meldet, für das es
+    noch kein Image gibt.
+  - Runner-Stack für Portainer: `deploy/portainer/docker-compose.gitea-runner.yml`.
+  - Stacks: Image-Quelle über `IMAGE_PREFIX` einstellbar (Standard weiter `ghcr.io/db9979`).
+- **Update-Prüfung gegen GitHub oder Gitea:** `OWUI_INK_UPDATE_REPO` (Web-Adresse des Repos), bei privatem Repo
+  `OWUI_INK_UPDATE_TOKEN(_FILE)`. Der Hub zeigt, welche Quelle er gefragt hat.
+
+### Geändert
+- Werkstatt: Änderungen an `.gitea/` gelten wie `.github/` als „Tests/Prüfungen geändert“.
+
 ## [0.17.0] – 2026-12-14
 
 ### Hinzugefügt

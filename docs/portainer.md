@@ -54,6 +54,8 @@ eigenes Modell, kein externes. Die zusätzlichen Variablen (`WERKSTATT_TOKEN`, `
 ## Update-Button im Hub
 
 Die laufende Version steht im Hub links unter dem Logo und unter **System**. Gibt es ein neueres Release, erscheint in der **Übersicht** und unter **System** der Knopf **Jetzt aktualisieren**.
+Geprüft wird gegen das Repo in `OWUI_INK_UPDATE_REPO` (Standard: GitHub). Mit eigenem Gitea als Quelle für Images und
+Updates siehe [`gitea.md`](gitea.md).
 Der Button bittet Portainer über einen Webhook, das neue Image zu laden und den Stack neu zu starten (etwa eine Minute; die Seite lädt danach von selbst neu).
 
 Der Hub nutzt dafür die **Portainer-API mit einem Zugriffstoken**. Das geht in der kostenlosen Community Edition,

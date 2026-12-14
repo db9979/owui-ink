@@ -63,11 +63,42 @@ PORTAINER_STACK_ID = os.environ.get("PORTAINER_STACK_ID", "")
 # 2. Stack-Webhook (Business Edition bzw. GitOps-Webhook).
 PORTAINER_WEBHOOK_URL = os.environ.get("PORTAINER_WEBHOOK_URL", "")
 PORTAINER_VERIFY_TLS = os.environ.get("PORTAINER_VERIFY_TLS", "true") != "false"
-RELEASES_URL = os.environ.get(
-    "OWUI_INK_RELEASES_URL", "https://api.github.com/repos/db9979/owui-ink/releases/latest")
-# Rückfall ohne GitHub-Release: VERSION-Datei auf dem main-Branch.
-VERSION_FILE_URL = os.environ.get(
-    "OWUI_INK_VERSION_URL", "https://raw.githubusercontent.com/db9979/owui-ink/main/VERSION")
+# Woher die Update-Prüfung die neueste Version holt: Web-Adresse des Repos auf GitHub oder einem eigenen Gitea.
+UPDATE_REPO = os.environ.get("OWUI_INK_UPDATE_REPO", "https://github.com/db9979/owui-ink").strip().rstrip("/")
+UPDATE_BRANCH = os.environ.get("OWUI_INK_UPDATE_BRANCH", "main")
+
+
+def _update_source(repo: str, branch: str) -> dict:
+    """Adressen für Release, VERSION-Datei und CHANGELOG – GitHub oder Gitea (Gitea-API ist ähnlich aufgebaut)."""
+    from urllib.parse import urlparse
+    u = urlparse(repo)
+    path = u.path.strip("/").removesuffix(".git")
+    if u.hostname in ("github.com", "www.github.com"):
+        return {"name": "GitHub", "host": "api.github.com",
+                "releases": f"https://api.github.com/repos/{path}/releases/latest",
+                "version": f"https://raw.githubusercontent.com/{path}/{branch}/VERSION",
+                "changelog": f"https://github.com/{path}/blob/{branch}/CHANGELOG.md"}
+    base = f"{u.scheme}://{u.netloc}"
+    return {"name": "Gitea", "host": u.hostname,
+            "releases": f"{base}/api/v1/repos/{path}/releases/latest",
+            "version": f"{base}/{path}/raw/branch/{branch}/VERSION",
+            "changelog": f"{base}/{path}/src/branch/{branch}/CHANGELOG.md"}
+
+
+UPDATE_SOURCE = _update_source(UPDATE_REPO, UPDATE_BRANCH)
+RELEASES_URL = os.environ.get("OWUI_INK_RELEASES_URL", UPDATE_SOURCE["releases"])
+VERSION_FILE_URL = os.environ.get("OWUI_INK_VERSION_URL", UPDATE_SOURCE["version"])  # Rückfall ohne Release
+
+
+def _update_token() -> str:
+    """Token nur für private Repos (Gitea: Leserecht auf das Repo); aus Datei (Docker-Secret) oder Variable."""
+    f = os.environ.get("OWUI_INK_UPDATE_TOKEN_FILE", "")
+    if f:
+        try:
+            return Path(f).read_text().strip()
+        except OSError:
+            return ""
+    return os.environ.get("OWUI_INK_UPDATE_TOKEN", "").strip()
 # Ohne Login erreichbar: Health-Check, Firmware-Updates und die Kopplung (mit Einmalcode).
 PUBLIC_PREFIXES = ("/health", "/api/ota/", "/api/device/pair")
 # Mit Gerätetoken (aus der Kopplung) erreichbar, auch wenn der Hub ein Passwort hat
@@ -152,11 +183,16 @@ def _version_tuple(v: str):
 
 @app.get("/api/update/check")
 async def update_check():
-    """Vergleicht die laufende Hub-Version mit dem neuesten GitHub-Release."""
+    """Vergleicht die laufende Hub-Version mit dem neuesten Release auf GitHub oder Gitea (OWUI_INK_UPDATE_REPO)."""
+    src = UPDATE_SOURCE
     result = {"current": VERSION, "latest": None, "update_available": False,
-              "can_apply": _update_method() is not None, "notes": "", "url": None}
+              "can_apply": _update_method() is not None, "notes": "", "url": None, "source": src["name"]}
+    headers = {"Accept": "application/vnd.github+json" if src["name"] == "GitHub" else "application/json"}
+    token = _update_token()
+    if token:   # nur an die Quelle selbst, nie an fremde Adressen
+        headers["Authorization"] = ("Bearer " if src["name"] == "GitHub" else "token ") + token
     try:
-        async with httpx.AsyncClient(timeout=8, headers={"Accept": "application/vnd.github+json"}) as c:
+        async with httpx.AsyncClient(timeout=8, headers=headers, follow_redirects=False) as c:
             r = await c.get(RELEASES_URL)
         if r.status_code == 200:
             data = r.json()
@@ -165,16 +201,17 @@ async def update_check():
                           url=data.get("html_url"))
             result["update_available"] = bool(latest) and _version_tuple(latest) > _version_tuple(VERSION)
         elif r.status_code == 404:
-            async with httpx.AsyncClient(timeout=8) as c:
+            async with httpx.AsyncClient(timeout=8, headers=headers, follow_redirects=False) as c:
                 v = await c.get(VERSION_FILE_URL)
             if v.status_code == 200 and v.text.strip():
                 latest = v.text.strip().lstrip("v")
-                result.update(latest=latest, url="https://github.com/db9979/owui-ink/blob/main/CHANGELOG.md")
+                result.update(latest=latest, url=src["changelog"])
                 result["update_available"] = _version_tuple(latest) > _version_tuple(VERSION)
             else:
                 result["error"] = "Keine Versionsinformation gefunden"
         else:
-            result["error"] = f"GitHub antwortet mit {r.status_code}"
+            result["error"] = f"{src['name']} antwortet mit {r.status_code}" + (
+                " – privates Repo? Dann OWUI_INK_UPDATE_TOKEN_FILE setzen" if r.status_code in (401, 403) else "")
     except httpx.HTTPError as e:
         result["error"] = f"Update-Prüfung fehlgeschlagen: {type(e).__name__}"
     return result

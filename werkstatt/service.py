@@ -44,7 +44,7 @@ PUSH = os.environ.get("WERKSTATT_PUSH", "1") != "0"
 
 STATES = ("wartet", "arbeitet", "prüft", "bereit", "fehlgeschlagen", "übernimmt", "übernommen", "verworfen")
 # Pfade, deren Änderung das Gerät als „Tests geändert“ kennzeichnet
-TEST_PATHS = ("host/tests/", "hub/tests/", "web/device/tests/", "werkstatt/", "host/sim/", ".github/")
+TEST_PATHS = ("host/tests/", "hub/tests/", "web/device/tests/", "werkstatt/", "host/sim/", ".github/", ".gitea/")
 
 @asynccontextmanager
 async def _lifespan(_app):

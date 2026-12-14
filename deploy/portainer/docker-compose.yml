@@ -1,9 +1,9 @@
 # OWUI Ink Hub – Stack für Portainer (Stacks → Add stack)
-# Nutzt fertige Images aus der GitHub Container Registry, es wird nichts gebaut.
+# Nutzt fertige Images (GitHub Container Registry oder dein Gitea, IMAGE_PREFIX), es wird nichts gebaut.
 # Werte unter "Environment variables" in Portainer setzen (siehe docs/portainer.md).
 services:
   owui-ink-hub:
-    image: ghcr.io/db9979/owui-ink-hub:${HUB_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/db9979}/owui-ink-hub:${HUB_TAG:-latest}  # eigenes Gitea: <gitea-host>/<benutzer>
     container_name: owui-ink-hub
     restart: unless-stopped
     ports:
@@ -18,6 +18,9 @@ services:
       PORTAINER_STACK_NAME: ${PORTAINER_STACK_NAME:-owui-ink}  # Name dieses Stacks in Portainer
       PORTAINER_VERIFY_TLS: ${PORTAINER_VERIFY_TLS:-true}      # false bei selbstsigniertem Zertifikat
       PORTAINER_WEBHOOK_URL: ${PORTAINER_WEBHOOK_URL:-}  # nur Business Edition: Stack-Webhook statt Token
+      # Update-Prüfung: Repo, dessen Releases als „neueste Version“ gelten (GitHub oder eigenes Gitea, docs/gitea.md)
+      OWUI_INK_UPDATE_REPO: ${OWUI_INK_UPDATE_REPO:-https://github.com/db9979/owui-ink}
+      OWUI_INK_UPDATE_TOKEN: ${OWUI_INK_UPDATE_TOKEN:-}  # nur bei privatem Repo: Token mit Leserecht
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - owui-ink-data:/data
