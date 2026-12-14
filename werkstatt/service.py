@@ -248,6 +248,15 @@ def _watch_events(t: dict, sid: str, stop: threading.Event, ready: threading.Eve
                 return
 
 
+def _stop_agent(sid: str):
+    """Laufende opencode-Sitzung abbrechen und kurz warten, bis sie keine Dateien mehr schreibt."""
+    try:
+        _oc("POST", f"/session/{sid}/abort", timeout=10)
+    except Exception:  # noqa: BLE001 – opencode nicht erreichbar: nichts mehr anzuhalten
+        return
+    time.sleep(2)
+
+
 def _ask_agent(t: dict, text: str) -> str:
     """Auftrag an opencode schicken und warten, bis der Agent fertig ist. Liefert seine Zusammenfassung."""
     sid = t.get("session")
@@ -261,9 +270,23 @@ def _ask_agent(t: dict, text: str) -> str:
     watcher = threading.Thread(target=_watch_events, args=(t, sid, stop, ready), daemon=True)
     watcher.start()
     ready.wait(5)  # erst zuhören, dann den Auftrag schicken – sonst fehlen die ersten Schritte
+    t0 = time.time()
+
+    def heartbeat():  # lange Läufe: alle 10 min ein Lebenszeichen mit verbleibender Zeit
+        while not stop.wait(600):
+            mins = int((time.time() - t0) // 60)
+            _log(t, f"arbeitet seit {mins} min (Zeitlimit {TIMEOUT // 60} min)")
+    threading.Thread(target=heartbeat, daemon=True).start()
     try:
         res = _oc("POST", f"/session/{sid}/message", timeout=TIMEOUT,
                   json={"parts": [{"type": "text", "text": text}]})
+    except httpx.TimeoutException:
+        # Agent anhalten, sonst arbeitet er im Hintergrund weiter und stört den nächsten Auftrag
+        _stop_agent(sid)
+        saved = _commit_agent_work(t, f"Werkstatt #{t['id']}: Zwischenstand nach Zeitlimit")
+        raise RuntimeError(f"Zeitlimit von {TIMEOUT // 60} min erreicht"
+                           + (" – Zwischenstand gesichert" if saved else "")
+                           + ". Mit „Nachbessern“ (z. B. „mach weiter“) fortsetzen oder den Auftrag kleiner fassen.")
     finally:
         time.sleep(0.3)
         stop.set()

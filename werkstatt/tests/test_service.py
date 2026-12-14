@@ -47,7 +47,10 @@ class StubHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):  # Aufrufer hat aufgegeben (Zeitlimit-Test)
+            pass
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -295,6 +298,37 @@ class WerkstattTest(unittest.TestCase):
         out = subprocess.run(["git", "branch", "--list", "werkstatt/*"], cwd=self.origin, capture_output=True,
                              text=True).stdout
         self.assertNotIn(f"werkstatt/{t['id']}-", out)
+
+    def test_timeout_stops_agent_keeps_work_and_can_continue(self):
+        def slow(sid, text, d):
+            (d / "halb.txt").write_text("erste Hälfte\n")
+            time.sleep(2.5)  # länger als das Zeitlimit
+            return "zu spät"
+        Stub.behaviour = slow
+        Stub.aborted.clear()
+        old, self.svc.TIMEOUT = self.svc.TIMEOUT, 1
+        try:
+            t = self.client.post("/tasks", json={"text": "Dauert zu lange"}).json()
+            t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        finally:
+            self.svc.TIMEOUT = old
+        self.assertEqual(t["state"], "fehlgeschlagen")
+        self.assertIn("Zeitlimit", t["detail"])
+        self.assertIn("message", t["actions"])
+        self.assertTrue(Stub.aborted, "opencode-Sitzung wurde nicht abgebrochen")
+        time.sleep(1.6)  # Stub-Antwort des abgebrochenen Laufs ablaufen lassen
+
+        def rest(sid, text, d):
+            self.assertTrue((d / "halb.txt").exists(), "Zwischenstand fehlt beim Weitermachen")
+            (d / "halb.txt").write_text("erste Hälfte\nzweite Hälfte\n")
+            return "Fertig."
+        Stub.behaviour = rest
+        self.client.post(f"/tasks/{t['id']}/message", json={"text": "mach weiter"})
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "bereit", t)
+        self.assertEqual(Stub.prompts[0][0], Stub.prompts[-1][0])  # dieselbe Sitzung, Agent kennt den Stand
+        self.client.post(f"/tasks/{t['id']}/discard")
+        self.wait(t["id"], {"verworfen"})
 
     def test_check_script_comes_from_main(self):
         def cheat(sid, text, d):

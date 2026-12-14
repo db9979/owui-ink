@@ -7,6 +7,8 @@ chown werkstatt:werkstatt "$D" "$D/runs" "${WERKSTATT_VORSCHAU:-/data/vorschau}"
 chmod 0750 "$D"; chmod 0700 "$D/runs"
 # Arbeitskopie: gehört dem Dienst, Gruppe "werk" darf schreiben (setgid, damit neue Dateien in der Gruppe bleiben)
 chown -R werkstatt:werk "$D/work"; chmod -R g+rwX "$D/work"; find "$D/work" -type d -exec chmod g+s {} +
+# Git verweigert sonst dem Agenten (anderer Nutzer als der Besitzer) "git log/diff/status" in der Arbeitskopie
+git config --system --get-all safe.directory | grep -qx "$D/work" || git config --system --add safe.directory "$D/work"
 # Der Agent darf in die Arbeitskopie, aber nicht in den Rest des Datenordners
 setfacl -m u:agent:x "$D" 2>/dev/null || chmod o+x "$D"
 
@@ -19,7 +21,9 @@ for f in ${WERKSTATT_GIT_TOKEN_FILE:-} ${OTA_SIGNING_KEY_FILE:-}; do
   fi
 done
 
-# Schlüssel des Agenten für die OpenWebUI: einziges Geheimnis, das der Agent sieht
+# Schlüssel des Agenten für die OpenWebUI: einziges Geheimnis, das der Agent sieht.
+# Die OPENCODE_DISABLE_*-Schalter unten: keine Konfiguration aus der Arbeitskopie (der Agent könnte sich sonst
+# per opencode.json selbst Rechte geben), keine Abrufe von opencode-Servern (Modellkatalog, Updates, Plugins).
 LLM_KEY=""
 if [ -n "${WERKSTATT_LLM_KEY_FILE:-}" ] && [ -r "$WERKSTATT_LLM_KEY_FILE" ]; then LLM_KEY=$(cat "$WERKSTATT_LLM_KEY_FILE"); fi
 LLM_KEY=${LLM_KEY:-${WERKSTATT_LLM_KEY:-}}
@@ -28,6 +32,9 @@ runuser -u agent -- env -i HOME=/home/agent PATH="$PATH" LANG=C.UTF-8 \
   WERKSTATT_LLM_URL="${WERKSTATT_LLM_URL:?OpenWebUI-Adresse fehlt, z. B. http://open-webui:8080/api}" \
   WERKSTATT_LLM_KEY="$LLM_KEY" WERKSTATT_MODEL="${WERKSTATT_MODEL:?Modell-ID fehlt}" \
   OPENCODE_CONFIG=/opt/werkstatt/opencode.json EMSDK_DIR=/opt/emsdk \
+  OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_AUTOUPDATE=1 \
+  OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 OPENCODE_DISABLE_EXTERNAL_SKILLS=1 \
+  OPENCODE_DISABLE_CLAUDE_CODE=1 \
   bash -c 'umask 002; cd "'"$D"'/work"; exec opencode serve --port 4096 --hostname 127.0.0.1 --pure' &
 unset WERKSTATT_LLM_KEY LLM_KEY
 

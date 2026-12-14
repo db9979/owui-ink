@@ -87,12 +87,25 @@ Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
 - Ein lokales Modell mit rund 30 Milliarden Parametern ist kein erfahrener Entwickler. Die Prüfungen fangen Fehler
   ab; ein fehlgeschlagener Auftrag kostet nichts. Der Agent bekommt das Prüf-Log einmal automatisch zum Nachbessern.
 
+### Wenn ein Auftrag zu lange dauert
+- Nach **30 min** (`WERKSTATT_TIMEOUT`) hält der Dienst den Agenten an. Bei laufender Arbeit steht alle 10 min
+  „arbeitet seit … min“ im Verlauf.
+- Was bis dahin geändert ist, wird als **Zwischenstand** auf dem Zweig gesichert. Mit **Nachbessern**, z. B. „mach
+  weiter“, arbeitet der Agent in derselben Sitzung weiter und kennt seinen bisherigen Stand.
+- Zusätzlich endet ein Lauf nach **100 Schritten** des Agenten mit einer Zusammenfassung (`agent.build.steps` in
+  `werkstatt/opencode.json`).
+- Lokale Modelle suchen gern lange im Code. Die Karte „wo steht was“ in [`AGENTS.md`](../AGENTS.md) hilft. Für
+  neue Bereiche lohnt es sich, sie dort zu ergänzen.
+
 ## Sicherheitsmodell
 - **Der Agent hat keine Schlüssel und kein Push-Recht.**
   - Er läuft als eigener Linux-Nutzer `agent` und bekommt nur Modell-Adresse, Modell-Schlüssel und Modell-ID.
   - Er darf nur die Arbeitskopie schreiben.
   - Shell-Befehle sind bis auf Lesebefehle, `git status/diff/log/show`, `tools/addstr.py` und `werkstatt/quick-check.sh` verboten. Kein `git push`, kein Netzwerk, kein Docker.
   - Websuche und Webabruf sind aus (`werkstatt/opencode.json`).
+  - opencode liest **keine Konfiguration aus der Arbeitskopie** (`OPENCODE_DISABLE_PROJECT_CONFIG`). Sonst könnte der
+    Agent per `opencode.json` oder `.opencode/` seine eigenen Rechte erweitern. Abrufe bei opencode-Servern sind
+    ebenfalls aus: Modellkatalog, Updates, Plugins.
 - **`main` ändert nur der Dienst.** Er tut das nach bestandenen Prüfungen und nur nach deinem „Übernehmen“.
   - Das Prüfskript nimmt der Dienst immer vom Stand `main`, nicht aus dem Zweig. So kann der Agent die Prüfungen nicht abschwächen.
   - Die Projektregeln für den Agenten stehen in [`AGENTS.md`](../AGENTS.md).

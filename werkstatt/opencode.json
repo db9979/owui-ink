@@ -20,6 +20,9 @@
   "model": "eigen/agent",
   "small_model": "eigen/agent",
   "instructions": ["AGENTS.md"],
+  "agent": {
+    "build": { "steps": 100 }
+  },
   "permission": {
     "read": "allow",
     "edit": "allow",
@@ -47,7 +50,6 @@
       "tail *": "allow",
       "wc *": "allow",
       "grep *": "allow",
-      "find *": "allow",
       "python3 tools/addstr.py *": "allow",
       "werkstatt/quick-check.sh*": "allow"
     }

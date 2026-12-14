@@ -2,6 +2,27 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.15.1] – 2026-12-14
+
+### Behoben
+- **Werkstatt: Zeitlimit.** Nach 30 min hält der Dienst den Agenten jetzt wirklich an. Bisher arbeitete er im
+  Hintergrund weiter und konnte den nächsten Auftrag stören. Bisherige Änderungen bleiben als Zwischenstand
+  erhalten; „Nachbessern“ (z. B. „mach weiter“) setzt in derselben Sitzung fort. Alle 10 min steht ein
+  Lebenszeichen im Verlauf.
+- Werkstatt: `git log/diff/status` scheiterte beim Agenten, weil die Arbeitskopie einem anderen Nutzer gehört
+  (`safe.directory`).
+
+### Sicherheit
+- opencode liest keine Konfiguration mehr aus der Arbeitskopie. Bisher hätte der Agent per `opencode.json`
+  oder `.opencode/` seine eigenen Rechte erweitern können. Keine Abrufe bei opencode-Servern mehr
+  (Modellkatalog, Updates, Plugins).
+- Shell-Freigabe `find` entfernt: Mit `-exec` hätte sie beliebige Befehle zugelassen.
+
+### Geändert
+- Agent: höchstens 100 Schritte je Lauf, danach Zusammenfassung.
+- `AGENTS.md`: Arbeitsweise und eine Karte „wo steht was“, damit lokale Modelle nicht lange suchen. Die Karte
+  vermerkt auch, dass das echte Gerät noch keine Uhrzeitquelle hat.
+
 ## [0.15.0] – 2026-12-13
 
 ### Hinzugefügt

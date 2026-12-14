@@ -14,6 +14,32 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
 - `web/device/` – WASM-Gerät, E2E-Test `web/device/tests/e2e.cjs`.
 - `docs/` – Doku auf Deutsch.
 
+## Arbeitsweise (wichtig, die Zeit ist begrenzt)
+- Du stehst im Repo-Wurzelordner. Nutze relative Pfade und die eingebauten Werkzeuge **read, grep, glob, list,
+  edit**. Shell nur für die erlaubten Befehle, ein Befehl pro Aufruf (keine `;`, `&&`, `|` mit anderen Befehlen).
+- Erst die Karte unten lesen, dann gezielt höchstens 10–15 Dateien öffnen, dann ändern. Nicht das ganze Repo
+  durchsuchen. Ein Lauf hat ein Zeitlimit (meist 30 min); was bis dahin geändert ist, bleibt erhalten.
+- Lieber eine kleine, fertige Änderung mit Test als eine große, halbe.
+- Fehlt etwas Grundlegendes (z. B. eine Datenquelle auf dem Gerät), baue nicht drumherum, sondern sag es in der
+  Zusammenfassung und schlage den nötigen Schritt vor.
+
+## Karte: wo steht was
+| Thema | Dateien |
+|---|---|
+| Bildschirme (Liste) | `firmware/components/ui/include/owui_ui/ui.h` (`enum class Screen`, `struct DeviceStatus`) |
+| Bildschirm bauen | `ui_screens.cc` (Assistenten, Chats, Netz, **Dock**, Einrichtung, Meeting), `ui_settings.cc` (Einstellungen, Tasten, **Standby/`BuildSleep`**, Ausschalten), `ui_conversation.cc` (Gespräch, Bild, Quellen), `ui_keyboard.cc`, `ui_reader.cc`, `ui_notes.cc` (Notizen, Bücher), `ui_workshop.cc` – alle in `firmware/components/ui/src/` |
+| Ablauf der Oberfläche | `firmware/components/ui/src/ui.cc` (`Show`, `Build`, Statusleiste `BuildStatusBar`, Tasten `OnKey`), Zustand in `ui_impl.h` |
+| Schriften, Farben, Bausteine | `ui_internal.h` (`F().clock`, `Label`, `Button`, `Box`), `theme.cc`, `fonts.cc` |
+| UI-Texte DE/EN | `firmware/components/core/include/owui/i18n.h` (`StrId`), `src/i18n.cc` – neue nur mit `tools/addstr.py` |
+| Gesprächslogik, Hub, Werkstatt | `firmware/components/core/src/app_controller.cc`, `app_workshop.cc`, `include/owui/app_controller.h` |
+| Geräte-Einstellungen | `include/owui/device_settings.h`, `src/device_settings.cc`, Test `host/tests/test_device_settings.cc` |
+| Uhrzeit/Datum | nur Text in `DeviceStatus::time/date`. Gesetzt im virtuellen Gerät (`web/device/device_main.cc`, `owui_set_clock`) und im Simulator; **auf dem echten Gerät gibt es noch keine Uhrzeitquelle** (kein SNTP in `firmware/main/`). |
+| Gerät (nur Hardware) | `firmware/main/app_main.cc` (setzt `DeviceStatus`), `board_plus.cc`; Herstellercode `plus_hal/`, `epdiy/` nicht ändern |
+| Kern-Tests | `host/tests/test_*.cc` mit `host/tests/check.h`; neue Datei in `host/CMakeLists.txt` (foreach-Liste) eintragen |
+| Simulator-Szenen | `host/sim/sim_main.cc` (Szenen nummeriert, je ein PNG) |
+| Hub | `hub/app/main.py`, Oberfläche `hub/app/static/`, Tests `hub/tests/` |
+| Virtuelles Gerät | `web/device/device_main.cc`, `web/device/page/`, E2E `web/device/tests/e2e.cjs` |
+
 ## Regeln
 1. Kleine, klar umrissene Änderungen. Erst lesen (`grep`, Dateien öffnen), dann ändern.
 2. UI-Texte nie fest im Code: neue Texte mit
