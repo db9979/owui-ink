@@ -44,7 +44,8 @@ sonst jemand kann dorthin pushen.
    vorhanden).
 
 Platz: Das Werkstatt-Image ist groß (ESP-IDF, Emscripten, Chromium). Der Docker-Host braucht beim Bauen etwa
-15–20 GB frei.
+15–20 GB frei. Der Workflow räumt auf dem Host nichts ab; alte Build-Reste bei Bedarf selbst entfernen
+(Portainer → Images → „Unused“ bzw. `docker builder prune`).
 
 ## 3. Token für die Registry anlegen
 

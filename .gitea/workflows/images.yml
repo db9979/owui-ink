@@ -60,5 +60,6 @@ jobs:
       - name: Aufräumen
         if: always()
         run: |
-          docker logout "${REGISTRY%%/*}" || true
-          docker image prune -f || true
+          # Nur abmelden. Kein "docker image prune": der Runner nutzt den Docker des Hosts,
+          # ein prune träfe dort auch fremde Images.
+          if [ -n "${REGISTRY:-}" ]; then docker logout "${REGISTRY%%/*}" || true; fi

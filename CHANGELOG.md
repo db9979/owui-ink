@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.3] – 2026-12-14
+
+### Behoben
+- Gitea-Workflow: Aufräum-Schritt ruft kein `docker image prune` mehr auf (der Runner nutzt den Docker des Hosts; das räumte dort auch fremde, unbenannte Images ab) und meldet sich nur ab, wenn eine Registry feststeht.
+
 ## [0.18.2] – 2026-12-14
 
 ### Doku
