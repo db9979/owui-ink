@@ -16,7 +16,9 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
 
 ## Arbeitsweise (wichtig, die Zeit ist begrenzt)
 - Du stehst im Repo-Wurzelordner. Nutze relative Pfade und die eingebauten Werkzeuge **read, grep, glob, list,
-  edit**. Shell nur für die erlaubten Befehle, ein Befehl pro Aufruf (keine `;`, `&&`, `|` mit anderen Befehlen).
+  edit**. Shell nur für die erlaubten Befehle: `git status/diff/log/show/rev-parse/ls-files`,
+  `git branch --show-current`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `tools/addstr.py`, `werkstatt/quick-check.sh`.
+  Ein Befehl pro Aufruf (keine `;`, `&&`). Wird ein Befehl abgelehnt, nicht umformuliert erneut versuchen.
 - Erst die Karte unten lesen, dann gezielt höchstens 10–15 Dateien öffnen, dann ändern. Nicht das ganze Repo
   durchsuchen. Ein Lauf hat ein Zeitlimit (meist 30 min); was bis dahin geändert ist, bleibt erhalten.
 - Lieber eine kleine, fertige Änderung mit Test als eine große, halbe.

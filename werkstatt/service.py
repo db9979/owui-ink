@@ -281,7 +281,8 @@ def _ask_agent(t: dict, text: str) -> str:
         _log(t, "frühere Agenten-Sitzung ist nach einem Neustart weg – neue Sitzung mit dem Stand des Zweigs")
         sid = None
         text = ("Du setzt eine frühere Arbeit fort, kennst den Verlauf aber nicht. Der bisherige Stand liegt im "
-                f"aktuellen Git-Zweig: sieh dir zuerst `git log --oneline -5` und `git diff {MAIN}...HEAD --stat` an."
+                f"aktuellen Git-Zweig: sieh dir zuerst `git status`, `git log --oneline -5` und `git diff {MAIN}...HEAD --stat` "
+                f"an (jeweils ein eigener Aufruf). {SHELL_HINT}"
                 f"\n\nUrsprünglicher Auftrag:\n{t.get('text', '')}\n\n{text}")
     if not sid:
         sid = _oc("POST", "/session", json={"title": f"Werkstatt #{t['id']}: {t['title'][:60]}"})["id"]
@@ -366,10 +367,14 @@ def _run_checks(t: dict, out: Path) -> bool:
 
 # ------------------------------------------------------------------ Abläufe
 
+SHELL_HINT = ("Shell nur für die in AGENTS.md erlaubten Befehle; einen abgelehnten Befehl nicht umformuliert wiederholen, sondern die Dateiwerkzeuge oder werkstatt/quick-check.sh nehmen.")
+
+
 def _prompt(t: dict) -> str:
     return (f"Auftrag vom Gerät (Werkstatt #{t['id']}):\n{t['text']}\n\n"
             "Halte dich an AGENTS.md. Ändere nur, was für den Auftrag nötig ist, ergänze passende Tests und "
-            "prüfe mit werkstatt/quick-check.sh (Kern) bzw. werkstatt/quick-check.sh hub (Hub). Fasse am Ende auf Deutsch in zwei, drei Sätzen zusammen.")
+            "prüfe mit werkstatt/quick-check.sh (Kern) bzw. werkstatt/quick-check.sh hub (Hub). "
+            f"{SHELL_HINT} Fasse am Ende auf Deutsch in zwei, drei Sätzen zusammen.")
 
 
 def _commit_agent_work(t: dict, msg: str) -> bool:

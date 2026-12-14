@@ -445,3 +445,18 @@ class WerkstattTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentPermissionTest(unittest.TestCase):
+    """Die Shell-Freigaben des Agenten bleiben eng: alles verboten außer Lesebefehlen und den Prüfskripten."""
+
+    def test_bash_rules_stay_read_only(self):
+        cfg = json.loads((ROOT / "werkstatt" / "opencode.json").read_text())
+        bash = cfg["permission"]["bash"]
+        self.assertEqual(bash.get("*"), "deny")
+        allowed = [k for k, v in bash.items() if v == "allow"]
+        for bad in ("git push", "git checkout", "git reset", "git commit", "rm", "curl", "python3 -"):
+            for pat in allowed:
+                self.assertFalse(pat.startswith(bad), f"{pat!r} ist zu weit gefasst")
+        # git branch nur exakt zum Anzeigen des Zweigs, ohne Platzhalter (sonst ginge -D, -m …)
+        self.assertEqual([p for p in allowed if p.startswith("git branch")], ["git branch --show-current"])

@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.8] – 2026-12-14
+
+### Verbessert
+- Werkstatt: Der Agent darf zusätzlich die reinen Lesebefehle `git branch --show-current`, `git rev-parse` und `git ls-files`. Auftrags- und Fortsetzungstext sagen, dass ein abgelehnter Befehl nicht umformuliert wiederholt wird; AGENTS.md listet die erlaubten Befehle. Ein Test hält die Freigaben eng.
+
 ## [0.18.7] – 2026-12-14
 
 ### Behoben
