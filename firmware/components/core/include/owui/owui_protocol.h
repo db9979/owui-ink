@@ -176,6 +176,23 @@ struct BookInfo {
     bool PageView() const { return mode == "seiten" || mode == "quer"; }
 };
 std::vector<BookInfo> ParseBookList(std::string_view json);
+
+// Mitteilungen über den Hub: GET {hub}/api/device/inbox?since=<rev> → {"rev","unread","quiet","items":[…]}
+// (304 ohne Änderung). kind: „automation“ (z. B. Morgen-Briefing, chat_id), „channel“ (Kanalnachricht,
+// beantwortbar), „inbox“ (Posteingang von OpenWebUI). Siehe hub/app/inbox.py.
+struct InboxItem {
+    std::string id, kind, title, text, from, chat_id, channel_id;
+    int64_t at = 0;  // Unix-Sekunden
+    bool read = false;
+    bool CanReply() const { return !channel_id.empty(); }
+};
+struct InboxFeed {
+    int64_t rev = -1;
+    int unread = 0;
+    bool quiet = false;  // Nachtruhe laut Hub: keine Hinweise
+    std::vector<InboxItem> items;  // neueste zuerst
+};
+std::optional<InboxFeed> ParseInbox(std::string_view json);
 std::vector<std::string> ParseBookFolders(std::string_view json);  // auch leere, im Hub angelegte Ordner
 
 // Eine Ebene der Bibliothek: direkte Unterordner von `dir` (mit Zahl der Bücher darin, auch tiefer) und die

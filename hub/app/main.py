@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .inbox import Inbox
 from .selftest import measure_speed, run_checks
 
 def _read_version() -> str:
@@ -49,7 +50,8 @@ DEVICE_SETTINGS_FILE = DATA_DIR / "settings" / "device.json"   # im Hub gewünsc
 DEVICE_REPORT_FILE = DATA_DIR / "settings" / "report.json"     # letzter Bericht des Geräts
 # Wertebereiche wie DeviceSettings::Clamp (device_settings.cc)
 DEVICE_SETTING_RANGES = {"volume": (0, 100), "light": (0, 100), "warmth": (0, 100),
-                         "light_off_s": (0, 3600), "font": (0, 2), "sleep_min": (0, 240)}
+                         "light_off_s": (0, 3600), "font": (0, 2), "sleep_min": (0, 240),
+                         "inbox_min": (0, 240)}
 
 OWUI_URL = os.environ.get("OWUI_URL", "").rstrip("/")
 OWUI_API_KEY = os.environ.get("OWUI_API_KEY", "")
@@ -483,8 +485,9 @@ def _clean_settings(raw) -> dict:
         v = raw.get(key)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out[key] = max(lo, min(hi, int(v)))
-    if isinstance(raw.get("dock_light"), bool):
-        out["dock_light"] = raw["dock_light"]
+    for key in ("dock_light", "inbox"):
+        if isinstance(raw.get(key), bool):
+            out[key] = raw[key]
     model = raw.get("model")
     if isinstance(model, str) and 0 < len(model) <= 200 and model.isprintable():
         out["model"] = model  # Standard-Assistent (OpenWebUI-Modell-ID)
@@ -1383,8 +1386,146 @@ def vorschau(path: str):
     return FileResponse(target)
 
 
+# ------------------------------------------------------------------ Mitteilungen (inbox.py)
+
+INBOX = Inbox(DATA_DIR)
+INBOX_POLL_S = max(15, int(os.environ.get("OWUI_INK_INBOX_POLL_S", "60") or 60))
+_inbox_state: dict = {"task": None, "key": "", "lock": None}
+
+
+def _inbox_key() -> str:
+    # Schlüssel, mit dem das Gerät zuletzt angefragt hat (nur im Speicher), sonst der des Hubs
+    return _inbox_state["key"] or DEVICE_API_KEY or OWUI_API_KEY
+
+
+async def _inbox_poll() -> int:
+    if not (OWUI_URL and _inbox_key()):
+        return 0
+    if _inbox_state["lock"] is None:
+        _inbox_state["lock"] = asyncio.Lock()
+    async with _inbox_state["lock"]:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=5)) as client:
+            return await INBOX.poll(client, OWUI_URL, _inbox_key())
+
+
+async def _inbox_loop():
+    while True:
+        try:
+            await _inbox_poll()
+        except Exception as e:  # Schleife darf nie sterben
+            INBOX.last_error = type(e).__name__
+        await asyncio.sleep(INBOX_POLL_S)
+
+
+@app.on_event("startup")
+async def _start_inbox():
+    if os.environ.get("OWUI_INK_INBOX", "1") != "0" and _inbox_state["task"] is None:
+        _inbox_state["task"] = asyncio.create_task(_inbox_loop())
+
+
+def _remember_device_key(request: Request) -> None:
+    k = request.headers.get("x-owui-key", "").strip()
+    if k.startswith("sk-") or k.count(".") == 2:
+        _inbox_state["key"] = k
+
+
+@app.get("/api/device/inbox")
+def device_inbox(request: Request, since: int | None = None):
+    """Mitteilungen für das Gerät; 304 ohne Änderung seit `since` (rev)."""
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    _remember_device_key(request)
+    v = INBOX.view(since)
+    if v is None:
+        return Response(status_code=304)
+    return v
+
+
+@app.post("/api/device/inbox/{item_id}/read")
+async def device_inbox_read(request: Request, item_id: str):
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    item = INBOX.mark_read(item_id)
+    if item is None:
+        raise HTTPException(404, "Mitteilung nicht gefunden")
+    if item.get("notif_id") and OWUI_URL and _inbox_key():
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                await INBOX.forward_read(client, OWUI_URL, _inbox_key(), item)
+        except httpx.HTTPError:
+            pass  # am Gerät gelesen; OpenWebUI holt das beim nächsten Öffnen nach
+    return {"ok": True, "rev": INBOX.load()["rev"]}
+
+
+@app.post("/api/device/inbox/{item_id}/reply")
+async def device_inbox_reply(request: Request, item_id: str):
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    body = await _json_body(request)
+    text = str((body or {}).get("text") or "").strip()
+    if not text or len(text) > 8000:
+        raise HTTPException(400, "Text fehlt oder ist zu lang")
+    item = INBOX.find(item_id)
+    if item is None:
+        raise HTTPException(404, "Mitteilung nicht gefunden")
+    if not item.get("channel_id"):
+        raise HTTPException(409, "Auf diese Mitteilung kann man nur im Chat antworten.")
+    if not (OWUI_URL and _inbox_key()):
+        return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet.", 503)
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            msg = await INBOX.reply(client, OWUI_URL, _inbox_key(), item, text)
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(502, f"OpenWebUI hat die Antwort abgelehnt ({e.response.status_code})")
+    except httpx.HTTPError as e:
+        return _device_error("unreachable", f"OpenWebUI nicht erreichbar ({type(e).__name__})")
+    INBOX.mark_read(item_id)
+    return {"ok": True, "id": msg.get("id")}
+
+
+@app.get("/api/inbox")
+async def inbox_admin():
+    """Hub-Seite Inhalte → Mitteilungen: Einstellungen, Kanäle zur Auswahl, letzte Einträge."""
+    channels, err = [], ""
+    if OWUI_URL and _inbox_key():
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                channels = await INBOX.channels(client, OWUI_URL, _inbox_key())
+        except httpx.HTTPError as e:
+            err = f"Kanäle nicht abrufbar ({type(e).__name__})"
+    else:
+        err = "OWUI_URL oder API-Schlüssel fehlt"
+    d = INBOX.load()
+    return {"settings": INBOX.settings(), "channels": channels, "items": d["items"][:30], "rev": d["rev"],
+            "last_poll": int(INBOX.last_poll), "error": err or INBOX.last_error, "poll_s": INBOX_POLL_S}
+
+
+@app.put("/api/inbox/settings")
+async def inbox_settings(request: Request):
+    s = INBOX.save_settings(await _json_body(request))
+    return {"settings": s}
+
+
+@app.post("/api/inbox/poll")
+async def inbox_poll_now():
+    try:
+        new = await _inbox_poll()
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"OpenWebUI nicht erreichbar ({type(e).__name__})")
+    return {"new": new, "rev": INBOX.load()["rev"], "error": INBOX.last_error}
+
+
+@app.delete("/api/inbox")
+def inbox_clear():
+    INBOX.clear()
+    return {"ok": True}
+
+
 @app.on_event("shutdown")
 async def _close_clients():
+    task = _inbox_state.get("task")
+    if task is not None:
+        task.cancel()
     if _device_client is not None:
         await _device_client.aclose()
 

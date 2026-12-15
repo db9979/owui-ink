@@ -169,6 +169,41 @@ def _summary(c: dict) -> dict:
 
 MOCK_CHATS_START = json.loads(json.dumps(MOCK_CHATS))
 
+# Mitteilungen (OpenWebUI 0.14): Automationen, Kanäle, Posteingang – Zeiten in Nanosekunden.
+# /mock/briefing, /mock/channel?text=…, /mock/announce?text=… spielen neue Einträge ein; /mock/posts zeigt Antworten.
+MOCK_ME = "mock-user"
+MOCK_AUTOMATIONS: list = []
+MOCK_CHANNELS = [{"id": "ch-familie", "name": "familie", "type": None, "last_message_at": _NOW * 10**9},
+                 {"id": "ch-arbeit", "name": "arbeit", "type": None, "last_message_at": _NOW * 10**9}]
+MOCK_CHANNEL_MSGS: dict = {"ch-familie": [], "ch-arbeit": []}
+MOCK_INBOX: list = []
+MOCK_POSTS: list = []
+BRIEFING = ("## Guten Morgen!\n\nHeute in Freiburg: **14 °C**, vormittags Nebel, ab Mittag sonnig.\n\n"
+            "**Termine:** 10:00 Zahnarzt, 15:30 Abholung Kita.\n\n"
+            "**Nachrichten:** Der Gemeinderat hat den neuen Radweg an der Dreisam beschlossen.")
+
+
+def _mock_briefing() -> dict:
+    import time as _t
+    n = len(MOCK_AUTOMATIONS) + 1
+    cid = f"chat-briefing-{n}"
+    MOCK_CHATS.insert(0, {"id": cid, "title": "Morgen-Briefing", "updated_at": int(_t.time()),
+                          "q": "Erstelle mein Morgen-Briefing.", "a": BRIEFING})
+    run = {"id": f"run-{n}", "automation_id": "auto-briefing", "chat_id": cid, "status": "success",
+           "output": None, "created_at": _t.time_ns()}
+    MOCK_AUTOMATIONS[:] = [{"id": "auto-briefing", "name": "Morgen-Briefing", "last_run": run}]
+    return run
+
+
+def _mock_channel_msg(text: str, who: str = "Anna") -> dict:
+    import time as _t
+    t = _t.time_ns()
+    m = {"id": f"msg-{t}", "user_id": "user-" + who.lower(), "channel_id": "ch-familie", "content": text,
+         "parent_id": None, "created_at": t, "updated_at": t, "user": {"id": "user-" + who.lower(), "name": who}}
+    MOCK_CHANNEL_MSGS["ch-familie"].insert(0, m)
+    MOCK_CHANNELS[0]["last_message_at"] = t
+    return m
+
 # Notizen wie /api/v1/notes (OpenWebUI 0.14): Zeiten in Nanosekunden
 MOCK_NOTES_START = [
     {"id": "note-einkauf", "title": "Einkauf Samstag", "is_pinned": True, "updated_at": (_NOW - 86400) * 10**9,
@@ -238,9 +273,42 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/mock/reset":  # Testlauf beginnt: Chat-Liste wie beim Start (angepinnt/gelöscht)
             MOCK_CHATS[:] = json.loads(json.dumps(MOCK_CHATS_START))
             MOCK_NOTES[:] = json.loads(json.dumps(MOCK_NOTES_START))
+            MOCK_AUTOMATIONS.clear(); MOCK_INBOX.clear(); MOCK_POSTS.clear()
+            for v in MOCK_CHANNEL_MSGS.values():
+                v.clear()
             return self._json(200, {"ok": True})
         if self.path == "/mock/last":
             return self._json(200, LAST_REQUEST)
+        if self.path.startswith("/mock/"):
+            from urllib.parse import parse_qs, urlsplit
+            u = urlsplit(self.path)
+            q = parse_qs(u.query)
+            if u.path == "/mock/briefing":
+                return self._json(200, _mock_briefing())
+            if u.path == "/mock/channel":
+                return self._json(200, _mock_channel_msg((q.get("text") or ["Kommst du heute zum Essen?"])[0],
+                                                         (q.get("from") or ["Anna"])[0]))
+            if u.path == "/mock/announce":
+                import time as _t
+                MOCK_INBOX.insert(0, {"id": f"n-{len(MOCK_INBOX) + 1}", "event_type": "system.announcement",
+                                      "created_at": str(_t.time_ns()), "read_at": None, "seen_at": None,
+                                      "title": "", "preview": "", "actor": None, "resource_type": None,
+                                      "object_type": None,
+                                      "data": {"message": (q.get("text") or ["Wartung heute um 22 Uhr"])[0]}})
+                return self._json(200, MOCK_INBOX[0])
+            if u.path == "/mock/posts":
+                return self._json(200, MOCK_POSTS)
+        if self.path.rstrip("/") == "/api/v1/auths":
+            return self._json(200, {"id": MOCK_ME, "name": "Mock", "role": "user"})
+        if self.path.startswith("/api/v1/automations/list"):
+            return self._json(200, {"items": MOCK_AUTOMATIONS, "total": len(MOCK_AUTOMATIONS)})
+        if self.path.rstrip("/") == "/api/v1/channels":
+            return self._json(200, MOCK_CHANNELS)
+        if self.path.startswith("/api/v1/channels/") and "/messages" in self.path:
+            cid = self.path.split("/")[4]
+            return self._json(200, MOCK_CHANNEL_MSGS.get(cid, [])[:20])
+        if self.path.startswith("/api/v1/notifications/inbox"):
+            return self._json(200, {"items": MOCK_INBOX, "next_cursor": None})
         if self.path.startswith("/api/v1/notes/?page="):
             page = int(self.path.rsplit("=", 1)[1] or 1)
             return self._json(200, sorted(MOCK_NOTES, key=lambda n: -n["updated_at"]) if page == 1 else [])
@@ -292,6 +360,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, stored)
         self._json(404, {"error": "not found"})
 
+    def do_PATCH(self):
+        if self._denied():
+            return
+        if self.path.startswith("/api/v1/notifications/inbox/"):
+            nid = self.path.rsplit("/", 1)[1]
+            for n in MOCK_INBOX:
+                if n["id"] == nid:
+                    n["read_at"] = n["seen_at"] = str(__import__("time").time_ns())
+                    return self._json(200, n)
+        self._json(404, {"error": "not found"})
+
     def do_DELETE(self):
         if self._denied():
             return
@@ -319,6 +398,12 @@ class Handler(BaseHTTPRequestHandler):
                     if m.get("role") == "assistant" and not m.get("done"):
                         m["done"] = True
             return self._json(200, {"status": True})
+        if path.startswith("/api/v1/channels/") and path.endswith("/messages/post"):
+            import time as _t
+            body = json.loads(raw or b"{}")
+            MOCK_POSTS.append({"channel_id": path.split("/")[4], **body})
+            t = _t.time_ns()
+            return self._json(200, {"id": f"msg-{t}", "user_id": MOCK_ME, "created_at": t, **body})
         if path == "/api/v1/chats/new":
             return self._json(200, {"id": str(uuid.uuid4())})
         if path == "/api/v1/notes/create" or (path.startswith("/api/v1/notes/") and path.endswith("/update")):

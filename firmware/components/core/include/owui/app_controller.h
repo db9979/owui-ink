@@ -112,6 +112,7 @@ enum Dirty : uint32_t {
     kDirtyPhoto = 8192,      // Foto vom Handy angekommen oder verworfen
     kDirtyBooks = 16384,     // Bücherliste oder Kapitel geladen
     kDirtyWorkshop = 32768,  // Werkstatt: Liste, offene Aufgabe oder Verfügbarkeit geändert
+    kDirtyInbox = 65536,     // Mitteilungen geändert (neue, gelesen)
 };
 
 class AppController {
@@ -191,6 +192,18 @@ public:
     struct Chapter { std::string book_id; int index = -1; std::string text; bool loading = false, failed = false; };
     const Chapter& chapter() const { return chapter_; }
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
+    // Mitteilungen aus OpenWebUI (Briefings, Kanäle, Posteingang), gesammelt vom Hub (app_inbox.cc)
+    void LoadInbox();                                   // sofort nachsehen (Tick: wach 60 s, Standby nach Einstellung)
+    void SetInboxSchedule(bool on, int standby_min);    // aus den Geräteeinstellungen
+    void SetStandby(bool standby);                      // Standby: seltener nachsehen
+    const std::vector<InboxItem>& inbox() const { return inbox_.items; }
+    int inbox_unread() const { return inbox_.unread; }
+    bool inbox_quiet() const { return inbox_.quiet; }
+    const InboxItem* inbox_item(const std::string& id) const;
+    std::vector<std::string> TakeInboxNews();           // neu angekommene, ungelesene (für den Hinweis), neueste zuerst
+    void MarkInboxRead(const std::string& id);
+    void ReplyInbox(const std::string& id, std::string text);  // Kanal-Antwort über den Hub; Ergebnis als Notice
+    bool inbox_replying() const { return inbox_reply_req_ != 0; }
     // Werkstatt: Aufträge an den lokalen Coding-Agenten (über den Hub, siehe docs/werkstatt.md)
     void CheckWorkshop();                          // meldet der Hub eine Werkstatt? (Start, dann alle 10 min)
     bool workshop_available() const { return ws_available_; }
@@ -433,6 +446,14 @@ private:
     void OnWorkshopEvent(const SseEvent& e);
     void WorkshopPost(const std::string& path, std::string body);
     void TickWorkshop(int64_t now_ms);
+    // Mitteilungen
+    InboxFeed inbox_;
+    std::vector<std::string> inbox_known_, inbox_news_;
+    bool inbox_on_ = true, inbox_standby_ = false, inbox_loaded_ = false;
+    int inbox_standby_min_ = 15;
+    int64_t inbox_due_ = -1;
+    uint32_t inbox_req_ = 0, inbox_reply_req_ = 0;
+    void TickInbox(int64_t now_ms);
 };
 
 // multipart/form-data mit einer Datei (für die Transkription), optional mit Textfeld "language"

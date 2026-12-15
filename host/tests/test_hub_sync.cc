@@ -59,7 +59,13 @@ static void TestReportAndForget() {
     CHECK(j.find("\"light\":30") != std::string::npos);
     CHECK(j.find("model") == std::string::npos);
     std::string jm = DeviceReportJson("0.14.0", s, w, "ink-\"x");
-    CHECK(jm.find("\"dock_light\":true,\"model\":\"ink-\\\"x\"}") != std::string::npos);
+    CHECK(jm.find("\"dock_light\":true,\"inbox\":true,\"inbox_min\":15,\"model\":\"ink-\\\"x\"}") != std::string::npos);
+    // Mitteilungen aus dem Hub
+    int64_t r2 = 0;
+    DeviceSettings m;
+    CHECK(ApplyHubSettings(R"({"rev":9,"settings":{"inbox":false,"inbox_min":999}})", m, r2));
+    CHECK(!m.inbox);
+    CHECK_EQ(m.inbox_min, 240);
 
     ForgetRequest f = ParseForgetRequest(R"({"forget":["Kiwix","",3],"forget_all":false})");
     CHECK_EQ(f.words.size(), size_t(1));

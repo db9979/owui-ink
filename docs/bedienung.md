@@ -164,6 +164,48 @@ Das Gerät hat keine Kamera; das Foto kommt vom Handy.
 
 Das gewählte Modell muss Bilder verstehen (in OpenWebUI: Modell → Fähigkeiten → *Vision*); sonst meldet das Gerät das.
 
+## Startbildschirm
+
+Im leeren Gespräch steht oben das Datum und eine Begrüßung nach Tageszeit.
+- **Für dich:** Gibt es ungelesene Mitteilungen, steht die neueste als dunkle Karte darunter: Art, Absender, Zeit, Titel und die ersten Zeilen. Antippen öffnet sie.
+- **Schnellstart:** die Fragen aus dem Hub, als hellgraue Flächen.
+- **Funktionen:** Mitteilungen (mit Zähler), Meeting, Chats, Notizen und Bücher, jeweils mit Symbol.
+
+## Mitteilungen
+
+Was OpenWebUI von sich aus erzeugt, erscheint auch am Gerät:
+- **Automationen**, z. B. ein tägliches Morgen-Briefing. Der Text ist die Antwort des Laufs.
+- **Kanäle:** Nachrichten anderer Nutzer in den Kanälen, die du im Hub auswählst. Eigene Nachrichten erscheinen nicht.
+- **Posteingang:** Erwähnungen, Antworten, Erinnerungen, Ankündigungen und fehlgeschlagene Automationen.
+
+Der Hub fragt OpenWebUI jede Minute ab und sammelt alles (höchstens 100 Einträge, 14 Tage). Das Gerät fragt nur den Hub: wach jede Minute, im Standby nach Einstellung.
+
+**Am Gerät**
+- **Neues im Wachbetrieb:** Unten erscheint kurz „Neu: …“. Antippen öffnet die Mitteilung. Der Hinweis kommt nicht während Aufnahme, Antwort oder Tippen und nicht in der Ruhezeit.
+- **Liste:** Kachel **Mitteilungen** auf dem Startbildschirm. Ungelesene stehen fett mit Punkt. **Alle gelesen** setzt alle auf gelesen.
+- **Lesen:** Antippen öffnet die Mitteilung im Lesemodus (blättern, Schrift, Vorlesen). Sie gilt damit als gelesen, auch in OpenWebUI.
+- **Weiter:** Die Leiste (Mitte antippen) hat je nach Art einen Knopf:
+  - Automation: **Im Chat weiter** öffnet den Chat des Laufs. Dort wie gewohnt weiterfragen.
+  - Kanal: **Antworten** öffnet die Tastatur. Die Antwort geht als Antwort im Thread in den Kanal. Die Sprechtaste diktiert direkt eine Antwort.
+- **Standby:** Unter der Uhr stehen die bis zu drei neuesten ungelesenen Mitteilungen mit den ersten Zeilen. Kommt im Standby etwas Neues, wird das Standby-Bild einmal neu gezeichnet. Antippen der Einträge weckt das Gerät und zeigt die Liste.
+- **Einstellungen → Gerät:**
+  - **Mitteilungen zeigen** (an/aus)
+  - **Im Standby nach Mitteilungen sehen:** 5, 15, 30 oder 60 Minuten oder nie. Beides geht auch im Hub unter Gerät → Energie.
+
+**Im Hub (Inhalte → Mitteilungen):**
+- Quellen an/aus
+- Kanäle zum Ankreuzen. Neu gewählte Kanäle zählen ab jetzt, ohne alte Nachrichten.
+- Ruhezeit von/bis (dann kein Hinweis am Gerät, die Liste füllt sich trotzdem)
+- **Jetzt abrufen**
+- die letzten Einträge zur Kontrolle
+
+**In OpenWebUI muss eingeschaltet sein:**
+- Für Automationen: die Automationen selbst. Sie laufen im Konto des API-Schlüssels.
+- Für Kanäle: *Admin → Einstellungen → Allgemein → Kanäle*. Der Schlüssel muss Mitglied der Kanäle sein.
+- Für den Posteingang: *Admin → Einstellungen → Benachrichtigungen*. Ist das aus, überspringt der Hub den Posteingang still.
+
+Der Hub nimmt den Schlüssel, den das Gerät mitschickt, sonst `DEVICE_API_KEY` bzw. `OWUI_API_KEY`. Mit `OWUI_INK_INBOX=0` ist das Abrufen aus, und `OWUI_INK_INBOX_POLL_S` setzt den Takt in Sekunden (mindestens 15).
+
 ## Einstellungen und eigene Wörter im Hub
 
 Auf der Startseite des Hubs gibt es zwei Karten für das Gerät:

@@ -70,6 +70,7 @@ void Ui::Show(Screen s) {
     if (s == Screen::Notes) { impl_->OpenNotes(); return; }
     if (s == Screen::Library) { impl_->OpenLibrary(); return; }
     if (s == Screen::Workshop) { impl_->OpenWorkshop(); return; }
+    if (s == Screen::Inbox) { impl_->OpenInbox(); return; }
     impl_->screen = s;
     impl_->Build();
 }
@@ -103,7 +104,7 @@ void Ui::OnAppChange(uint32_t dirty) {
     impl_->pending |= dirty;
     // Zustandswechsel und Fehler sofort zeigen (Reaktionszeit); Streaming-Text gebündelt in Tick()
     if (dirty & (kDirtyState | kDirtyError | kDirtyModels | kDirtyNet | kDirtyChats | kDirtyMeeting | kDirtyNotes |
-                 kDirtyBooks | kDirtyNotice | kDirtyPhoto | kDirtyWorkshop)) {
+                 kDirtyBooks | kDirtyNotice | kDirtyPhoto | kDirtyWorkshop | kDirtyInbox)) {
         impl_->Apply(impl_->pending);
         impl_->pending = 0;
     }
@@ -320,6 +321,14 @@ void Ui::OnKey(Key k, bool pressed) {
                 m.app.PttDown(true);
                 return;
             }
+            if (m.screen == Screen::Reader && m.reader_kind == Impl::ReaderKind::Inbox) {
+                const InboxItem* it = m.app.inbox_item(m.reader_msg);
+                if (it && it->CanReply()) {  // Kanalnachricht: Antwort diktieren (landet im Antwortfeld)
+                    m.ReplyToInbox(m.reader_msg);
+                    m.app.PttDown(true);
+                    return;
+                }
+            }
             if (m.screen != Screen::Conversation && m.screen != Screen::Dock) Show(Screen::Conversation);
             m.app.PttDown();
         } else {
@@ -457,6 +466,7 @@ void Ui::Impl::Build() {
         case Screen::NoteEdit: BuildKeyboard(); break;
         case Screen::Library: BuildLibrary(); break;
         case Screen::Workshop: BuildWorkshop(); break;
+        case Screen::Inbox: BuildInbox(); break;
     }
 }
 
@@ -464,6 +474,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     last_render = now;
     bool streaming = !app.messages().empty() && app.messages().back().streaming;
     hint = streaming ? RefreshMode::Fast : RefreshMode::Quality;
+    InboxChanged(dirty);  // Hinweis, Zähler, Standby-Bild (auch im Dock)
     if (screen == Screen::Dock) {
         ConvState s = app.state();
         if (s == ConvState::Thinking || s == ConvState::Transcribing || app.error()) {

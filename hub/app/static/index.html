@@ -69,6 +69,8 @@
               <div class="grid cols-2" style="gap:12px">
                 <label class="field"><span>Licht aus</span><select class="input" id="s_light_off_s"><option value="0">nie</option><option value="15">nach 15 s</option><option value="30">nach 30 s</option><option value="60">nach 1 min</option><option value="300">nach 5 min</option></select></label>
                 <label class="field"><span>Standby</span><select class="input" id="s_sleep_min"><option value="0">nie</option><option value="2">nach 2 min</option><option value="5">nach 5 min</option><option value="15">nach 15 min</option><option value="30">nach 30 min</option></select></label>
+                <label class="field"><span>Mitteilungen im Standby</span><select class="input" id="s_inbox_min"><option value="0">nicht prüfen</option><option value="5">alle 5 min</option><option value="15">alle 15 min</option><option value="30">alle 30 min</option><option value="60">stündlich</option></select></label>
+                <label class="switch" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="s_inbox"> Mitteilungen zeigen</label>
               </div></div>
           </div>
         </div>
@@ -95,8 +97,8 @@
 
     <!-- Inhalte -->
     <section id="s-inhalte" data-section hidden>
-      <header class="page-head"><div><h1>Inhalte</h1><p>Bücher zum Lesen und Fotos für Fragen ans Gerät schicken.</p></div>
-        <div class="seg" role="tablist" data-tabs="inhalte"><button role="tab" data-t="buecher">Bücher</button><button role="tab" data-t="foto">Foto</button></div></header>
+      <header class="page-head"><div><h1>Inhalte</h1><p>Bücher zum Lesen, Mitteilungen aus OpenWebUI und Fotos für Fragen ans Gerät schicken.</p></div>
+        <div class="seg" role="tablist" data-tabs="inhalte"><button role="tab" data-t="buecher">Bücher</button><button role="tab" data-t="mitteilungen">Mitteilungen</button><button role="tab" data-t="foto">Foto</button></div></header>
       <div data-tab="buecher">
         <div class="card">
           <div class="libbar">
@@ -107,8 +109,28 @@
           </div>
           <label class="drop" id="bdrop"><input id="bfile" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple class="sr">
             <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-            <b id="bdroptext">EPUB oder PDF hierher ziehen oder auswählen</b><span>ohne Kopierschutz · der Hub wandelt in Kapitel um · PDF nur mit Text (keine Scans) · Lesestand bleibt am Gerät</span></label>
+            <b id="bdroptext">EPUB oder PDF hierher ziehen oder auswählen</b><span>ohne Kopierschutz · der Hub wandelt in Kapitel um · PDF als Text mit Bildern oder als Seiten (auch Scans) · Lesestand bleibt am Gerät</span></label>
           <div id="blist" class="list" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <div data-tab="mitteilungen" hidden>
+        <div class="card">
+          <h2>Mitteilungen am Gerät</h2>
+          <p class="muted" style="margin:6px 0 14px">Was OpenWebUI von sich aus erzeugt, erscheint am Gerät als Hinweis, in der Kachel <b>Mitteilungen</b> und auf dem Standby-Bildschirm. Der Hub fragt OpenWebUI dafür regelmäßig ab.</p>
+          <div class="list">
+            <label class="switch"><input type="checkbox" id="ib_auto"> Automationen (z. B. Morgen-Briefing)</label>
+            <label class="switch" style="margin-top:10px"><input type="checkbox" id="ib_inbox"> Posteingang von OpenWebUI (Erwähnungen, Antworten, Termine, Ankündigungen)</label>
+            <label class="switch" style="margin-top:10px"><input type="checkbox" id="ib_chan"> Nachrichten aus diesen Kanälen:</label>
+          </div>
+          <div id="ib_channels" class="row" style="margin:10px 0 0 52px"></div>
+          <div class="row" style="margin-top:16px"><span class="small">Nachtruhe (keine Hinweise, Standby bleibt still) von</span>
+            <input class="input sm" id="ib_qf" type="time" style="width:auto"><span class="small">bis</span><input class="input sm" id="ib_qt" type="time" style="width:auto">
+            <span class="spacer"></span><button class="btn primary" id="ib_save">Speichern</button></div>
+          <p class="muted tiny" id="ib_state" style="margin-top:10px" aria-live="polite"></p>
+        </div>
+        <div class="card">
+          <div class="row between"><h2>Zuletzt</h2><span class="row"><button class="btn sm" id="ib_poll">Jetzt abrufen</button><button class="btn sm ghost danger" id="ib_clear">Leeren</button></span></div>
+          <div id="ib_list" class="list" style="margin-top:6px"></div>
         </div>
       </div>
       <div data-tab="foto" hidden>

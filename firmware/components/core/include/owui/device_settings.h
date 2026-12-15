@@ -15,10 +15,13 @@ struct DeviceSettings {
     int font = 1;             // 0 klein, 1 normal, 2 groß
     int sleep_min = 5;        // Akku: Standby nach so vielen Minuten ohne Bedienung, 0 = nie
     bool dock_light = true;   // angedockt: Licht bleibt an (sonst wie im Akkubetrieb)
+    bool inbox = true;        // Mitteilungen aus OpenWebUI (über den Hub) zeigen
+    int inbox_min = 15;       // im Standby alle so viele Minuten nach Mitteilungen sehen, 0 = nie
 
     static constexpr int kStep = 10;
     static constexpr int kLightOffChoices[] = {0, 15, 30, 60, 300};
     static constexpr int kSleepChoices[] = {0, 2, 5, 15, 30};
+    static constexpr int kInboxChoices[] = {0, 5, 15, 30, 60};
 
     void Load(const Storage& s);
     void Save(Storage& s) const;

@@ -773,6 +773,34 @@ std::vector<BookInfo> ParseBookList(std::string_view json) {
     return out;
 }
 
+std::optional<InboxFeed> ParseInbox(std::string_view json) {
+    Json j = Parse(json);
+    const cJSON* rev = cJSON_GetObjectItemCaseSensitive(j.get(), "rev");
+    if (!cJSON_IsNumber(rev)) return std::nullopt;
+    InboxFeed f;
+    f.rev = static_cast<int64_t>(rev->valuedouble);
+    f.quiet = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "quiet"));
+    const cJSON* it;
+    cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(j.get(), "items")) {
+        InboxItem i;
+        i.id = Str(it, "id");
+        if (i.id.empty()) continue;
+        i.kind = Str(it, "kind");
+        i.title = Str(it, "title");
+        i.text = Str(it, "text");
+        i.from = Str(it, "from");
+        i.chat_id = Str(it, "chat_id");
+        i.channel_id = Str(it, "channel_id");
+        const cJSON* at = cJSON_GetObjectItemCaseSensitive(it, "at");
+        if (cJSON_IsNumber(at)) i.at = static_cast<int64_t>(at->valuedouble);
+        i.read = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(it, "read"));
+        if (!i.read) ++f.unread;
+        f.items.push_back(std::move(i));
+    }
+    std::stable_sort(f.items.begin(), f.items.end(), [](const InboxItem& a, const InboxItem& b) { return a.at > b.at; });
+    return f;
+}
+
 std::vector<std::string> ParseBookFolders(std::string_view json) {
     std::vector<std::string> out;
     Json j = Parse(json);

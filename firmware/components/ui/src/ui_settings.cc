@@ -149,12 +149,14 @@ std::string DurationLabel(int v, bool minutes) {
 void Ui::Impl::LoadSettings() {
     ds.Load(app.platform().storage);
     SetFontScale(ds.font);
+    ApplyInboxSchedule();
 }
 
 void Ui::Impl::SaveSettings() {
     ds.Clamp();
     ds.Save(app.platform().storage);
     ApplyHardware();
+    ApplyInboxSchedule();
 }
 
 void Ui::Impl::ApplyHardware(bool force) {
@@ -291,6 +293,16 @@ void Ui::Impl::BuildSettings() {
         for (int v : DeviceSettings::kSleepChoices) o.push_back(DurationLabel(v, true));
         Segmented(list.obj, Tr(StrId::SleepAfter), o, IndexOf(DeviceSettings::kSleepChoices, 5, ds.sleep_min),
                   [this, save](int i) { ds.sleep_min = DeviceSettings::kSleepChoices[i]; save(); });
+    }
+    if (app.has_hub()) {  // Mitteilungen aus OpenWebUI sammelt der Hub
+        Toggle(list.obj, Tr(StrId::InboxShow), ds.inbox, [this, save] { ds.inbox = !ds.inbox; save(); });
+        if (ds.inbox) {
+            std::vector<std::string> o;
+            for (int v : DeviceSettings::kInboxChoices) o.push_back(DurationLabel(v, true));
+            Segmented(list.obj, Tr(StrId::InboxStandbyCheck), o,
+                      IndexOf(DeviceSettings::kInboxChoices, 5, ds.inbox_min),
+                      [this, save](int i) { ds.inbox_min = DeviceSettings::kInboxChoices[i]; save(); });
+        }
     }
     Link(list.obj, Tr(StrId::KeysRow), {}, [this] { screen = Screen::Keys; Build(); });
     if (app.workshop_available())  // nur, wenn der Hub eine Werkstatt meldet (docs/werkstatt.md)
@@ -432,6 +444,7 @@ void Ui::Impl::GoToSleep() {
     if (app.state() != ConvState::Idle && app.state() != ConvState::Error) app.Cancel();
     sleep_return = (screen == Screen::PowerMenu || screen == Screen::Image) ? HomeScreen() : screen;
     screen = Screen::Sleep;
+    app.SetStandby(true);  // Mitteilungen nur noch nach Einstellung abfragen
     Build();
     power.Sleep();
     ApplyHardware();
@@ -441,6 +454,7 @@ void Ui::Impl::GoToSleep() {
 void Ui::Impl::Wake() {
     if (screen != Screen::Sleep) return;
     app.platform().system.Standby(false);
+    app.SetStandby(false);  // gleich nach Neuem sehen
     power.Activity(now);
     screen = sleep_return == Screen::Sleep ? HomeScreen() : sleep_return;
     Build();
@@ -448,7 +462,37 @@ void Ui::Impl::Wake() {
 }
 
 void Ui::Impl::BuildSleep() {
-    // Bleibt stromlos stehen: Uhrzeit vom Einschlafen, Akku, Hinweis zum Aufwecken
+    // Bleibt stromlos stehen: Uhrzeit vom Einschlafen, Akku, Hinweis zum Aufwecken.
+    // Ungelesene Mitteilungen (z. B. das Morgen-Briefing) stehen unter der Uhr; Tippen darauf öffnet sie.
+    if (ds.inbox && app.inbox_unread() > 0) {
+        lv_obj_t* t = Label(root, dev.time, F().clock, Ink());
+        lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 90);
+        lv_obj_t* d = Label(root, dev.date, F().h2, Muted());
+        lv_obj_align_to(d, t, LV_ALIGN_OUT_BOTTOM_MID, 0, 8);
+        lv_obj_update_layout(root);
+        int y = lv_obj_get_y2(d) + 40;
+        lv_obj_t* catcher = Box(root);  // unter den Einträgen: Tippen weckt
+        lv_obj_set_size(catcher, kW, kH);
+        lv_obj_add_flag(catcher, LV_OBJ_FLAG_CLICKABLE);
+        OnClick(catcher, [this] { Wake(); });
+        lv_obj_t* col = Box(root);
+        lv_obj_set_pos(col, kPadX, y);
+        lv_obj_set_size(col, kW - 2 * kPadX, LV_SIZE_CONTENT);
+        SetFlexCol(col, 0);
+        lv_obj_add_flag(col, LV_OBJ_FLAG_CLICKABLE);
+        SleepInbox(col);
+        OnClick(col, [this] {  // aufwecken und die Liste zeigen
+            Wake();
+            OpenInbox();
+        });
+        std::string foot = "◆  " + ModelName();
+        if (dev.battery >= 0) foot += "   ·   " + std::to_string(dev.battery) + " %";
+        lv_obj_t* m = Label(root, foot, F().body_b, Text());
+        lv_obj_align(m, LV_ALIGN_BOTTOM_MID, 0, -120);
+        lv_obj_t* h = Label(root, Tr(StrId::SleepHint), F().body, Muted());
+        lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -64);
+        return;
+    }
     lv_obj_t* t = Label(root, dev.time, F().clock, Ink());
     lv_obj_align(t, LV_ALIGN_CENTER, 0, -160);
     lv_obj_t* d = Label(root, dev.date, F().h2, Muted());

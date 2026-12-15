@@ -196,6 +196,19 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.waitForFunction(() => /übernommen/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
   check(/übernommen/.test(await page.textContent('#wdetail .wd-head .pill')), 'Auftrag übernommen');
 
+  // Inhalte → Mitteilungen: Kanäle aus OpenWebUI, Auswahl speichern, Abruf
+  await page.goto(base + '#inhalte/mitteilungen'); await page.waitForTimeout(800);
+  await page.waitForSelector('#ib_channels input[value="ch-familie"]', {timeout: 8000}).catch(() => {});
+  check(await page.isVisible('#ib_channels input[value="ch-familie"]'), 'Mitteilungen: Kanäle aus OpenWebUI');
+  await page.click('label.switch:has(input[value="ch-familie"])');
+  await page.click('#ib_save');
+  check(await toast(/Gespeichert/), 'Mitteilungen: Kanalwahl gespeichert');
+  const ibs = (await get('api/inbox')).settings || {};
+  check((ibs.channel_ids || []).includes('ch-familie'), 'Hub kennt den gewählten Kanal');
+  await page.click('#ib_poll');
+  check(await toast(/Mitteilung|Nichts Neues/), 'Mitteilungen: „Jetzt abrufen“');
+  await shot('ui_mitteilungen');
+
   // Handy: Leiste unten, Werkstatt-Detail als eigene Ansicht
   await page.setViewportSize({width: 390, height: 844});
   await page.goto(base + '#werkstatt'); await page.reload(); await page.waitForTimeout(1000);

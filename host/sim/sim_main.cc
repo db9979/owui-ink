@@ -980,6 +980,91 @@ int main(int argc, char** argv) {
         std::printf("Werkstatt-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
+    {
+        // Mitteilungen aus OpenWebUI: Morgen-Briefing, Kanalnachricht, Posteingang (über den Hub)
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        auto inbox_req = [&s]() -> PendingRequest* {
+            for (auto it = s.f.http.reqs.rbegin(); it != s.f.http.reqs.rend(); ++it)
+                if (!it->finished && !it->cancelled && it->req.url.find("/api/device/inbox") != std::string::npos &&
+                    it->req.method == "GET")
+                    return &*it;
+            return nullptr;
+        };
+        const int64_t t0 = s.f.sys.unix_s;
+        auto feed = [t0](int rev, bool fresh) {
+            std::string items = R"({"id":"c:m0","kind":"channel","title":"#familie","text":"Wer holt morgen die Kinder ab?","from":"Ben","at":)" +
+                                std::to_string(t0 - 90000) + R"(,"read":true,"channel_id":"ch1"})";
+            if (fresh)
+                items = R"({"id":"a:r1","kind":"automation","title":"Morgen-Briefing","from":"","at":)" + std::to_string(t0 - 600) +
+                        R"(,"read":false,"chat_id":"b1","text":"## Guten Morgen!\n\n- **Wetter:** 3 °C, ab Mittag Regen – Schirm mitnehmen.\n- **Termine:** 09:30 Zahnarzt, 14:00 Projekt-Call mit dem Team.\n- **Nachrichten:** Bahnstreik ab Donnerstag angekündigt.\n\nEinen guten Start in den Tag!"},)"
+                        R"({"id":"c:m2","kind":"channel","title":"#familie","from":"Anna","at":)" + std::to_string(t0 - 300) +
+                        R"(,"read":false,"channel_id":"ch1","text":"Ich bin heute um 18 Uhr zu Hause. Kochst du oder soll ich etwas mitbringen?"},)"
+                        R"({"id":"n:7","kind":"inbox","title":"Ankündigung","from":"Admin","at":)" + std::to_string(t0 - 1200) +
+                        R"(,"read":false,"text":"OpenWebUI wird heute Nacht um 2 Uhr kurz neu gestartet."},)" + items;
+            return std::string(R"({"rev":)") + std::to_string(rev) + R"(,"unread":)" + (fresh ? "3" : "0") +
+                   R"(,"quiet":false,"items":[)" + items + "]}";
+        };
+        Pump(100);
+        auto* r = inbox_req();
+        expect(r != nullptr && r->req.url == "http://hub.lan:8800/api/device/inbox", "Gerät fragt den Hub nach Mitteilungen");
+        if (r) s.f.http.Respond(r->id, 200, "application/json", {feed(1, false)});
+        s.ui->OnKey(ui::Key::Power, true);
+        s.ui->OnKey(ui::Key::Power, false);
+        expect(s.ui->screen() == ui::Screen::Sleep, "Standby");
+        s.app->LoadInbox();  // im Standby nach Einstellung
+        r = inbox_req();
+        expect(r != nullptr && r->req.url.find("since=1") != std::string::npos, "nur Änderungen seit rev 1");
+        if (r) s.f.http.Respond(r->id, 200, "application/json", {feed(2, true)});
+        expect(s.ui->screen() == ui::Screen::Sleep && s.app->inbox_unread() == 3, "drei neue im Standby");
+        Shot("97_standby_mitteilungen", "Standby: neue Mitteilungen unter der Uhr (Morgen-Briefing zuerst)");
+        Tap(W / 2, 420);
+        expect(s.ui->screen() == ui::Screen::Inbox, "Antippen weckt und zeigt die Mitteilungen");
+        if ((r = inbox_req())) s.f.http.Respond(r->id, 304, "application/json", {});
+        Shot("97a_mitteilungen", "Mitteilungen: Briefing, Kanal, Posteingang");
+        Tap(W / 2, 56 + 96 + 60);  // oben die neueste: Annas Nachricht im Kanal
+        expect(s.ui->screen() == ui::Screen::Reader, "Kanalnachricht öffnet im Lesemodus");
+        expect(s.f.http.CountPath("/api/device/inbox/c%3Am2/read") == 1, "als gelesen an den Hub");
+        expect(s.app->inbox_unread() == 2, "Zähler sinkt");
+        Tap(W / 2, H / 2);
+        Shot("97b_kanal_leiste", "Kanalnachricht: Leiste mit „Antworten“");
+        Tap(140, 1156);
+        expect(s.ui->screen() == ui::Screen::Keyboard, "Antworten öffnet die Tastatur");
+        s.ui->SetKeyboardText("Ich koche, bring bitte Brot mit.");
+        Shot("97c_antwort", "Antwort auf die Kanalnachricht (Sprechtaste diktiert)");
+        s.ui->KeyboardSubmit();
+        auto* rep = s.f.http.Find("/api/device/inbox/c%3Am2/reply");
+        expect(rep != nullptr && rep->req.body == R"({"text":"Ich koche, bring bitte Brot mit."})", "Antwort geht über den Hub");
+        if (rep) s.f.http.Respond(rep->id, 200, "application/json", {R"({"ok":true})"});
+        expect(s.ui->screen() == ui::Screen::Reader, "zurück zur Mitteilung");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(s.ui->screen() == ui::Screen::Inbox, "HOME zurück zur Liste");
+        if ((r = inbox_req())) s.f.http.Respond(r->id, 304, "application/json", {});
+        Tap(W / 2, 56 + 96 + 200);  // zweite Zeile: Morgen-Briefing
+        expect(s.ui->screen() == ui::Screen::Reader && s.app->inbox_unread() == 1, "Briefing öffnet, gelesen");
+        Shot("97d_briefing_lesen", "Morgen-Briefing im Lesemodus");
+        Tap(W / 2, H / 2);
+        Tap(160, 1156);
+        expect(s.ui->screen() == ui::Screen::Conversation && s.f.http.Find("/api/v1/chats/b1") != nullptr,
+               "„Im Chat weiter“ öffnet den Chat des Briefings");
+        // Neues im Wachbetrieb: Hinweis auf dem Startbildschirm
+        s.app->NewChat();
+        s.ui->Show(ui::Screen::Conversation);
+        s.app->LoadInbox();
+        if ((r = inbox_req())) {
+            std::string f = feed(3, true);
+            f.replace(f.find("\"items\":[") + 9, 0,
+                      R"({"id":"c:m3","kind":"channel","title":"#familie","from":"Ben","at":)" + std::to_string(t0 - 5) +
+                      R"(,"read":false,"channel_id":"ch1","text":"Ich bringe Brot mit."},)");
+            s.f.http.Respond(r->id, 200, "application/json", {f});
+        }
+        Pump(100);
+        Shot("97e_hinweis_neu", "Neue Mitteilung im Wachbetrieb: Hinweis und Zähler auf der Kachel");
+        std::printf("Mitteilungs-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
     if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen
         std::fputs(SetupPageHtml(), hf);
         std::fclose(hf);

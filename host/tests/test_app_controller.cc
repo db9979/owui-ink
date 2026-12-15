@@ -764,6 +764,79 @@ static void TestNotes() {
     CHECK(AppController::IsNotePrefix("Note: buy milk", nullptr));
 }
 
+static void TestInbox() {
+    FakePlatform f;
+    AppConfig c = NativeCfg();
+    c.hub_url = "http://hub.lan:8800/";
+    AppController app(f.platform, c);
+    LoadModels(f, app);
+    app.Tick(f.sys.NowMs());
+    auto* r = f.http.Find("/api/device/inbox");
+    CHECK(r != nullptr);
+    if (!r) return;
+    CHECK(r->header("X-OWUI-Ink") == "1" && r->header("Authorization").empty() && r->header("X-OWUI-Key") == c.api_key);
+    f.http.Respond(r->id, 200, "application/json", {R"({"rev":3,"unread":1,"quiet":false,"items":[
+        {"id":"a:r1","kind":"automation","title":"Morgen-Briefing","text":"Guten Morgen","at":100,"chat_id":"chat-1","read":false},
+        {"id":"c:m0","kind":"channel","title":"#familie","text":"alt","from":"Anna","at":50,"channel_id":"ch1","read":true}]})"});
+    CHECK(app.inbox().size() == 2 && app.inbox_unread() == 1);
+    CHECK(app.inbox()[0].id == "a:r1" && !app.inbox()[0].CanReply() && app.inbox()[1].CanReply());
+    CHECK(app.TakeInboxNews().empty());  // erster Abruf: alter Stand, kein Hinweis
+    // vor Ablauf der Minute keine neue Anfrage
+    f.sys.now += 30000;
+    app.Tick(f.sys.NowMs());
+    CHECK(f.http.Find("/api/device/inbox?since=3") == nullptr);
+    f.sys.now += 31000;
+    app.Tick(f.sys.NowMs());
+    r = f.http.Find("/api/device/inbox?since=3");
+    CHECK(r != nullptr);
+    if (!r) return;
+    f.http.Respond(r->id, 304, "", {});
+    CHECK(app.inbox().size() == 2);
+    f.sys.now += 61000;
+    app.Tick(f.sys.NowMs());
+    r = f.http.Find("/api/device/inbox?since=3");
+    if (!r) { CHECK(false); return; }
+    f.http.Respond(r->id, 200, "application/json", {R"({"rev":4,"items":[
+        {"id":"c:m1","kind":"channel","title":"#familie","text":"Essen um 7?","from":"Anna","at":200,"channel_id":"ch1"},
+        {"id":"a:r1","kind":"automation","title":"Morgen-Briefing","text":"Guten Morgen","at":100,"chat_id":"chat-1"},
+        {"id":"c:m0","kind":"channel","title":"#familie","text":"alt","at":50,"channel_id":"ch1","read":true}]})"});
+    auto news = app.TakeInboxNews();
+    CHECK(news.size() == 1 && news[0] == "c:m1");
+    CHECK(app.TakeInboxNews().empty());
+    CHECK(app.inbox_unread() == 2 && app.inbox()[0].id == "c:m1");
+    // gelesen: sofort am Gerät, der Hub erfährt es
+    app.MarkInboxRead("a:r1");
+    CHECK(app.inbox_unread() == 1);
+    auto* rd = f.http.Find("/api/device/inbox/a%3Ar1/read");
+    CHECK(rd && rd->req.method == "POST");
+    // Antwort im Kanal geht über den Hub
+    app.ReplyInbox("a:r1", "x");  // Briefing: nur im Chat
+    CHECK(f.http.Find("/reply") == nullptr);
+    app.ReplyInbox("c:m1", "Ja, \"gern\"");
+    auto* rp = f.http.Find("/api/device/inbox/c%3Am1/reply");
+    CHECK(rp && rp->req.body == R"({"text":"Ja, \"gern\""})");
+    if (rp) f.http.Respond(rp->id, 200, "application/json", {R"({"ok":true})"});
+    CHECK(app.inbox_unread() == 0);
+    CHECK(app.TakeNotice() == Tr(StrId::InboxReplySent));
+    // Standby: nur nach Einstellung nachsehen
+    app.SetInboxSchedule(true, 15);
+    app.SetStandby(true);
+    f.sys.now += 5 * 60000;
+    app.Tick(f.sys.NowMs());
+    CHECK(f.http.Find("/api/device/inbox?since=4") == nullptr);
+    f.sys.now += 11 * 60000;
+    app.Tick(f.sys.NowMs());
+    r = f.http.Find("/api/device/inbox?since=4");
+    CHECK(r != nullptr);
+    if (r) f.http.Respond(r->id, 304, "", {});
+    app.SetStandby(false);  // aufwachen: sofort
+    app.Tick(f.sys.NowMs());
+    CHECK(f.http.Find("/api/device/inbox?since=4") != nullptr);
+    // ausgeschaltet: nichts mehr, Liste leer
+    app.SetInboxSchedule(false, 15);
+    CHECK(app.inbox().empty());
+}
+
 static void TestPhotoAndBooks() {
     FakePlatform f;
     AppConfig c = NativeCfg();
@@ -1085,6 +1158,7 @@ int main() {
     TestChatSearchPinDelete();
     TestNotes();
     TestPhotoAndBooks();
+    TestInbox();
     TestDictation();
     TestModelsAndHeaders();
     TestHtmlInsteadOfApi();

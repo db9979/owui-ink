@@ -315,3 +315,30 @@ Calling, MCP-Server, eigene Tools, Filter (`filterIds`), Standard-Features (`def
 Socket.IO braucht ein JWT; mit API-Key bleibt nur das Polling. Antwortet eine ältere Instanz mit SSE statt mit dem
 Start-JSON, fällt das Gerät auf den bisherigen Ablauf zurück (Legacy-Werkzeuge, Gerät speichert den Chat selbst).
 Geprüft gegen OpenWebUI 0.14.0.
+
+## Mitteilungen (ab 0.20.0)
+
+Der Hub (`hub/app/inbox.py`) liest mit dem API-Schlüssel. Alles geht mit API-Key, Socket.IO ist nicht nötig. Zeiten liefert OpenWebUI in Nanosekunden.
+
+| OpenWebUI-Endpunkt | Wofür |
+|---|---|
+| `GET /api/v1/auths/` | eigene Nutzer-ID (eigene Kanalnachrichten auslassen) |
+| `GET /api/v1/automations/list` | `last_run` je Automation (`id`, `chat_id`, `status`, `output`, `created_at`); `chat_id` `channel:<id>` = Lauf schrieb in einen Kanal |
+| `GET /api/v1/chats/{id}` | letzte Antwort eines Laufs als Text |
+| `GET /api/v1/channels/` | Kanalliste für die Auswahl im Hub |
+| `GET /api/v1/channels/{id}/messages?limit=` | neue Nachrichten seit dem letzten Stand |
+| `POST /api/v1/channels/{id}/messages/post` | Antwort vom Gerät, `parent_id` = Thread |
+| `GET /api/v1/notifications/inbox?limit=` | Posteingang (404, wenn Benachrichtigungen aus sind) |
+| `PATCH /api/v1/notifications/inbox/{id}` | gelesen |
+
+Hub-Endpunkte:
+- **Gerät** (mit `X-OWUI-Ink: 1`):
+  - `GET /api/device/inbox?since=<rev>` liefert `{rev, unread, quiet, items}` oder 304
+  - `POST /api/device/inbox/{id}/read`
+  - `POST /api/device/inbox/{id}/reply {text}` (nur Kanal-Einträge, sonst 409)
+- **Hub-Seite:**
+  - `GET /api/inbox`
+  - `PUT /api/inbox/settings`
+  - `POST /api/inbox/poll`
+  - `DELETE /api/inbox`
+

@@ -109,7 +109,7 @@ struct Ui::Impl {
     void CloseSources();  // zurück an dieselbe Stelle im Gespräch
 
     // Lesemodus: Antwort, Notiz oder Buchkapitel seitenweise
-    enum class ReaderKind { Message, Note, Book };
+    enum class ReaderKind { Message, Note, Book, Inbox };
     ReaderKind reader_kind = ReaderKind::Message;
     std::string reader_msg;          // id der Antwort, Notiz bzw. des Buchs
     int reader_chapter = 0;          // Buch: Kapitel (0-basiert)
@@ -156,8 +156,20 @@ struct Ui::Impl {
     void OpenLibrary();
     void BuildLibrary();
 
+    // Mitteilungen aus OpenWebUI (ui_inbox.cc)
+    std::string inbox_reply_id;      // Tastatur mit kb_workshop == 3: Antwort auf diese Mitteilung
+    void OpenInbox();
+    void BuildInbox();
+    void OpenInboxItem(const std::string& id);
+    void ReplyToInbox(const std::string& id);  // Tastatur für die Antwort öffnen
+    void InboxChanged(uint32_t dirty);         // neue Mitteilungen: Hinweis, Listen und Standby nachziehen
+    void SleepInbox(lv_obj_t* parent);          // Standby: neueste ungelesene unter der Uhr
+    void ApplyInboxSchedule();
+    bool InboxCard(lv_obj_t* parent);           // Startbildschirm: neueste ungelesene als Karte
+    void BuildStart(lv_obj_t* parent);          // leeres Gespräch: Begrüßung, Für dich, Schnellstart, Funktionen
+
     // Werkstatt (lokaler Coding-Agent über den Hub)
-    int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern
+    int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern, 3 Antwort auf eine Mitteilung
     bool ws_detail = false;          // offene Aufgabe statt Liste
     bool ws_accept_armed = false;    // „Übernehmen“ einmal getippt: zweiter Tipp übernimmt
     bool ws_qr = false;              // QR-Code zur Vorschau zeigen

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Bildschirmtastatur: große Tasten (≈60×84 px), QWERTZ mit Umlauten bzw. QWERTY, Zahlenebene.
 #include <cctype>
+#include <cstdio>
 
 #include "ui_impl.h"
 
@@ -195,6 +196,13 @@ void Ui::Impl::SubmitKeyboard() {
         Build();
         return;
     }
+    if (kb_workshop == 3) {  // Antwort auf eine Kanalnachricht, zurück zur Mitteilung
+        kb_workshop = 0;
+        app.ReplyInbox(inbox_reply_id, t);
+        screen = Screen::Reader;
+        Build();
+        return;
+    }
     if (kb_workshop) {  // Werkstatt: Auftrag oder Nachbesserung
         int mode = kb_workshop;
         kb_workshop = 0;
@@ -248,6 +256,9 @@ void Ui::Impl::BuildKeyboard() {
             note_draft.clear();
             note_edit_id.clear();
             screen = Screen::Notes;
+        } else if (kb_workshop == 3) {
+            kb_workshop = 0;
+            screen = Screen::Reader;
         } else if (kb_workshop) {
             kb_workshop = 0;
             screen = Screen::Workshop;
@@ -306,6 +317,12 @@ void Ui::Impl::BuildKeyboard() {
                  : note_edit ? StrId::NotePlaceholder : kb_note_search ? StrId::NoteSearchHint
                  : kb_search ? StrId::SearchChats : StrId::TypeMessage;
     lv_textarea_set_placeholder_text(ta, Tr(ph_txt));
+    if (kb_workshop == 3) {  // „Antwort an Anna“
+        const InboxItem* it = app.inbox_item(inbox_reply_id);
+        char buf[160];
+        std::snprintf(buf, sizeof buf, Tr(StrId::InboxReplyTo), it ? (it->from.empty() ? it->title : it->from).c_str() : "");
+        lv_textarea_set_placeholder_text(ta, buf);
+    }
     static const std::string kEmpty;
     const std::string& start = kb_workshop ? kEmpty : note_edit ? note_draft : kb_note_search ? app.note_query()
                              : kb_search ? app.chat_query() : kb_draft;

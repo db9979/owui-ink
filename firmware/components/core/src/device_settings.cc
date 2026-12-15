@@ -26,6 +26,8 @@ void DeviceSettings::Load(const Storage& s) {
     font = GetInt(s, "font", d.font);
     sleep_min = GetInt(s, "sleep_min", d.sleep_min);
     dock_light = GetInt(s, "dock_light", d.dock_light ? 1 : 0) != 0;
+    inbox = GetInt(s, "inbox", d.inbox ? 1 : 0) != 0;
+    inbox_min = GetInt(s, "inbox_min", d.inbox_min);
     Clamp();
 }
 
@@ -37,6 +39,8 @@ void DeviceSettings::Save(Storage& s) const {
     s.Set("font", std::to_string(font));
     s.Set("sleep_min", std::to_string(sleep_min));
     s.Set("dock_light", dock_light ? "1" : "0");
+    s.Set("inbox", inbox ? "1" : "0");
+    s.Set("inbox_min", std::to_string(inbox_min));
 }
 
 void DeviceSettings::Clamp() {
@@ -46,6 +50,7 @@ void DeviceSettings::Clamp() {
     light_off_s = std::clamp(light_off_s, 0, 3600);
     font = std::clamp(font, 0, 2);
     sleep_min = std::clamp(sleep_min, 0, 240);
+    inbox_min = std::clamp(inbox_min, 0, 240);
 }
 
 int PowerPolicy::LightLevel(int64_t now_ms) const {

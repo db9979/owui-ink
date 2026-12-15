@@ -270,6 +270,7 @@ const char* ScreenName(ui::Screen s) {
         case ui::Screen::NoteEdit: return "note_edit";
         case ui::Screen::Library: return "library";
         case ui::Screen::Workshop: return "workshop";
+        case ui::Screen::Inbox: return "inbox";
     }
     return "?";
 }
@@ -406,6 +407,19 @@ EMSCRIPTEN_KEEPALIVE int owui_kb_choose(int i) { return g_ui && i >= 0 && g_ui->
 EMSCRIPTEN_KEEPALIVE void owui_save_note(const char* text) {
     if (g_app) g_app->SaveNote({}, {}, text ? text : "");
 }
+// Für Tests: Mitte des ersten sichtbaren Texts (Label) mit genau diesem Inhalt, als x * 65536 + y; -1 = keiner
+static int FindText(lv_obj_t* o, const char* text) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return -1;
+    if (lv_obj_check_type(o, &lv_label_class) && std::strcmp(lv_label_get_text(o), text) == 0) {
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        return ((a.x1 + a.x2) / 2) * 65536 + (a.y1 + a.y2) / 2;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i)
+        if (int r = FindText(lv_obj_get_child(o, i), text); r >= 0) return r;
+    return -1;
+}
+EMSCRIPTEN_KEEPALIVE int owui_find_text(const char* text) { return FindText(lv_screen_active(), text); }
 EMSCRIPTEN_KEEPALIVE int owui_open_reader() { return g_ui && g_ui->OpenReader() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_open_sources() { return g_ui && g_ui->OpenSources() ? 1 : 0; }
 
@@ -459,6 +473,8 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += ",\"chapter\":" + std::to_string(g_app->chapter().index) + ",\"chapter_chars\":" +
            std::to_string(g_app->chapter().text.size());
     out += std::string(",\"photo\":") + (g_app->photo() ? "true" : "false");
+    out += ",\"inbox\":{\"items\":" + std::to_string(g_app->inbox().size()) + ",\"unread\":" +
+           std::to_string(g_app->inbox_unread()) + "}";
     out += std::string(",\"workshop\":{\"available\":") + (g_app->workshop_available() ? "true" : "false") +
            ",\"tasks\":" + std::to_string(g_app->workshop_tasks().size()) + ",\"task\":";
     if (const auto& t = g_app->workshop_task()) {

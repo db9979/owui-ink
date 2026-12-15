@@ -57,6 +57,9 @@ bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_re
     GetInt(set, "sleep_min", n.sleep_min);
     const cJSON* dock = cJSON_GetObjectItemCaseSensitive(set, "dock_light");
     if (cJSON_IsBool(dock)) n.dock_light = cJSON_IsTrue(dock);
+    const cJSON* inbox = cJSON_GetObjectItemCaseSensitive(set, "inbox");
+    if (cJSON_IsBool(inbox)) n.inbox = cJSON_IsTrue(inbox);
+    GetInt(set, "inbox_min", n.inbox_min);
     n.Clamp();
     s = n;
     last_rev = r;
@@ -71,7 +74,8 @@ std::string DeviceSettingsJson(const DeviceSettings& s) {
     return "{\"volume\":" + std::to_string(s.volume) + ",\"light\":" + std::to_string(s.light) +
            ",\"warmth\":" + std::to_string(s.warmth) + ",\"light_off_s\":" + std::to_string(s.light_off_s) +
            ",\"font\":" + std::to_string(s.font) + ",\"sleep_min\":" + std::to_string(s.sleep_min) +
-           ",\"dock_light\":" + (s.dock_light ? "true" : "false") + "}";
+           ",\"dock_light\":" + (s.dock_light ? "true" : "false") + ",\"inbox\":" + (s.inbox ? "true" : "false") +
+           ",\"inbox_min\":" + std::to_string(s.inbox_min) + "}";
 }
 
 std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words,

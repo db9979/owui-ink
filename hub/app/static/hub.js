@@ -132,7 +132,7 @@ $('btn').onclick = async () => {
 };
 
 // ---------------------------------------------------------------- Gerät: Bericht, Einstellungen, Wörter
-const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light'];
+const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min'];
 let report = null, words = [], dsaved = null;
 function dread() {
   const v = {};
@@ -167,7 +167,7 @@ function ddirty() {
   $('dstate').textContent = dirty ? 'Geänderte Werte – noch nicht gesendet' : 'Keine Änderungen';
 }
 $('s_font').onclick = (e) => { const b = e.target.closest('button'); if (b) { setFont(b.dataset.v); ddirty(); } };
-for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_light', 'model'])
+for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'model'])
   $('s_' + k).addEventListener(k === 'light' || k === 'warmth' || k === 'volume' ? 'input' : 'change', () => { dvalues(); ddirty(); });
 $('dsave').onclick = async () => {
   $('dsave').disabled = true;
@@ -201,7 +201,7 @@ async function rload() {
       if (!$('dbar').classList.contains('dirty')) dshow(r.settings);
     } else {
       setPill($('devpill'), '', 'Gerät'); setPill($('o-dev-pill'), '', 'nicht gekoppelt');
-      if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true});
+      if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true, inbox: true, inbox_min: 15});
     }
     words = r.words || []; wrender();
   } catch (e) { $('devinfo').textContent = 'Konnte den Gerätestand nicht laden.'; }
@@ -736,12 +736,49 @@ async function wsubmit() {
 $('wgo').onclick = wsubmit;
 $('wtext').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); wsubmit(); } });
 
+// ---------------------------------------------------------------- Mitteilungen
+const IB_KIND = {automation: 'Automation', channel: 'Kanal', inbox: 'Posteingang'};
+let ibdata = null;
+async function ibload() {
+  try { ibdata = await api('/api/inbox'); } catch (e) { $('ib_state').textContent = e.message; return; }
+  const s = ibdata.settings;
+  $('ib_auto').checked = s.automations; $('ib_inbox').checked = s.inbox; $('ib_chan').checked = s.channels;
+  $('ib_qf').value = s.quiet_from || ''; $('ib_qt').value = s.quiet_to || '';
+  const sel = new Set(s.channel_ids);
+  $('ib_channels').replaceChildren(...(ibdata.channels.length ? ibdata.channels.map((c) =>
+    h('label', {class: 'switch small'}, h('input', {type: 'checkbox', value: c.id, checked: sel.has(c.id)}),
+      (c.type === 'dm' ? '✉ ' : '#') + c.name)) : [h('span', {class: 'muted small', text: 'Keine Kanäle gefunden (in OpenWebUI unter Admin → Einstellungen → Allgemein einschalten).'})]));
+  $('ib_state').textContent = (ibdata.last_poll ? 'Zuletzt abgerufen ' + ago(ibdata.last_poll) + ' · alle ' + ibdata.poll_s + ' s' : 'Noch nicht abgerufen')
+    + (ibdata.error ? ' · ' + ibdata.error : '');
+  $('ib_list').replaceChildren(...(ibdata.items.length ? ibdata.items.map((i) => h('div', {class: 'item'},
+    h('div', {class: 'main'}, h('div', {class: 'title', text: i.title}),
+      h('div', {class: 'meta clamp1', text: [IB_KIND[i.kind], i.from, ago(i.at), i.read ? 'gelesen' : 'neu'].filter(Boolean).join(' · ')}),
+      i.text ? h('div', {class: 'meta clamp1', text: i.text}) : null))) : [h('p', {class: 'muted small', text: 'Noch keine Mitteilungen.'})]));
+}
+$('ib_save').onclick = async () => {
+  const body = {automations: $('ib_auto').checked, inbox: $('ib_inbox').checked, channels: $('ib_chan').checked,
+    channel_ids: [...$('ib_channels').querySelectorAll('input:checked')].map((i) => i.value),
+    quiet_from: $('ib_qf').value, quiet_to: $('ib_qt').value};
+  try { await api('/api/inbox/settings', {method: 'PUT', body}); toast('Gespeichert. Neue Kanäle zählen ab jetzt.'); } catch (e) { toast(e.message, true); }
+  ibload();
+};
+$('ib_poll').onclick = async () => {
+  try { const r = await api('/api/inbox/poll', {method: 'POST'}); toast(r.new ? r.new + ' neue Mitteilung(en).' : 'Nichts Neues.'); } catch (e) { toast(e.message, true); }
+  ibload();
+};
+$('ib_clear').onclick = async () => {
+  if (!await ask({title: 'Mitteilungen leeren?', text: 'Die Liste im Hub und am Gerät wird geleert. In OpenWebUI bleibt alles.', ok: 'Leeren', danger: true})) return;
+  try { await api('/api/inbox', {method: 'DELETE'}); } catch (e) { toast(e.message, true); }
+  ibload();
+};
+
 // ---------------------------------------------------------------- Start
 loaders.uebersicht = () => { rload(); bload(); owuiTile(); wstatus().then((ok) => ok && wload()); };
 loaders.geraet = () => { rload(); };
 loaders['geraet/schnellstart'] = () => { if (!qloaded) qload(); };
 loaders.inhalte = () => { bload(); };
 loaders['inhalte/foto'] = photoQr;
+loaders['inhalte/mitteilungen'] = ibload;
 loaders.werkstatt = () => { wload(); };
 loaders.einrichtung = () => { pload(); };
 loaders.system = () => {};

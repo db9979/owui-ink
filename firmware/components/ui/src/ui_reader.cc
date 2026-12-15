@@ -125,6 +125,13 @@ std::string Ui::Impl::ReaderText() const {
             const auto& c = app.chapter();
             return c.book_id == reader_msg && c.index == reader_chapter ? c.text : std::string();
         }
+        case ReaderKind::Inbox:
+            if (const InboxItem* i = app.inbox_item(reader_msg)) {
+                std::string head = TitleOf(i->text) == i->title || i->title.empty() ? "" : "# " + i->title + "\n\n";
+                if (!i->from.empty() && i->from != i->title) head += "*" + i->from + "*\n\n";
+                return head + i->text;
+            }
+            return {};
     }
     return {};
 }
@@ -137,11 +144,14 @@ std::string Ui::Impl::ReaderTitle() const {
     if (reader_kind == ReaderKind::Note) {
         if (const auto& n = app.open_note(); n && n->id == reader_msg && !n->title.empty()) return n->title;
     }
+    if (reader_kind == ReaderKind::Inbox) {
+        if (const InboxItem* i = app.inbox_item(reader_msg); i && !i->title.empty()) return i->title;
+    }
     return TitleOf(ReaderText());
 }
 
 void Ui::Impl::SaveBookmark() {
-    if (reader_msg.empty() || !list.obj || !reader_col) return;
+    if (reader_msg.empty() || !list.obj || !reader_col || reader_kind == ReaderKind::Inbox) return;
     Storage& st = app.platform().storage;
     int page = ReaderPageView() ? reader_page + 1 : list.Page();
     if (reader_kind == ReaderKind::Book) {  // Lesestand je Buch: Kapitel und Seite
@@ -412,8 +422,11 @@ void Ui::Impl::BuildReader() {
     lv_obj_t* close = Button(reader_bar, Tr(StrId::Close), true, 160, 72);
     OnClick(close, [this] { CloseReader(); });
     lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
-    // Zweite Zeile je nach Quelle: Inhalt (Buch) bzw. Bearbeiten (Notiz)
-    if (reader_kind != ReaderKind::Message) {
+    // Zweite Zeile je nach Quelle: Inhalt (Buch), Bearbeiten (Notiz) bzw. Weiter/Antworten (Mitteilung)
+    const InboxItem* inbox_item = reader_kind == ReaderKind::Inbox ? app.inbox_item(reader_msg) : nullptr;
+    bool second_row = reader_kind == ReaderKind::Note || reader_kind == ReaderKind::Book ||
+                      (inbox_item && (!inbox_item->chat_id.empty() || inbox_item->CanReply()));
+    if (second_row) {
         lv_obj_set_size(reader_bar, kW, kBarH * 2 - 20);
         lv_obj_set_pos(reader_bar, 0, kH - (kBarH * 2 - 20));
         lv_obj_set_flex_flow(reader_bar, LV_FLEX_FLOW_ROW_WRAP);
@@ -428,6 +441,22 @@ void Ui::Impl::BuildReader() {
                 screen = Screen::Library;
                 Build();
             });
+        } else if (inbox_item) {
+            if (!inbox_item->chat_id.empty()) {  // Automation: im Chat weiterfragen
+                lv_obj_t* go = Button(reader_bar, Tr(StrId::InboxOpenChat), false, 300, 72);
+                std::string chat = inbox_item->chat_id;
+                OnClick(go, [this, chat] {
+                    reader_msg.clear();
+                    app.OpenChat(chat);
+                    screen = Screen::Conversation;
+                    Build();
+                });
+            }
+            if (inbox_item->CanReply()) {  // Kanal: antworten (Tastatur, Sprechtaste diktiert)
+                lv_obj_t* re = Button(reader_bar, Tr(StrId::InboxReply), false, 260, 72);
+                std::string id = inbox_item->id;
+                OnClick(re, [this, id] { ReplyToInbox(id); });
+            }
         } else {
             lv_obj_t* ed = Button(reader_bar, Tr(StrId::NoteEdit), false, 220, 72);
             OnClick(ed, [this] {

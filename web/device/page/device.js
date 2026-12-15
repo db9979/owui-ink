@@ -486,7 +486,11 @@
                          pinChat: (id) => M.ccall('owui_pin_chat', null, ['string'], [id]),
                          deleteChat: (id) => M.ccall('owui_delete_chat', null, ['string'], [id]),
                          saveNote: (t) => M.ccall('owui_save_note', null, ['string'], [t]),
-                         openReader: () => M.ccall('owui_open_reader', 'number', [], [])};  // für Tests
+                         openReader: () => M.ccall('owui_open_reader', 'number', [], []),
+                         findText: (t) => {  // Mitte eines Texts auf dem Bildschirm (Gerätepixel) oder null
+                           const r = M.ccall('owui_find_text', 'number', ['string'], [t]);
+                           return r < 0 ? null : {x: Math.floor(r / 65536), y: r % 65536};
+                         }};  // für Tests
     document.body.dataset.ready = '1';
   };
 })();

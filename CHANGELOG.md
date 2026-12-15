@@ -2,6 +2,31 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.20.0] – 2026-12-15
+
+### Neu
+- **Mitteilungen aus OpenWebUI am Gerät:** Morgen-Briefing und andere Automationen, Nachrichten in gewählten Kanälen und der Posteingang (Erwähnungen, Erinnerungen, Ankündigungen).
+  - **Hub:** `hub/app/inbox.py` sammelt jede Minute und bietet `GET /api/device/inbox?since=` (304 ohne Änderung), `…/read` (gelesen, auch in OpenWebUI) und `…/reply` (Antwort im Kanal-Thread).
+  - **Neue Hub-Seite Inhalte → Mitteilungen:** Quellen, Kanäle zum Ankreuzen, Ruhezeit, Jetzt abrufen, letzte Einträge.
+  - **Gerät:**
+    - Hinweis „Neu: …“ zum Antippen
+    - Liste mit Ungelesen-Punkt und „Alle gelesen“
+    - Lesen im Lesemodus mit **Im Chat weiter** (Automation) bzw. **Antworten** (Kanal, auch per Sprechtaste diktiert)
+  - **Standby:** Die bis zu drei neuesten ungelesenen stehen unter der Uhr. Neues zeichnet das Standby-Bild einmal neu.
+  - **Neue Einstellungen:** Mitteilungen zeigen, Im Standby nachsehen (5/15/30/60 Min./nie), auch im Hub unter Gerät → Energie.
+- Virtuelles Gerät: `owuiDevice.findText()` für Tests (Knöpfe und Kacheln über ihren Text antippen).
+
+### Geändert
+- **Startbildschirm neu gestaltet:**
+  - Datum und Begrüßung nach Tageszeit
+  - dunkle Karte **Für dich** mit der neuesten ungelesenen Mitteilung
+  - Schnellstart als hellgraue Flächen
+  - **Funktionen** als Kacheln mit gezeichneten Symbolen und Zähler-Abzeichen (statt schwarzer Blöcke)
+
+### Am echten Gerät zu prüfen
+- Ob `plus_hal` im Standby ein neues App-Bild zeigt oder sein eigenes Bereitschaftsbild davor lässt.
+- Ob das WLAN im Standby verbunden bleibt.
+
 ## [0.19.0] – 2026-12-15
 
 ### Neu

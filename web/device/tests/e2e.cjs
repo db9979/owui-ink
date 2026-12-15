@@ -43,6 +43,18 @@ function check(cond, what) {
     const box = await page.locator('#screen').boundingBox();
     await page.mouse.click(box.x + x * box.width / 684, box.y + y * box.height / 1216);
   };
+  const showBar = async (t) => {  // Leiste im Lesemodus: Mitte antippen, bis der Knopf t zu sehen ist
+    for (let i = 0; i < 4; i++) {
+      await page.waitForTimeout(400);
+      if (await page.evaluate((t) => window.owuiDevice.findText(t), t)) return;
+      await tap(342, 600);
+    }
+  };
+  const tapText = async (t) => {  // auf einen sichtbaren Text tippen (Kacheln, Knöpfe)
+    const at = await page.evaluate((t) => window.owuiDevice.findText(t), t);
+    check(at !== null, `„${t}“ auf dem Bildschirm`);
+    if (at) await tap(at.x, at.y);
+  };
 
   if (out) fs.mkdirSync(out, {recursive: true});
   await page.goto(url);
@@ -156,7 +168,7 @@ function check(cond, what) {
   await page.waitForSelector('body[data-ready="1"]', {timeout: 20000});
   s = await waitFor((s) => s.models > 0 && s.quick[0] === 'Bundesliga', 'Gerät hat die Kacheln aus dem Hub');
   await shot('e2e_09_kacheln');
-  await tap(170, 160);  // erste Kachel
+  await tapText('Bundesliga');  // erste Kachel
   s = await waitFor((s) => s.state === 'Idle' && s.messages.length === 2, 'Kachel stellt die Frage', 20000);
   check((s.messages[0] || {}).text === 'Wie hat der SC Freiburg gespielt?' && s.messages[1].sources === 7,
         'Frage der Kachel mit Websuche gesendet');
@@ -227,8 +239,7 @@ function check(cond, what) {
   await tap(342, 200);
   s = await waitFor((s) => s.screen === 'conversation' && s.messages.length === 0, 'Neuer leerer Chat');
   await page.waitForTimeout(300);
-  const n = s.quick.length;  // Meeting-Kachel folgt auf die Schnellstart-Kacheln (zwei Spalten)
-  await tap(n % 2 ? 500 : 180, 178 + Math.floor(n / 2) * 132);
+  await tapText('Meeting');  // Kachel unter „Funktionen“
   s = await waitFor((s) => s.screen === 'meeting' && s.meeting.active, 'Meeting-Aufnahme gestartet');
   await page.waitForTimeout(2500);
   await shot('e2e_11_meeting');
@@ -389,6 +400,42 @@ function check(cond, what) {
   await page.waitForTimeout(1500);
   await shot('e2e_23_pdf_text');
   await fetch(hubBase + 'api/books/' + pbook.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
+
+  // Mitteilungen: Morgen-Briefing (Automation) und Kanalnachricht sammelt der Hub, das Gerät zeigt sie
+  const ink = {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'};
+  await fetch(hubBase + 'api/inbox/settings', {method: 'PUT', headers: ink, body: JSON.stringify({channel_ids: ['ch-familie']})});
+  await fetch(hubBase + 'api/inbox/poll', {method: 'POST', headers: ink});  // Kanal zählt ab jetzt
+  await fetch(mockUrl + '/mock/briefing');
+  await fetch(mockUrl + '/mock/channel?from=Anna&text=' + encodeURIComponent('Kochst du heute? Ich bin um 18 Uhr da.'));
+  const polled = await (await fetch(hubBase + 'api/inbox/poll', {method: 'POST', headers: ink})).json();
+  check(polled.new >= 2, `Hub hat Briefing und Kanalnachricht (${JSON.stringify(polled)})`);
+  await page.evaluate(() => window.owuiDevice.show(19));
+  s = await waitFor((s) => s.screen === 'inbox' && s.inbox.unread >= 2, 'Mitteilungen am Gerät');
+  const unread0 = s.inbox.unread;
+  await shot('e2e_24_mitteilungen');
+  await tapText('#familie');  // Annas Nachricht im Kanal
+  s = await waitFor((s) => s.screen === 'reader' && s.inbox.unread === unread0 - 1, 'Kanalnachricht offen, gelesen');
+  await showBar('Antworten');
+  await tapText('Antworten');
+  s = await waitFor((s) => s.screen === 'keyboard', 'Tastatur für die Antwort');
+  await page.keyboard.type('Ja, ich koche');
+  await page.keyboard.press('Enter');
+  s = await waitFor((s) => s.screen === 'reader', 'zurück zur Nachricht');
+  let posts = [];
+  for (let i = 0; i < 20 && !posts.length; i++) {
+    posts = await (await fetch(mockUrl + '/mock/posts')).json();
+    if (!posts.length) await page.waitForTimeout(250);
+  }
+  check(posts.length === 1 && posts[0].content === 'Ja, ich koche' && posts[0].parent_id, `Antwort im Thread (${JSON.stringify(posts)})`);
+  await page.evaluate(() => window.owuiDevice.show(19));
+  s = await waitFor((s) => s.screen === 'inbox', 'Liste wieder offen');
+  await page.waitForTimeout(500);
+  await tapText('Morgen-Briefing');
+  s = await waitFor((s) => s.screen === 'reader', 'Briefing offen');
+  await shot('e2e_25_briefing');
+  await showBar('Im Chat weiter');
+  await tapText('Im Chat weiter');
+  s = await waitFor((s) => s.screen === 'conversation' && String(s.chat_id).startsWith('chat-briefing'), 'Briefing-Chat geöffnet');
 
   // Werkstatt: Auftrag an den (nachgebauten) Coding-Agenten, live mitlesen, Vorschau, Übernehmen
   s = await waitFor((s) => s.workshop && s.workshop.available, 'Hub meldet die Werkstatt');

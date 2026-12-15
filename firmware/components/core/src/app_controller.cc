@@ -798,6 +798,7 @@ void AppController::Tick(int64_t now_ms) {
     if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
     if (hf_active_) TickHandsFree();
     TickWorkshop(now_ms);
+    TickInbox(now_ms);
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
         if (t - meeting_chunk_start_ >= kMeetingSegmentMs) MeetingCut(false);
