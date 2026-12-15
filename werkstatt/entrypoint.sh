@@ -5,8 +5,14 @@ D=${WERKSTATT_DATA:-/data/werkstatt}
 mkdir -p "$D/work" "$D/runs" "${WERKSTATT_VORSCHAU:-/data/vorschau}" "${WERKSTATT_FIRMWARE:-/data/firmware}"
 chown werkstatt:werkstatt "$D" "$D/runs" "${WERKSTATT_VORSCHAU:-/data/vorschau}" "${WERKSTATT_FIRMWARE:-/data/firmware}"
 chmod 0750 "$D"; chmod 0700 "$D/runs"
-# Arbeitskopie: gehört dem Dienst, Gruppe "werk" darf schreiben (setgid, damit neue Dateien in der Gruppe bleiben)
-chown -R werkstatt:werk "$D/work"; chmod -R g+rwX "$D/work"; find "$D/work" -type d -exec chmod g+s {} +
+# Arbeitskopie: gehört dem Dienst, Gruppe "werk" darf schreiben (setgid, damit neue Dateien in der Gruppe bleiben).
+# Ausnahme build/: die Build-Ordner des Agenten (quick-check.sh) bleiben seine – CMake setzt beim Kopieren
+# Dateirechte, und das darf nur der Besitzer ("Operation not permitted" nach jedem Neustart).
+W="$D/work"
+find "$W" -path "$W/build" -prune -o -exec chown werkstatt:werk {} +
+find "$W" -path "$W/build" -prune -o -exec chmod g+rwX {} +
+find "$W" -path "$W/build" -prune -o -type d -exec chmod g+s {} +
+if [ -d "$W/build" ]; then chown -R agent:werk "$W/build"; chmod -R g+rwX "$W/build"; fi
 # Git verweigert sonst dem Agenten (anderer Nutzer als der Besitzer) "git log/diff/status" in der Arbeitskopie
 git config --system --get-all safe.directory | grep -qx "$D/work" || git config --system --add safe.directory "$D/work"
 # Der Agent darf in die Arbeitskopie, aber nicht in den Rest des Datenordners

@@ -49,8 +49,10 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
 3. Jede Verhaltensänderung bekommt einen Test (`host/tests/…` oder `hub/tests/…`) oder eine Sim-Szene.
    Bestehende Tests nicht abschwächen oder löschen.
 4. Schnelle Prüfung während der Arbeit: `werkstatt/quick-check.sh` (Kern-Tests), `werkstatt/quick-check.sh hub`
-   (Hub-Tests), `werkstatt/quick-check.sh wasm` (virtuelles Gerät) oder `werkstatt/quick-check.sh alle`. Scheitert der Kern-Build an CMake/LVGL (kaputter
-   Build-Ordner), `werkstatt/quick-check.sh neu` – nicht selbst in `build/` oder CMake-Interna suchen. Andere Testbefehle (`python3 -m unittest …`, `ctest`) sind
+   (Hub-Tests), `werkstatt/quick-check.sh wasm` (virtuelles Gerät) oder `werkstatt/quick-check.sh alle`. Einen unbrauchbaren Build-Ordner legt das Skript selbst
+   neu an; im Zweifel einmal `werkstatt/quick-check.sh neu`. Nicht selbst in `build/`, CMake-Interna, Dateirechte oder
+   Nutzer/Gruppen suchen und keine Build-Dateien im Repo (`CMakeLists.txt`, `*.cmake`, `quick-check.sh`) ändern, um die
+   Umgebung zu umgehen – das ist ein Umgebungsfehler (siehe unten). Andere Testbefehle (`python3 -m unittest …`, `ctest`) sind
    gesperrt – immer über dieses Skript. Die vollständigen Prüfungen (Hub, WASM, E2E, Firmware-Build) laufen danach
    automatisch. Scheitert eine Prüfung an der Umgebung (fehlende Rechte, fehlende Werkzeuge im Container) statt an
    deinem Code, nicht in Systemordnern suchen: kurz in der Zusammenfassung melden und aufhören.

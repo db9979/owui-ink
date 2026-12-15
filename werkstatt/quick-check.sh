@@ -18,10 +18,21 @@ kern() {
   if [ -n "$want" ] && [ "$(cat /opt/lvgl/.owui-version 2>/dev/null)" = "$want" ]; then
     extra+=(-DFETCHCONTENT_SOURCE_DIR_OWUI_LVGL=/opt/lvgl)
   fi
+  mkdir -p "$(dirname "$B")"
   if ! cmake -S host -B "$B" -DCMAKE_BUILD_TYPE=Debug "${extra[@]}" > "$B.cmake.log" 2>&1; then
-    tail -30 "$B.cmake.log"
-    echo "CMake-Konfiguration fehlgeschlagen. Bei kaputtem Build-Ordner: werkstatt/quick-check.sh neu" >&2
-    return 1
+    if [ -d "$B" ]; then
+      # Alter Build-Ordner unbrauchbar (Rechte, Cache von anderem Stand): einmal frisch anlegen
+      echo "Build-Ordner $B war unbrauchbar und wird neu angelegt."
+      rm -rf "$B"
+      cmake -S host -B "$B" -DCMAKE_BUILD_TYPE=Debug "${extra[@]}" > "$B.cmake.log" 2>&1 || {
+        tail -30 "$B.cmake.log"
+        echo "CMake-Konfiguration scheitert auch mit frischem Build-Ordner. Liegt das nicht an deiner Änderung: als Umgebungsfehler melden und aufhören." >&2
+        return 1; }
+    else
+      tail -30 "$B.cmake.log"
+      echo "CMake-Konfiguration fehlgeschlagen. Liegt das nicht an deiner Änderung: als Umgebungsfehler melden und aufhören." >&2
+      return 1
+    fi
   fi
   cmake --build "$B" -j"$(nproc)" 2>&1 | grep -E "error|warning: unused|Error" | head -40 || true
   cmake --build "$B" -j"$(nproc)" >/dev/null
@@ -35,6 +46,10 @@ wasm() {
     extra+=(-DFETCHCONTENT_SOURCE_DIR_OWUI_LVGL=/opt/lvgl)
   fi
   [ -n "${EMSDK:-}" ] || . "${EMSDK_DIR:-/opt/emsdk}/emsdk_env.sh" >/dev/null 2>&1
+  if [ -d "$W" ] && ! emcmake cmake -S web/device -B "$W" -DCMAKE_BUILD_TYPE=Release "${extra[@]}" >/dev/null 2>&1; then
+    echo "Build-Ordner $W war unbrauchbar und wird neu angelegt."
+    rm -rf "$W"
+  fi
   { emcmake cmake -S web/device -B "$W" -DCMAKE_BUILD_TYPE=Release "${extra[@]}" && cmake --build "$W" -j"$(nproc)"; } 2>&1 | tail -30
   return "${PIPESTATUS[0]}"
 }

@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.15] – 2026-12-15
+
+### Behoben
+- Werkstatt: Nach jedem Neustart scheiterte `quick-check.sh` beim Konfigurieren mit `configure_file: Operation not permitted`. Der Start hatte mit `chown -R` auch die Build-Ordner des Agenten dem Dienst übertragen, und CMake darf Rechte nur an eigenen Dateien setzen. `work/build` bleibt jetzt beim Agenten. Die Schrift-Einbettung (`components/ui`) schreibt ohne `configure_file`, nur bei geändertem Inhalt.
+- `quick-check.sh` legt einen unbrauchbaren Build-Ordner (Kern und WASM) selbst einmal neu an, statt den Agenten suchen zu lassen.
+- AGENTS.md: keine Build-Dateien im Repo ändern, um Umgebungsfehler zu umgehen. Ein solcher Fehler wird gemeldet, danach hört der Agent auf.
+
 ## [0.18.14] – 2026-12-15
 
 ### Neu

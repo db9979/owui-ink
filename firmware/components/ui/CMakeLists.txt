@@ -35,8 +35,15 @@ else()
         string(APPEND _gen_body "static const unsigned char k_${_lf}[] = {${_arr}};\n"
             "const unsigned char* owui_font_${_lf}(size_t* len) { *len = ${_bytes}; return k_${_lf}; }\n")
     endforeach()
-    file(WRITE "${_gen}.tmp" "${_gen_body}")
-    configure_file("${_gen}.tmp" "${_gen}" COPYONLY)
+    # Nur bei geändertem Inhalt schreiben (sonst baut alles neu). Bewusst ohne configure_file:
+    # das setzt Dateirechte und scheitert, wenn die Datei einem anderen Nutzer gehört.
+    set(_old "")
+    if(EXISTS "${_gen}")
+        file(READ "${_gen}" _old)
+    endif()
+    if(NOT _old STREQUAL _gen_body)
+        file(WRITE "${_gen}" "${_gen_body}")
+    endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf"
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-SemiBold.ttf")
