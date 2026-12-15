@@ -497,6 +497,7 @@ void Ui::Impl::RenderFollowUps() {
         // „Weiter“ und „Letzte Chats“: neu aufbauen, wenn sich die Liste oder der Lesestand ändert
         for (const auto& c : app.chats()) key += "#c" + c.id + c.title + std::to_string(c.updated_at);
         key += "#s" + app.platform().storage.Get("chat_seen", "");
+        key += "#t" + std::to_string(ds.start_tiles) + "/" + std::to_string(ds.start_recent);
         std::string lb = app.platform().storage.Get("last_book", "");
         if (!lb.empty()) key += "#b" + lb + app.platform().storage.Get("book:" + lb.substr(0, lb.find('\n')), "");
         // Chat-Liste still laden: beim ersten Mal und danach höchstens jede Minute

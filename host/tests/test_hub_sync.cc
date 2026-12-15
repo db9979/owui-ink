@@ -59,7 +59,30 @@ static void TestReportAndForget() {
     CHECK(j.find("\"light\":30") != std::string::npos);
     CHECK(j.find("model") == std::string::npos);
     std::string jm = DeviceReportJson("0.14.0", s, w, "ink-\"x");
-    CHECK(jm.find("\"dock_light\":true,\"inbox\":true,\"inbox_min\":15,\"model\":\"ink-\\\"x\"}") != std::string::npos);
+    CHECK(jm.find("\"inbox_min\":15,\"start_recent\":3,\"start_tiles\":31,\"model\":\"ink-\\\"x\"}") != std::string::npos);
+    // Startbildschirm aus dem Hub, begrenzt
+    {
+        int64_t r3 = 0;
+        DeviceSettings st;
+        CHECK(ApplyHubSettings(R"({"rev":1,"settings":{"start_recent":9,"start_tiles":5}})", st, r3));
+        CHECK_EQ(st.start_recent, 4);
+        CHECK_EQ(st.start_tiles, 5);
+        CHECK(ApplyHubSettings(R"({"rev":2,"settings":{"start_tiles":-3}})", st, r3));
+        CHECK_EQ(st.start_tiles, 0);
+    }
+    // Zustand für die Statusanzeige im Hub
+    {
+        ReportStatus rs;
+        rs.battery = 81;
+        rs.docked = true;
+        rs.online = true;
+        rs.screen = "reader";
+        rs.book = "Faust \"I\"";
+        std::string js = DeviceReportJson("1", s, w, {}, &rs);
+        CHECK(js.find("\"status\":{\"battery\":81,\"charging\":false,\"docked\":true") != std::string::npos);
+        CHECK(js.find("\"screen\":\"reader\"") != std::string::npos);
+        CHECK(js.find("\"book\":\"Faust \\\"I\\\"\"}}") != std::string::npos);
+    }
     // Mitteilungen aus dem Hub
     int64_t r2 = 0;
     DeviceSettings m;

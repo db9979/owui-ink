@@ -51,7 +51,7 @@ DEVICE_REPORT_FILE = DATA_DIR / "settings" / "report.json"     # letzter Bericht
 # Wertebereiche wie DeviceSettings::Clamp (device_settings.cc)
 DEVICE_SETTING_RANGES = {"volume": (0, 100), "light": (0, 100), "warmth": (0, 100),
                          "light_off_s": (0, 3600), "font": (0, 2), "sleep_min": (0, 240),
-                         "inbox_min": (0, 240)}
+                         "inbox_min": (0, 240), "start_recent": (0, 4), "start_tiles": (0, 31)}
 
 OWUI_URL = os.environ.get("OWUI_URL", "").rstrip("/")
 OWUI_API_KEY = os.environ.get("OWUI_API_KEY", "")
@@ -494,6 +494,25 @@ def _clean_settings(raw) -> dict:
     return out
 
 
+def _clean_status(raw) -> dict:
+    """Gerätezustand aus dem Bericht (nur zur Anzeige)."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, lo, hi in (("battery", -1, 100), ("wifi", 0, 4)):
+        v = raw.get(k)
+        if isinstance(v, int) and not isinstance(v, bool):
+            out[k] = max(lo, min(hi, v))
+    for k in ("charging", "docked", "online", "queued"):
+        if isinstance(raw.get(k), bool):
+            out[k] = raw[k]
+    for k in ("screen", "chat", "book"):
+        v = raw.get(k)
+        if isinstance(v, str):
+            out[k] = "".join(c for c in v[:120] if c.isprintable())
+    return out
+
+
 async def _json_body(request: Request):
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
@@ -551,6 +570,7 @@ async def device_report(request: Request):
               "settings": _clean_settings(body.get("settings")),
               "words": _clean_words(body.get("words")),
               "pairs": body.get("pairs") if isinstance(body.get("pairs"), int) else 0,
+              "status": _clean_status(body.get("status")),
               "at": int(time.time()), "forget": [], "forget_all": False}
     # Bis das Gerät die Löschung umgesetzt hat, die Wörter im Hub nicht wieder anzeigen.
     if forget_all:
@@ -568,6 +588,7 @@ def get_device_report():
         return {"seen": False}
     return {"seen": True, "version": r.get("version", ""), "settings": r.get("settings") or {},
             "words": r.get("words") or [], "pairs": r.get("pairs", 0), "at": r.get("at", 0),
+            "status": r.get("status") or {},
             "pending": len(r.get("forget") or []) + (1 if r.get("forget_all") else 0)}
 
 

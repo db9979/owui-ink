@@ -132,12 +132,14 @@ $('btn').onclick = async () => {
 };
 
 // ---------------------------------------------------------------- Gerät: Bericht, Einstellungen, Wörter
-const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min'];
+const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'start_recent', 'start_tiles'];
+const tileBoxes = () => [...document.querySelectorAll('#s_start_tiles input[data-bit]')];
 let report = null, words = [], dsaved = null;
 function dread() {
   const v = {};
   for (const k of DKEYS) {
     if (k === 'font') { v.font = Number($('s_font').dataset.v || 1); continue; }
+    if (k === 'start_tiles') { v.start_tiles = tileBoxes().reduce((n, b) => n | (b.checked ? Number(b.dataset.bit) : 0), 0); continue; }
     const el = $('s_' + k); v[k] = el.type === 'checkbox' ? el.checked : Number(el.value);
   }
   if ($('s_model').value) v.model = $('s_model').value;
@@ -147,6 +149,7 @@ function dshow(st) {
   for (const k of DKEYS) {
     if (st[k] === undefined) continue;
     if (k === 'font') { setFont(st.font); continue; }
+    if (k === 'start_tiles') { for (const b of tileBoxes()) b.checked = (st.start_tiles & Number(b.dataset.bit)) !== 0; continue; }
     const el = $('s_' + k); if (el.type === 'checkbox') el.checked = st[k]; else el.value = st[k];
   }
   if (st.model) {
@@ -167,7 +170,8 @@ function ddirty() {
   $('dstate').textContent = dirty ? 'Geänderte Werte – noch nicht gesendet' : 'Keine Änderungen';
 }
 $('s_font').onclick = (e) => { const b = e.target.closest('button'); if (b) { setFont(b.dataset.v); ddirty(); } };
-for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'model'])
+for (const b of tileBoxes()) b.addEventListener('change', ddirty);
+for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'start_recent', 'model'])
   $('s_' + k).addEventListener(k === 'light' || k === 'warmth' || k === 'volume' ? 'input' : 'change', () => { dvalues(); ddirty(); });
 $('dsave').onclick = async () => {
   $('dsave').disabled = true;
@@ -198,13 +202,30 @@ async function rload() {
       $('o-dev').textContent = r.version ? 'Firmware ' + r.version : 'Gemeldet';
       $('o-dev-sub').textContent = 'Zuletzt gemeldet ' + ago(r.at) + ((r.settings && r.settings.model) ? ' · ' + r.settings.model : '');
       $('devinfo').textContent = 'Zuletzt gemeldet ' + ago(r.at) + (r.version ? ' · Firmware ' + r.version : '') + '. Neue Werte übernimmt das Gerät beim nächsten Abgleich; was danach am Gerät eingestellt wird, gilt weiter.';
-      if (!$('dbar').classList.contains('dirty')) dshow(r.settings);
+      if (!$('dbar').classList.contains('dirty')) dshow({start_recent: 3, start_tiles: 31, ...r.settings});
+      dstatus(r.status || {}, r.at);
     } else {
       setPill($('devpill'), '', 'Gerät'); setPill($('o-dev-pill'), '', 'nicht gekoppelt');
-      if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true, inbox: true, inbox_min: 15});
+      if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true, inbox: true, inbox_min: 15, start_recent: 3, start_tiles: 31});
     }
     words = r.words || []; wrender();
   } catch (e) { $('devinfo').textContent = 'Konnte den Gerätestand nicht laden.'; }
+}
+const SCREENS = {conversation: 'Gespräch', keyboard: 'Tastatur', chats: 'Chat-Liste', reader: 'Lesemodus', library: 'Bücher',
+  notes: 'Notizen', note_edit: 'Notiz', meeting: 'Meeting', settings: 'Einstellungen', sleep: 'Standby', dock: 'Dock',
+  workshop: 'Werkstatt', inbox: 'Mitteilungen', image: 'Bild', sources: 'Quellen', setup: 'Einrichtung', network: 'Netzwerk'};
+function dstatus(st, at) {
+  const box = $('dstatus'); box.textContent = '';
+  const row = (k, v) => { if (v) box.append(h('dt', {text: k}), h('dd', {text: v})); };
+  row('Akku', st.battery >= 0 ? st.battery + ' %' + (st.charging ? ' · lädt' : '') : 'unbekannt');
+  row('Strom', st.docked ? 'im Dock' : 'Akku');
+  row('Netz', st.online ? 'verbunden' + (st.wifi ? ' · WLAN ' + st.wifi + '/4' : '') : 'offline');
+  row('Bildschirm', SCREENS[st.screen] || st.screen);
+  row('Offener Chat', st.chat);
+  row('Liest', st.book);
+  row('Warteschlange', st.queued ? 'eine Frage wartet aufs Netz' : '');
+  if (!box.childElementCount) row('Gerät', 'hat noch keinen Zustand gemeldet');
+  $('dst-at').textContent = at ? 'gemeldet ' + ago(at) : 'wie zuletzt gemeldet';
 }
 let wsort = 'n';
 function wrender() {

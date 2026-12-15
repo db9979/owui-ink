@@ -382,8 +382,21 @@ EMSCRIPTEN_KEEPALIVE int owui_hub_settings(const char* json) {
 }
 EMSCRIPTEN_KEEPALIVE const char* owui_device_report() {
     static std::string out;
-    out = g_app && g_ui ? DeviceReportJson(OWUI_VERSION, g_ui->settings(), g_app->words(),
-                                                       g_app->config().model) : "{}";
+    if (!g_app || !g_ui) return "{}";
+    ReportStatus st;
+    st.battery = g_status.battery;
+    st.charging = g_status.charging;
+    st.docked = g_status.docked;
+    st.wifi_bars = g_status.wifi_bars;
+    st.online = g_app->link() != NetLink::None;
+    st.screen = ScreenName(g_ui->screen());
+    for (const auto& c : g_app->chats())
+        if (!g_app->chat_id().empty() && c.id == g_app->chat_id()) st.chat = c.title;
+    std::string lb = g_storage.Get("last_book", "");
+    size_t a = lb.find('\n');
+    if (a != std::string::npos) st.book = lb.substr(a + 1, lb.find('\n', a + 1) - a - 1);
+    st.queued = !g_app->queued_question().empty();
+    out = DeviceReportJson(OWUI_VERSION, g_ui->settings(), g_app->words(), g_app->config().model, &st);
     return out.c_str();
 }
 EMSCRIPTEN_KEEPALIVE void owui_forget_words(const char* json) {

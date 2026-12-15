@@ -36,10 +36,11 @@ bool Ui::quick_open() const { return impl_->quick != nullptr; }
 void Ui::SetSettings(const DeviceSettings& s) {
     Impl& m = *impl_;
     bool font = s.font != m.ds.font;
+    bool start = s.start_tiles != m.ds.start_tiles || s.start_recent != m.ds.start_recent;
     m.ds = s;
     SetFontScale(m.ds.font);
     m.SaveSettings();
-    if (font && m.screen != Screen::Sleep) m.Build();
+    if ((font || (start && m.screen == Screen::Conversation)) && m.screen != Screen::Sleep) m.Build();
 }
 
 // Jede Berührung zählt als Bedienung (Licht an, Standby-Uhr neu)

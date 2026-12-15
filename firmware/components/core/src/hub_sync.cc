@@ -60,6 +60,8 @@ bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_re
     const cJSON* inbox = cJSON_GetObjectItemCaseSensitive(set, "inbox");
     if (cJSON_IsBool(inbox)) n.inbox = cJSON_IsTrue(inbox);
     GetInt(set, "inbox_min", n.inbox_min);
+    GetInt(set, "start_recent", n.start_recent);
+    GetInt(set, "start_tiles", n.start_tiles);
     n.Clamp();
     s = n;
     last_rev = r;
@@ -75,11 +77,12 @@ std::string DeviceSettingsJson(const DeviceSettings& s) {
            ",\"warmth\":" + std::to_string(s.warmth) + ",\"light_off_s\":" + std::to_string(s.light_off_s) +
            ",\"font\":" + std::to_string(s.font) + ",\"sleep_min\":" + std::to_string(s.sleep_min) +
            ",\"dock_light\":" + (s.dock_light ? "true" : "false") + ",\"inbox\":" + (s.inbox ? "true" : "false") +
-           ",\"inbox_min\":" + std::to_string(s.inbox_min) + "}";
+           ",\"inbox_min\":" + std::to_string(s.inbox_min) + ",\"start_recent\":" + std::to_string(s.start_recent) +
+           ",\"start_tiles\":" + std::to_string(s.start_tiles) + "}";
 }
 
 std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words,
-                             std::string_view model) {
+                             std::string_view model, const ReportStatus* status) {
     std::string out = "{\"version\":";
     Esc(out, version);
     std::string settings = DeviceSettingsJson(s);
@@ -98,7 +101,21 @@ std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, 
         Esc(out, w);
         out += ',' + std::to_string(n) + ']';
     }
-    out += "],\"pairs\":" + std::to_string(words.pairs()) + "}";
+    out += "],\"pairs\":" + std::to_string(words.pairs());
+    if (status) {
+        const ReportStatus& st = *status;
+        out += ",\"status\":{\"battery\":" + std::to_string(st.battery) +
+               ",\"charging\":" + (st.charging ? "true" : "false") + ",\"docked\":" + (st.docked ? "true" : "false") +
+               ",\"wifi\":" + std::to_string(st.wifi_bars) + ",\"online\":" + (st.online ? "true" : "false") +
+               ",\"queued\":" + (st.queued ? "true" : "false") + ",\"screen\":";
+        Esc(out, st.screen);
+        out += ",\"chat\":";
+        Esc(out, st.chat);
+        out += ",\"book\":";
+        Esc(out, st.book);
+        out += '}';
+    }
+    out += '}';
     return out;
 }
 

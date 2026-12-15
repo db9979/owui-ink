@@ -889,6 +889,22 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, true);
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.app->messages().empty() && s.ui->screen() == ui::Screen::Conversation, "HOME aus dem Chat führt zum Start");
+        // Startbildschirm aus dem Hub eingestellt: nur Chats und Notizen, keine letzten Chats
+        {
+            DeviceSettings keep = s.ui->settings(), red = keep;
+            red.start_tiles = DeviceSettings::kTileChats | DeviceSettings::kTileNotes;
+            red.start_recent = 0;
+            s.ui->SetSettings(red);
+            Pump(100);
+            lv_area_t a;
+            expect(!FindLabel(lv_screen_active(), Tr(StrId::Meeting), a) && FindLabel(lv_screen_active(), Tr(StrId::Notes), a),
+                   "Start zeigt nur die im Hub gewählten Kacheln");
+            expect(!FindLabel(lv_screen_active(), Tr(StrId::StartRecentChats), a), "keine „Letzte Chats“ bei 0");
+            Shot("81x_start_reduziert", "Start aus dem Hub eingestellt: zwei Kacheln, keine letzten Chats");
+            s.ui->SetSettings(keep);
+            Pump(100);
+            expect(FindLabel(lv_screen_active(), Tr(StrId::Meeting), a), "Kacheln wieder alle da");
+        }
         // Ordner: oben Ordner, darunter lose Bücher; Ordner öffnen, „Schließen“ geht eine Ebene hoch
         s.ui->Show(ui::Screen::Library);
         if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {R"({"books":[

@@ -54,6 +54,8 @@
         <div class="seg" role="tablist" data-tabs="geraet"><button role="tab" data-t="einstellungen">Einstellungen</button><button role="tab" data-t="schnellstart">Schnellstart</button><button role="tab" data-t="woerter">Eigene Wörter</button></div></header>
 
       <div data-tab="einstellungen">
+        <div class="card"><div class="card-head"><h2>Zustand <span class="sub" id="dst-at">wie zuletzt gemeldet</span></h2></div>
+          <dl class="kv" id="dstatus"><dt>Gerät</dt><dd>hat noch nichts gemeldet</dd></dl></div>
         <div class="grid cols-2">
           <div class="card"><div class="card-head"><h2>Anzeige &amp; Licht</h2></div>
             <div class="stack">
@@ -77,6 +79,17 @@
         <div class="card"><div class="card-head"><h2>Assistent</h2></div>
           <label class="field"><span>Standard-Assistent <span class="hint">gilt sofort, wenn kein Gespräch läuft, sonst ab dem nächsten neuen Chat</span></span>
             <select class="input" id="s_model"><option value="">wie am Gerät gewählt</option></select></label></div>
+        <div class="card"><div class="card-head"><div><h2>Startbildschirm</h2><p class="muted small">Was der Start im leeren Gespräch zeigt. „Mitteilungen“ folgt dem Schalter oben, „Werkstatt“ erscheint nur, wenn der Hub eine hat.</p></div></div>
+          <div class="grid cols-2" style="gap:12px">
+            <label class="field"><span>Letzte Chats</span><select class="input" id="s_start_recent"><option value="0">keine</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+            <div class="field"><span>Funktionen</span><div class="stack" id="s_start_tiles" style="gap:6px">
+              <label class="switch"><input type="checkbox" data-bit="1"> Meeting</label>
+              <label class="switch"><input type="checkbox" data-bit="2"> Chats</label>
+              <label class="switch"><input type="checkbox" data-bit="4"> Notizen</label>
+              <label class="switch"><input type="checkbox" data-bit="8"> Bücher</label>
+              <label class="switch"><input type="checkbox" data-bit="16"> Werkstatt</label>
+            </div></div>
+          </div></div>
         <div class="savebar" id="dbar"><span id="dstate" class="muted small">Keine Änderungen</span><button class="btn primary" id="dsave" disabled>An das Gerät senden</button></div>
       </div>
 

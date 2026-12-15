@@ -197,7 +197,8 @@ Im leeren Gespräch zeigt der Start, was als Nächstes ansteht. Leere Teile entf
 - **Letzte Chats:** die nächsten drei Chats mit Datum, darunter *Alle Chats →*. Steht oben eine Mitteilung oder ein
   Foto, ist es einer.
 
-Ist noch nichts da (kein Chat, kein Buch), steht ein kurzer Hinweis, wie man anfängt.
+Welche Kacheln und wie viele letzte Chats erscheinen, stellt der Hub ein (siehe „Einstellungen und eigene Wörter im
+Hub“). Ist noch nichts da (kein Chat, kein Buch), steht ein kurzer Hinweis, wie man anfängt.
 **HOME** aus einem Chat führt hierher; HOME zweimal schnell öffnet den letzten Chat wieder.
 
 Die Chat-Liste lädt der Start still, ohne Fehlermeldung, wenn OpenWebUI nicht erreichbar ist. Er lädt sie höchstens
@@ -247,6 +248,11 @@ Auf der Startseite des Hubs gibt es zwei Karten für das Gerät:
   *An das Gerät senden* speichert die Werte; das Gerät übernimmt sie beim nächsten Abgleich (virtuelles Gerät: sofort
   beim Öffnen und alle 15 Sekunden). Was du danach am Gerät selbst einstellst, gilt weiter, bis im Hub wieder etwas
   gesendet wird. Die Karte zeigt, wann sich das Gerät zuletzt gemeldet hat und mit welcher Firmware.
+- **Zustand** (Gerät → Einstellungen, oben): was das Gerät zuletzt gemeldet hat: Akku, Dock oder Akku, Netz,
+  Bildschirm, offener Chat, zuletzt gelesenes Buch und ob eine Frage aufs Netz wartet. Das ist nur eine Anzeige.
+- **Startbildschirm** (Gerät → Einstellungen, unten): wie viele *Letzte Chats* der Start zeigt (keine bis 4) und welche
+  Funktionskacheln erscheinen (Meeting, Chats, Notizen, Bücher, Werkstatt). *Mitteilungen* folgt dem Schalter
+  *Mitteilungen zeigen*. Sind alle Kacheln aus, entfällt die Überschrift *Funktionen*.
 - **Eigene Wörter:** die Wörter, die das Gerät gelernt hat, mit Häufigkeit und Suchfeld. ✕ vergisst ein Wort samt
   seinen Wortfolgen, *Alle vergessen* setzt den gelernten Wortschatz zurück. Gelöscht wird beim nächsten Abgleich auf
   dem Gerät.

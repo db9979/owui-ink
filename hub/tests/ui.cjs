@@ -259,6 +259,21 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   check(await toast(/Mitteilung|Nichts Neues/), 'Mitteilungen: „Jetzt abrufen“');
   await shot('ui_mitteilungen');
 
+  // Gerät → Einstellungen: Zustand aus dem Bericht, Startbildschirm einstellen
+  await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
+    data: {version: '0.25.0', settings: {start_recent: 3, start_tiles: 31}, words: [],
+           status: {battery: 73, charging: false, docked: false, wifi: 3, online: true, screen: 'reader', chat: '', book: 'Effi Briest', queued: false}}});
+  await page.goto(base + '#geraet/einstellungen'); await page.reload(); await page.waitForTimeout(800);
+  const dst = await page.textContent('#dstatus');
+  check(/73 %/.test(dst) && /Lesemodus/.test(dst) && /Effi Briest/.test(dst), `Gerätezustand angezeigt (${dst.replace(/\s+/g, ' ').slice(0, 120)})`);
+  await page.click('#s_start_tiles label.switch:has(input[data-bit="1"])');
+  await page.selectOption('#s_start_recent', '1');
+  await page.click('#dsave');
+  check(await toast(/Gesendet/), 'Startbildschirm gesendet');
+  const dset = (await get('api/device/settings')).settings || {};
+  check(dset.start_tiles === 30 && dset.start_recent === 1, `Hub kennt die Start-Einstellung (${JSON.stringify(dset)})`);
+  await shot('ui_geraet_start');
+
   // Eigene Wörter: gruppiert nach Häufigkeit bzw. Buchstaben, Zähler bleibt in seiner Box
   await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
     data: {version: '0.20.1', pairs: 40, words: [['die', 8], ['wichtigsten', 8], ['heute', 5], ['mit', 3], ['Ärger', 2],

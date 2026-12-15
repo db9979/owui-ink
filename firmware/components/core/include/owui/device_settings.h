@@ -17,6 +17,11 @@ struct DeviceSettings {
     bool dock_light = true;   // angedockt: Licht bleibt an (sonst wie im Akkubetrieb)
     bool inbox = true;        // Mitteilungen aus OpenWebUI (über den Hub) zeigen
     int inbox_min = 15;       // im Standby alle so viele Minuten nach Mitteilungen sehen, 0 = nie
+    int start_recent = 3;     // Startbildschirm: höchstens so viele „Letzte Chats“ (0–4)
+    int start_tiles = kAllTiles;  // Startbildschirm: sichtbare Funktionskacheln (Bits kTile…)
+
+    static constexpr int kTileMeeting = 1, kTileChats = 2, kTileNotes = 4, kTileBooks = 8, kTileWorkshop = 16;
+    static constexpr int kAllTiles = 31;
 
     static constexpr int kStep = 10;
     static constexpr int kLightOffChoices[] = {0, 15, 30, 60, 300};

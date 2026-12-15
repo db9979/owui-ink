@@ -24,10 +24,23 @@ bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_re
 
 std::string DeviceSettingsJson(const DeviceSettings& s);
 
-// {"version":…,"settings":{…},"words":[["Wort",n],…],"pairs":n}
+// Zustand des Geräts für die Statusanzeige im Hub (nur Anzeige, der Hub ändert nichts daran)
+struct ReportStatus {
+    int battery = -1;  // Prozent, -1 = unbekannt
+    bool charging = false;
+    bool docked = false;
+    int wifi_bars = 0;  // 0–4
+    bool online = false;
+    std::string screen;  // z. B. "conversation", "reader"
+    std::string chat;    // Titel des offenen Chats
+    std::string book;    // zuletzt gelesenes Buch
+    bool queued = false; // Frage wartet aufs Netz
+};
+
+// {"version":…,"settings":{…},"words":[["Wort",n],…],"pairs":n[,"status":{…}]}
 // model: gewählter Assistent (steht in "settings", damit der Hub ihn anzeigen und beibehalten kann)
 std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words,
-                             std::string_view model = {});
+                             std::string_view model = {}, const ReportStatus* status = nullptr);
 
 struct ForgetRequest {
     std::vector<std::string> words;

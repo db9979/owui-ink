@@ -2,6 +2,20 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.25.0] – 2026-12-15
+
+### Neu
+- **Hub zeigt den Gerätezustand** (Gerät → Einstellungen): Akku, Dock, Netz, aktueller Bildschirm, offener Chat,
+  zuletzt gelesenes Buch und eine wartende Frage, wie zuletzt gemeldet.
+- **Startbildschirm im Hub einstellen:** Anzahl der *Letzten Chats* (0–4) und die sichtbaren Funktionskacheln
+  (Meeting, Chats, Notizen, Bücher, Werkstatt). Das Gerät baut den Start nach dem Abgleich sofort neu auf.
+
+### Intern
+- `DeviceSettings.start_recent` und `start_tiles` (Bitmaske). Neues `ReportStatus` im Gerätebericht (`"status"`), vom Hub
+  bereinigt (`_clean_status`).
+- Tests: `test_hub_sync` (Start-Einstellungen, Status-JSON), `hub/tests/test_device_status.py`, `ui.cjs` (Zustand und
+  Start senden), Sim-Szene `81x_start_reduziert`.
+
 ## [0.24.0] – 2026-12-15
 
 ### Behoben

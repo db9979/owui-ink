@@ -303,7 +303,7 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
     }
 
     // Funktionen: drei Spalten, Symbol links, Name daneben, Zähler als Abzeichen
-    StartSection(parent, Tr(StrId::Functions));
+    lv_obj_t* fsec = StartSection(parent, Tr(StrId::Functions));
     lv_obj_t* grid = Box(parent);
     lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
@@ -342,23 +342,31 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
     };
     if (app.has_hub() && ds.inbox)
         tile(Icon::Inbox, Tr(StrId::InboxTitle), app.inbox_unread(), [this] { OpenInbox(); });
-    tile(Icon::Meeting, Tr(StrId::Meeting), 0, [this] { app.MeetingStart(); });
-    tile(Icon::Chats, Tr(StrId::Chats), 0, [this] { OpenChats(); });
-    tile(Icon::Notes, Tr(StrId::Notes), 0, [this] { OpenNotes(); });
-    if (app.has_hub()) tile(Icon::Books, Tr(StrId::Library), 0, [this] { OpenLibrary(); });
+    // Welche Kacheln erscheinen, stellt der Hub ein (Gerät → Startbildschirm)
+    auto on = [this](int bit) { return (ds.start_tiles & bit) != 0; };
+    if (on(DeviceSettings::kTileMeeting)) tile(Icon::Meeting, Tr(StrId::Meeting), 0, [this] { app.MeetingStart(); });
+    if (on(DeviceSettings::kTileChats)) tile(Icon::Chats, Tr(StrId::Chats), 0, [this] { OpenChats(); });
+    if (on(DeviceSettings::kTileNotes)) tile(Icon::Notes, Tr(StrId::Notes), 0, [this] { OpenNotes(); });
+    if (app.has_hub() && on(DeviceSettings::kTileBooks)) tile(Icon::Books, Tr(StrId::Library), 0, [this] { OpenLibrary(); });
     // Werkstatt nur, wenn der Hub eine meldet; Zähler: Aufträge, die auf mich warten (bereit, Plan bereit)
-    if (app.workshop_available())
+    if (app.workshop_available() && on(DeviceSettings::kTileWorkshop))
         tile(Icon::Workshop, Tr(StrId::Workshop), app.workshop_attention(), [this] { from_settings = false; OpenWorkshop(); });
+    if (lv_obj_get_child_count(grid) == 0) {  // im Hub alle Kacheln abgewählt: keine leere Überschrift
+        lv_obj_delete(grid);
+        lv_obj_delete(fsec);
+    }
 
     // Letzte Chats (ohne den unter „Weiter“); weniger, wenn oben eine Mitteilung oder ein Foto steht
-    size_t max_recent = card || app.photo() ? 1 : ws ? 2 : 3;
+    size_t max_recent = static_cast<size_t>(ds.start_recent);
+    if (card || app.photo()) max_recent = std::min<size_t>(max_recent, 1);
+    else if (ws && max_recent > 2) max_recent = 2;
     if (chats.empty() && book_id.empty() && !ws && !card) {  // neu eingerichtet: erklären statt Leere
         lv_obj_t* h = Label(parent, Tr(StrId::StartEmptyHint), F().body, Muted());
         lv_obj_set_width(h, lv_pct(100));
         lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_pad_top(h, 18, 0);
     }
-    if (chats.size() > 1) {
+    if (chats.size() > 1 && max_recent > 0) {
         StartSection(parent, Tr(StrId::StartRecentChats));
         lv_obj_t* lst = Box(parent);
         lv_obj_set_size(lst, lv_pct(100), LV_SIZE_CONTENT);

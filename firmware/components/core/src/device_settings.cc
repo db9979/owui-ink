@@ -28,6 +28,8 @@ void DeviceSettings::Load(const Storage& s) {
     dock_light = GetInt(s, "dock_light", d.dock_light ? 1 : 0) != 0;
     inbox = GetInt(s, "inbox", d.inbox ? 1 : 0) != 0;
     inbox_min = GetInt(s, "inbox_min", d.inbox_min);
+    start_recent = GetInt(s, "start_recent", d.start_recent);
+    start_tiles = GetInt(s, "start_tiles", d.start_tiles);
     Clamp();
 }
 
@@ -41,6 +43,8 @@ void DeviceSettings::Save(Storage& s) const {
     s.Set("dock_light", dock_light ? "1" : "0");
     s.Set("inbox", inbox ? "1" : "0");
     s.Set("inbox_min", std::to_string(inbox_min));
+    s.Set("start_recent", std::to_string(start_recent));
+    s.Set("start_tiles", std::to_string(start_tiles));
 }
 
 void DeviceSettings::Clamp() {
@@ -51,6 +55,8 @@ void DeviceSettings::Clamp() {
     font = std::clamp(font, 0, 2);
     sleep_min = std::clamp(sleep_min, 0, 240);
     inbox_min = std::clamp(inbox_min, 0, 240);
+    start_recent = std::clamp(start_recent, 0, 4);
+    start_tiles = std::clamp(start_tiles, 0, kAllTiles);
 }
 
 int PowerPolicy::LightLevel(int64_t now_ms) const {
