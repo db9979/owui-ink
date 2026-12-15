@@ -210,6 +210,34 @@ class WerkstattTest(unittest.TestCase):
         return run
 
     # ------------------------------------------------------------ Tests
+    def test_preview_publish_writes_only_inside_preview_dir(self):
+        """/hubdata gehört root – die Werkstatt darf nur in /hubdata/vorschau schreiben."""
+        svc = self.svc
+        parent = Path(tempfile.mkdtemp(dir=self.tmp))
+        vor = parent / "vorschau"
+        vor.mkdir()
+        (vor / "alt.txt").write_text("alt")
+        tid = "pv1"
+        src = svc.RUNS / tid / "wasm"
+        src.mkdir(parents=True, exist_ok=True)
+        (src / "index.html").write_text("<html>neu</html>")
+        targets, orig_copy, orig_vor = [], shutil.copytree, svc.VORSCHAU
+        def copy(a, b, *k, **kw):
+            targets.append(Path(b))
+            return orig_copy(a, b, *k, **kw)
+        svc.VORSCHAU = vor
+        svc.shutil.copytree = copy
+        parent.chmod(0o555)   # greift nur ohne root, die Zielprüfung immer
+        try:
+            svc._publish_preview({"id": tid, "title": "Vorschau"})
+        finally:
+            parent.chmod(0o755)
+            svc.shutil.copytree = orig_copy
+            svc.VORSCHAU = orig_vor
+        self.assertTrue(targets and all(vor in p.parents for p in targets), targets)
+        self.assertEqual(sorted(p.name for p in parent.iterdir()), ["vorschau"])
+        self.assertEqual(sorted(p.name for p in vor.iterdir()), ["index.html", "werkstatt.json"])
+
     def test_auth_required(self):
         from fastapi.testclient import TestClient
         r = TestClient(self.svc.app).get("/tasks")

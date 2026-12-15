@@ -484,12 +484,16 @@ def _publish_preview(t: dict):
     if not src.is_dir():
         return
     VORSCHAU.mkdir(parents=True, exist_ok=True)
-    tmp = VORSCHAU.with_name(VORSCHAU.name + ".neu")
+    # Zwischenstand IN der Vorschau anlegen, nicht daneben: der Elternordner
+    # (/hubdata, Volume des Hubs) gehört root und ist für uns nicht beschreibbar.
+    tmp = VORSCHAU / ".neu"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(src, tmp)
     (tmp / "werkstatt.json").write_text(json.dumps({"task": t["id"], "title": t["title"]}, ensure_ascii=False))
     # Inhalt austauschen (VORSCHAU selbst kann ein Volume sein und darf nicht verschwinden)
     for p in VORSCHAU.iterdir():
+        if p == tmp:
+            continue
         shutil.rmtree(p) if p.is_dir() else p.unlink()
     for p in tmp.iterdir():
         shutil.move(str(p), VORSCHAU / p.name)

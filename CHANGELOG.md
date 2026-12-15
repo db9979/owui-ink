@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.13] – 2026-12-15
+
+### Behoben
+- Werkstatt: Die Vorschau wurde in einem Nachbarordner (`/hubdata/vorschau.neu`) zusammengebaut. Im Hub-Volume gehört dieser Elternordner root, daher scheiterte ein Auftrag nach bestandenen Prüfungen mit „Permission denied“. Der Zwischenstand liegt jetzt in `vorschau/.neu`. Ein Test prüft, dass außerhalb des Vorschau-Ordners nichts geschrieben wird.
+
 ## [0.18.12] – 2026-12-14
 
 ### Neu
