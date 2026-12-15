@@ -2,6 +2,18 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.30.1] – 2026-12-15
+
+## [0.30.1] – 2026-12-15
+
+### Behoben
+- **Koppeln mit Konten nur noch an einer Stelle:** Mit Konten war *Einrichtung → Code erzeugen* eine Sackgasse, weil
+  das Gerät den alten Code ablehnt.
+  - **Ältere Geräte:** Die Seite heißt jetzt *Ältere Geräte*. Sie verweist auf *Konto → Gerät hinzufügen* und zeigt
+    nur noch Geräte, die vor den Konten gekoppelt wurden.
+  - **Hub lehnt ab:** Der Hub lehnt dort einen Code mit Hinweis ab.
+  - **Fremde Geräte:** Geräte anderer Personen erscheinen dort nicht mehr und lassen sich dort nicht entfernen.
+
 ## [0.30.0] – 2026-12-15
 
 ## [0.30.0] – 2026-12-15

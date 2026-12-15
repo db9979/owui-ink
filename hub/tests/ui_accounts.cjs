@@ -113,6 +113,10 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   await page.fill('#l-email', 'anna@mock.test'); await page.fill('#l-pass', 'mock-pass'); await page.click('#l-go');
   await page.waitForSelector('#nav a[data-s="system"]:not([hidden])', {timeout: 8000}).catch(() => {});
   check(await page.isVisible('#nav a[data-s="system"]'), 'Admin sieht System');
+  await page.click('#nav a[data-s="einrichtung"]'); await page.waitForTimeout(500);
+  check(await page.isVisible('#p-acc') && await page.isHidden('#p-steps') && /Ältere Geräte/.test(await page.textContent('#nav a[data-s="einrichtung"]')), 'Ältere Geräte: Hinweis auf Konto statt Code erzeugen');
+  check(!/Küche/.test(await page.textContent('#plist')), 'Einrichtung: nur ältere Geräte, nicht Bens');
+  await shot('acc_einrichtung');
   const devs = await page.evaluate(async () => (await (await fetch('/api/devices', {headers: {'X-OWUI-Ink': '1'}})).json()).devices.map((d) => d.name));
   check(!devs.includes('Küche'), `Admin sieht Bens Gerät nicht (${devs.join(', ')})`);
 

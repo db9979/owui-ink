@@ -211,8 +211,9 @@
 
     <!-- Einrichtung -->
     <section id="s-einrichtung" data-section hidden>
-      <header class="page-head"><div><h1>Einrichtung</h1><p>Ein neues Gerät mit dem Hub koppeln. Es bekommt die Adressen deiner OpenWebUI, den API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p></div></header>
-      <div class="card steps">
+      <header class="page-head"><div><h1>Einrichtung</h1><p id="p-intro">Ein neues Gerät mit dem Hub koppeln. Es bekommt die Adressen deiner OpenWebUI, den API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p></div></header>
+      <div class="note" id="p-acc" hidden>Mit Konten koppelt jede Person ihre Geräte selbst: am Gerät „Mit Hub koppeln“ wählen, das Code-Feld leer lassen und den angezeigten Code im Hub unter <a href="#konto"><b>Konto → Gerät hinzufügen</b></a> eingeben. Hier stehen nur noch ältere Geräte, die vor den Konten gekoppelt wurden.</div>
+      <div class="card steps" id="p-steps">
         <div class="step"><span class="n">1</span><div class="grow"><h3>Adressen eintragen</h3><p class="muted small">Unter diesen Adressen erreicht das Gerät deine OpenWebUI – nicht die interne Docker-Adresse.</p>
           <div class="grid cols-2" style="margin-top:12px;gap:12px">
             <label class="field"><span>OpenWebUI zu Hause</span><input id="pu1" class="input" placeholder="http://192.168.1.10:3000" autocomplete="off"></label>
@@ -223,7 +224,7 @@
           <div class="paircode" id="pbox" hidden><span class="code num" id="pcode"></span><span class="pill" id="pleft"></span><button class="btn sm" id="pcopy">Kopieren</button></div></div></div>
         <div class="step"><span class="n">3</span><div class="grow"><h3>Am Gerät eingeben</h3><p class="muted small">Auf der Einrichtungsseite des Geräts „Mit Hub koppeln“ wählen, Hub-Adresse und Code eingeben.</p></div></div>
       </div>
-      <div class="section-title">Gekoppelte Geräte</div>
+      <div class="section-title" id="p-list-title">Gekoppelte Geräte</div>
       <div class="card" style="padding:8px 22px"><div id="plist" class="list"></div></div>
     </section>
 

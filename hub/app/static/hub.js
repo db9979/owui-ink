@@ -532,6 +532,10 @@ let ptimer = null;
 async function pload() {
   try {
     const d = await api('/api/pair');
+    $('p-steps').hidden = d.accounts; $('p-acc').hidden = !d.accounts;
+    $('p-intro').textContent = d.accounts ? 'Ältere Geräte, die noch mit dem Hub-Schlüssel laufen.'
+      : 'Ein neues Gerät mit dem Hub koppeln. Es bekommt die Adressen deiner OpenWebUI, den API-Schlüssel und ein eigenes Zugangstoken für den Hub.';
+    $('p-list-title').textContent = d.accounts ? 'Ältere Geräte ohne Konto' : 'Gekoppelte Geräte';
     if (!$('pu1').value) $('pu1').value = d.url_primary || '';
     if (!$('pu2').value) $('pu2').value = d.url_secondary || '';
     if (!d.key_set) $('pmsg').textContent = 'Im Hub ist kein API-Schlüssel gesetzt (OWUI_API_KEY).';
@@ -544,7 +548,7 @@ async function pload() {
           if (!await ask({title: 'Gerät entfernen?', text: '„' + dev.name + '“ kommt dann nicht mehr an Bücher, Fotos und Einstellungen im Hub.', ok: 'Entfernen', danger: true})) return;
           await api('/api/pair/devices/' + dev.id, {method: 'DELETE'}).catch((e) => toast(e.message, true)); pload();
         }})));
-    if (!d.devices.length) box.append(h('div', {class: 'empty'}, 'Noch kein Gerät gekoppelt.'));
+    if (!d.devices.length) box.append(h('div', {class: 'empty'}, d.accounts ? 'Keine älteren Geräte.' : 'Noch kein Gerät gekoppelt.'));
   } catch (e) { $('pmsg').textContent = 'Kopplung nicht erreichbar.'; }
 }
 $('pgo').onclick = async () => {
@@ -1070,6 +1074,11 @@ async function boot() {
   const user = ME && ME.user, admin = !ME || ME.admin;
   document.querySelector('#nav a[data-s="konto"]').hidden = !(user || (ME && ME.accounts && ME.via === 'basic'));
   for (const s of ['einrichtung', 'system']) document.querySelector(`#nav a[data-s="${s}"]`).hidden = !admin;
+  // Mit Konten koppelt man unter „Konto“; die alte Einrichtung verwaltet nur noch ältere Geräte
+  if (ME && ME.accounts) {
+    document.querySelector('#nav a[data-s="einrichtung"] span').textContent = 'Ältere Geräte';
+    document.querySelector('#s-einrichtung h1').textContent = 'Ältere Geräte';
+  }
   // Verwaltung nur für Admins (der Hub prüft das ohnehin); Mitteilungen hat jede Person selbst
   for (const b of document.querySelectorAll('[data-t="schnellstart"]')) b.hidden = !admin;
   if (!admin) $('o-werk-tile').hidden = true;

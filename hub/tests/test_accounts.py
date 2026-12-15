@@ -286,6 +286,19 @@ class AccountsTest(unittest.TestCase):
         self.assertFalse(a.get("/api/inbox").json()["settings"]["automations"])
         self.assertTrue(b.get("/api/inbox").json()["settings"]["automations"])
 
+    def test_old_pairing_page_with_accounts(self):
+        a = self.login("alice@x.de")
+        self.pair(a)
+        ad = self.login("admin@x.de")
+        info = ad.get("/api/pair").json()
+        self.assertTrue(info["accounts"])
+        self.assertEqual(info["devices"], [])   # Alices Gerät gehört ihr, nicht der Verwaltung
+        r = ad.post("/api/pair/code", headers=H, json={"url_primary": "http://192.168.1.10:3000"})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Konto", r.json()["detail"])
+        dev_id = a.get("/api/me").json()["devices"][0]["id"]
+        self.assertEqual(ad.delete(f"/api/pair/devices/{dev_id}", headers=H).status_code, 404)
+
     def test_login_with_mfa(self):
         c = TestClient(main.app)
         r = c.post("/api/auth/login", headers=H, json={"email": "dora@x.de", "password": "d-pass"})

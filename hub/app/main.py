@@ -1572,12 +1572,16 @@ def pair_info():
     active = bool(_pair["code"]) and time.time() < _pair["expires"]
     return {**_pair_urls(), "code_active": active,
             "expires_in": int(_pair["expires"] - time.time()) if active else 0,
-            "key_set": bool(DEVICE_API_KEY or OWUI_API_KEY),
-            "devices": [{k: d.get(k) for k in ("id", "name", "created")} for d in _devices()]}
+            "key_set": bool(DEVICE_API_KEY or OWUI_API_KEY), "accounts": accounts is not None,
+            # mit Konten nur die alten Geräte ohne Konto – die der Personen gehören ihnen (Konto → Meine Geräte)
+            "devices": [{k: d.get(k) for k in ("id", "name", "created")} for d in _devices()
+                        if accounts is None or not d.get("user")]}
 
 
 @app.post("/api/pair/code")
 async def pair_code(request: Request):
+    if accounts is not None:
+        raise HTTPException(409, "Mit Konten koppelt jede Person ihre Geräte selbst: im Hub unter Konto → Gerät hinzufügen.")
     body = await _json_body(request)
     if not isinstance(body, dict):
         raise HTTPException(400, "Kein gültiges JSON")
@@ -1622,7 +1626,7 @@ async def device_pair(request: Request):
 def unpair(device_id: str, request: Request):
     _require_header(request)
     devices = _devices()
-    rest = [d for d in devices if d.get("id") != device_id]
+    rest = [d for d in devices if d.get("id") != device_id or accounts is not None and d.get("user")]
     if len(rest) == len(devices):
         raise HTTPException(404, "Gerät nicht gefunden")
     _write_json(DEVICES_FILE, rest)
