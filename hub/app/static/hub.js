@@ -177,7 +177,7 @@ for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_
 $('dsave').onclick = async () => {
   $('dsave').disabled = true;
   try {
-    await api('/api/device/settings', {method: 'PUT', body: dread()});
+    await api(dq('/api/device/settings'), {method: 'PUT', body: dread()});
     dsaved = JSON.stringify(dread()); ddirty(); toast('Gesendet. Das Gerät übernimmt die Werte beim nächsten Abgleich.');
   } catch (e) { toast(e.message || 'Senden fehlgeschlagen.', true); ddirty(); }
 };
@@ -191,9 +191,51 @@ async function mload() {   // Standard-Assistent: Modelle der OpenWebUI über de
     sel.value = keep;
   } catch (e) { /* ohne Modellliste bleibt nur „wie am Gerät gewählt“ */ }
 }
+let devId = '';   // gewähltes Gerät ('' = erstes/virtuelles)
+const dq = (p) => devId ? p + (p.includes('?') ? '&' : '?') + 'device=' + devId : p;
+async function devlist() {
+  try {
+    const list = (await api('/api/devices')).devices || [];
+    const sel = $('devsel'); sel.textContent = '';
+    for (const d of list) sel.append(new Option(d.name || d.id || 'Gerät', d.id));
+    sel.value = list.some((d) => d.id === devId) ? devId : (devId = '');
+    $('devselw').hidden = list.length < 2;
+  } catch (e) { $('devselw').hidden = true; }
+}
+$('devsel').onchange = () => { devId = $('devsel').value; dsaved = null; $('dbar').classList.remove('dirty'); rload(); };
+$('dshot').onclick = async () => {
+  try { await api(dq('/api/device/snapshot/request'), {method: 'POST'}); toast('Angefordert. Das Bild kommt beim nächsten Abgleich.'); rload(); }
+  catch (e) { toast(e.message || 'Anfordern fehlgeschlagen.', true); }
+};
+function sparkline(points) {   // Akku in %, eine Linie, Tooltip beim Überfahren
+  const box = $('dbat'); box.textContent = '';
+  if (points.length < 2) { box.append(h('div', {class: 'empty', text: 'Noch zu wenige Messwerte.'})); return; }
+  const W = 320, H = 90, P = 4, t0 = points[0][0], t1 = points[points.length - 1][0] || t0 + 1;
+  const X = (t) => P + (W - 2 * P) * (t - t0) / Math.max(1, t1 - t0), Y = (v) => P + (H - 2 * P) * (1 - v / 100);
+  const ns = 'http://www.w3.org/2000/svg', el = (n, a) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': 'Akkuverlauf'});
+  for (const v of [0, 50, 100]) svg.append(el('line', {x1: P, x2: W - P, y1: Y(v), y2: Y(v), stroke: 'currentColor', 'stroke-opacity': '.12', 'stroke-width': 1}));
+  svg.append(el('polyline', {points: points.map(([t, v]) => X(t).toFixed(1) + ',' + Y(v).toFixed(1)).join(' '), fill: 'none',
+    stroke: 'var(--accent,#2563eb)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
+  const dot = el('circle', {r: 4, fill: 'var(--accent,#2563eb)', stroke: 'var(--card,#fff)', 'stroke-width': 2, visibility: 'hidden'});
+  const tip = h('div', {class: 'sub', style: 'min-height:1.4em'});
+  svg.append(dot);
+  svg.addEventListener('pointermove', (e) => {
+    const r = svg.getBoundingClientRect(), t = t0 + (t1 - t0) * ((e.clientX - r.left) / r.width * W - P) / (W - 2 * P);
+    let best = points[0]; for (const p of points) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    dot.setAttribute('cx', X(best[0])); dot.setAttribute('cy', Y(best[1])); dot.setAttribute('visibility', 'visible');
+    tip.textContent = best[1] + ' % · ' + new Date(best[0] * 1000).toLocaleString('de-DE', {weekday: 'short', hour: '2-digit', minute: '2-digit'}) + (best[2] ? ' · lädt' : '');
+  });
+  svg.addEventListener('pointerleave', () => { dot.setAttribute('visibility', 'hidden'); tip.textContent = ''; });
+  box.append(svg, tip);
+}
 async function rload() {
   try {
-    const [r, d] = await Promise.all([api('/api/device/report'), api('/api/device/settings')]);
+    const [r, d] = await Promise.all([api(dq('/api/device/report')), api(dq('/api/device/settings'))]);
+    api(dq('/api/device/battery')).then((b) => sparkline(b.points || [])).catch(() => sparkline([]));
+    $('dshot-at').textContent = r.snapshot_at ? 'aufgenommen ' + ago(r.snapshot_at) : (r.want_snapshot ? 'angefordert' : 'noch kein Bild');
+    $('dshot-img').hidden = !r.snapshot_at;
+    if (r.snapshot_at) $('dshot-img').src = dq('/api/device/snapshot.png') + (devId ? '&' : '?') + 't=' + r.snapshot_at;
     report = r;
     const fresh = r.seen && Date.now() / 1000 - r.at < 900;
     if (r.seen) {
@@ -236,7 +278,7 @@ function dstatus(st, at) {
   row('Bildschirm', SCREENS[st.screen] || st.screen);
   row('Offener Chat', st.chat);
   row('Liest', st.book);
-  row('Warteschlange', st.queued ? 'eine Frage wartet aufs Netz' : '');
+  row('Warteschlange', st.queued > 1 ? st.queued + ' Fragen warten aufs Netz' : st.queued ? 'eine Frage wartet aufs Netz' : '');
   if (!box.childElementCount) row('Gerät', 'hat noch keinen Zustand gemeldet');
   $('dst-at').textContent = at ? 'gemeldet ' + ago(at) : 'wie zuletzt gemeldet';
 }
@@ -275,7 +317,7 @@ for (const b of document.querySelectorAll('#wsort button'))
   };
 $('wfilter').oninput = wrender;
 async function wforget(body, msg) {
-  try { await api('/api/device/words/forget', {method: 'POST', body}); await rload(); toast(msg + ' Das Gerät setzt es beim nächsten Abgleich um.'); }
+  try { await api(dq('/api/device/words/forget'), {method: 'POST', body}); await rload(); toast(msg + ' Das Gerät setzt es beim nächsten Abgleich um.'); }
   catch (e) { toast('Löschen fehlgeschlagen.', true); }
 }
 $('wall').onclick = async () => {

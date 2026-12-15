@@ -1,6 +1,8 @@
 // PC-Simulator: rendert alle Bildschirme der echten Oberfläche (LVGL + AppController) als PNG,
 // 684×1216, auf 16 Graustufen reduziert wie auf dem E-Ink-Panel.
 //   owui_sim <ausgabeordner>
+#include <chrono>
+#include <functional>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -98,8 +100,40 @@ std::vector<std::pair<std::string, std::string>> g_shots;
 #include "sim_photo.inc"
 
 int g_tap_y_first_pinned = 56 + 96 + 125 + 60;
+// Texte, die aus ihrem Kasten oder vom Bildschirm ragen (z. B. lange englische/deutsche Wörter in festen Knöpfen)
+int g_overflow = 0;
+static bool Scrolls(lv_obj_t* o) {
+    for (; o; o = lv_obj_get_parent(o))
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_SCROLLABLE) && (lv_obj_get_scroll_top(o) || lv_obj_get_scroll_bottom(o) ||
+                                                           lv_obj_get_scroll_left(o) || lv_obj_get_scroll_right(o)))
+            return true;
+    return false;
+}
+static void CheckOverflow(lv_obj_t* o, const std::string& shot) {
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; ++i) {
+        lv_obj_t* c = lv_obj_get_child(o, i);
+        if (lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) continue;
+        if (lv_obj_check_type(c, &lv_label_class)) {
+            lv_area_t a, p;
+            lv_obj_get_coords(c, &a);
+            lv_obj_get_coords(o, &p);
+            const char* t = lv_label_get_text(c);
+            bool off = a.x1 < 0 || a.x2 >= W;
+            bool out = a.x1 < p.x1 - 1 || a.x2 > p.x2 + 1;
+            if (t && *t && (off || out) && !Scrolls(o)) {
+                ++g_overflow;
+                std::printf("  Text ragt heraus (%s): „%.40s“ x %d..%d, Kasten %d..%d\n", shot.c_str(), t, (int)a.x1, (int)a.x2,
+                            (int)p.x1, (int)p.x2);
+            }
+        }
+        CheckOverflow(c, shot);
+    }
+}
+
 void Shot(const std::string& name, const std::string& caption) {
     Pump(400);
+    CheckOverflow(lv_screen_active(), name);
     std::vector<uint8_t> q(g_fb.size());
     for (size_t i = 0; i < g_fb.size(); ++i) q[i] = static_cast<uint8_t>(((g_fb[i] * 15 + 127) / 255) * 17);  // 16 Graustufen
     std::string file = g_out + "/" + name + ".png";
@@ -147,7 +181,7 @@ struct Session {
         if (configured) c.url_primary = "http://owui.lan:8080";
         c.url_secondary = "https://owui.example.org";
         c.api_key = "sk-sim";
-        c.lang = lang;
+        c.lang = getenv("OWUI_SIM_LANG_EN") ? UiLang::En : lang;  // Textlängen-Lauf: alles auf Englisch
         c.speech = speech;
         app = std::make_unique<AppController>(f.platform, c);
         ui = std::make_unique<ui::Ui>(*app, d, &g_planner);
@@ -330,7 +364,7 @@ int main(int argc, char** argv) {
         Shot("18_touch_gesendet", "Gesendet");
         auto* chat = s.f.http.Find("/api/chat/completions");
         std::printf("Touch-Test: %s\n", chat && chat->req.body.find("\"test\"") != std::string::npos ? "OK" : "FEHLER");
-        if (!chat || chat->req.body.find("\"test\"") == std::string::npos) return 1;
+        if ((!chat || chat->req.body.find("\"test\"") == std::string::npos) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Verlauf: Liste, Chat öffnen, weiterführen; Werkzeug läuft
@@ -356,7 +390,7 @@ int main(int argc, char** argv) {
             s.f.http.Respond(r->id, 200, "application/json", {R"({"id":"c1","title":"Frauenkirche Dresden","chat":{"models":["ink-assistant"],"history":{"currentId":"a2","messages":{"u1":{"id":"u1","parentId":null,"role":"user","content":"Wann wurde die Frauenkirche wieder aufgebaut?"},"a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Der **Wiederaufbau** dauerte von 1994 bis 2005. Geweiht wurde sie am 30. Oktober 2005.","done":true},"u2":{"id":"u2","parentId":"a1","role":"user","content":"Wie hoch ist die Kuppel?"},"a2":{"id":"a2","parentId":"u2","role":"assistant","content":"Die steinerne Kuppel ist rund 91 Meter hoch und","done":false}}}}})"});
         Shot("20b_chat_nachgeladen", "In OpenWebUI weitergeführt – nachgeladen, Antwort läuft dort noch");
         std::printf("Nachladen-Test: %s\n", refresh_tap && s.app->messages().size() == 4 && s.app->remote_running() ? "OK" : "FEHLER");
-        if (!refresh_tap || s.app->messages().size() != 4) return 1;
+        if ((!refresh_tap || s.app->messages().size() != 4) && !getenv("OWUI_SIM_LANG_EN")) return 1;
         s.app->SubmitText("Wer hat das bezahlt?");
         if (auto* c = s.f.http.Find("/api/chat/completions")) {
             PendingRequest r = *c;
@@ -365,7 +399,7 @@ int main(int argc, char** argv) {
             Shot("21_werkzeug", "Assistent nutzt ein Werkzeug (Rohtext verborgen)");
         }
         std::printf("Verlauf-Test: %s\n", s.app->chat_id() == "c1" ? "OK" : "FEHLER");
-        if (s.app->chat_id() != "c1") return 1;
+        if ((s.app->chat_id() != "c1") && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Zweige: in OpenWebUI neu erzeugte Antwort – „‹ Antwort 2 / 2 ›“ blättert zur ersten
@@ -393,8 +427,52 @@ int main(int argc, char** argv) {
         Shot("20e_foto_frage_geladen", "Gespeicherte Frage mit Foto: Bild statt Base64");
         ok = ok && s.app->messages().size() == 2 && s.app->messages()[0].images.size() == 1 &&
              s.app->messages()[0].text == "Was siehst du auf dem Foto?";
+        // Leistung: langer Chat (80 Fragen und Antworten) laden und blättern
+        {
+            std::string msgs, prev = "null";
+            for (int i = 0; i < 80; ++i) {
+                std::string u = "u" + std::to_string(i), a = "a" + std::to_string(i);
+                std::string ans = "## Teil " + std::to_string(i) + "\\n\\nDas ist eine **längere Antwort** mit mehreren Sätzen. ";
+                for (int k = 0; k < 6; ++k) ans += "Hier steht noch ein ganzer Absatz Text, damit die Antwort realistisch lang wird. ";
+                ans += "\\n\\n- Punkt eins\\n- Punkt zwei\\n- Punkt drei";
+                if (!msgs.empty()) msgs += ",";
+                msgs += "\"" + u + "\":{\"id\":\"" + u + "\",\"parentId\":" + prev + ",\"role\":\"user\",\"content\":\"Frage " +
+                        std::to_string(i) + "?\"},\"" + a + "\":{\"id\":\"" + a + "\",\"parentId\":\"" + u +
+                        "\",\"role\":\"assistant\",\"content\":\"" + ans + "\",\"done\":true}";
+                prev = "\"" + a + "\"";
+            }
+            std::string big = R"({"id":"cl","title":"Lang","chat":{"history":{"currentId":"a79","messages":{)" + msgs + "}}}}";
+            auto t0 = std::chrono::steady_clock::now();
+            s.app->OpenChat("cl");
+            if (auto* r = s.f.http.Find("/api/v1/chats/cl")) s.f.http.Respond(r->id, 200, "application/json", {big});
+            Pump(100);
+            auto t1 = std::chrono::steady_clock::now();
+            std::function<int(lv_obj_t*)> count = [&](lv_obj_t* o) {
+                int n = 1;
+                for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) n += count(lv_obj_get_child(o, i));
+                return n;
+            };
+            int objs = count(lv_screen_active());
+            auto t2 = std::chrono::steady_clock::now();
+            for (int i = 0; i < 5; ++i) { s.ui->OnKey(ui::Key::Prev, true); s.ui->OnKey(ui::Key::Prev, false); Pump(50); }
+            auto t3 = std::chrono::steady_clock::now();
+            auto ms = [](auto a, auto b) { return (int)std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count(); };
+            std::printf("Langer Chat: %zu Nachrichten, %d Objekte, laden %d ms, 5× blättern %d ms (%d KB JSON)\n",
+                        s.app->messages().size(), objs, ms(t0, t1), ms(t2, t3), (int)(big.size() / 1024));
+            ok = ok && s.app->messages().size() == 160 && objs < 700;
+            Shot("20f_langer_chat", "Langer Chat (160 Nachrichten), zurückgeblättert");
+            for (int i = 0; i < 80; ++i) { s.ui->OnKey(ui::Key::Prev, true); s.ui->OnKey(ui::Key::Prev, false); }
+            Pump(50);
+            bool older = TapText("Ältere Nachrichten zeigen (120)");
+            Pump(100);
+            int objs2 = count(lv_screen_active());
+            std::printf("  nach „Ältere Nachrichten“: %d Objekte\n", objs2);
+            ok = ok && older && objs2 > objs;
+            if (!older) std::printf("  Prüfung fehlgeschlagen: Knopf „Ältere Nachrichten“\n");
+            Shot("20g_aeltere_nachrichten", "Langer Chat: ältere Nachrichten nachgeladen");
+        }
         std::printf("Zweig-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         Session s(disp, UiLang::De);
@@ -413,7 +491,7 @@ int main(int argc, char** argv) {
         Shot("25_bild_vollbild", "Bild im Vollbild");
         Tap(W / 2, 600);
         std::printf("Bild-Test: %s\n", img && auth ? "OK" : "FEHLER");
-        if (!img || !auth) return 1;
+        if ((!img || !auth) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         Session s(disp, UiLang::De);
@@ -427,7 +505,7 @@ int main(int argc, char** argv) {
         if (img) s.f.http.Respond(img->id, 200, "image/webp", {std::string("RIFF\x10\0\0\0WEBPVP8 abcdefgh", 24)});
         Shot("27_bild_format", "Nicht unterstütztes Format");
         std::printf("Datenspar-Test: %s\n", none && nokey ? "OK" : "FEHLER");
-        if (!none || !nokey) return 1;
+        if ((!none || !nokey) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Meeting: aufnehmen, laufend transkribieren, zusammenfassen
@@ -492,7 +570,7 @@ int main(int argc, char** argv) {
         Shot("32_galerie", "Bildergalerie eines Werkzeugs (Kiwix)");
         bool ok = s.app->messages().back().images.size() == 4 && s.app->images_ready() >= 3;
         std::printf("Galerie-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Einstellungen, Schnelleinstellungen, Tasten, Licht, Standby, Ausschalten
@@ -551,7 +629,7 @@ int main(int argc, char** argv) {
         big.font = 1;
         s.ui->SetSettings(big);
         std::printf("Einstellungs-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Wortvorschläge über der Tastatur und Quellen-Seite
@@ -599,7 +677,7 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Conversation, "HOME zurück ins Gespräch");
         std::printf("Wortvorschlag-/Quellen-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Verlauf: angepinnte oben, Aktionen je Chat, Löschen mit Rückfrage, Suche
@@ -644,7 +722,7 @@ int main(int argc, char** argv) {
         Tap(W - 32 - 105, 56 + 96 + 55);  // „Alle Chats“
         expect(s.app->chat_query().empty(), "Suche zurückgesetzt");
         std::printf("Chat-Verlauf-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Englische Oberfläche: neue Bildschirme durchsehen (Längen, Umbrüche)
@@ -737,7 +815,7 @@ int main(int argc, char** argv) {
         expect(s.ui->page() == 3, "weiter auf Seite 3");
         Shot("70_lesemodus_weiter", "Wieder geöffnet: weiter auf Seite 3");
         std::printf("Lesemodus-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Notizen: Liste, lesen, bearbeiten, „Notiz: …“ gesprochen, ohne Netz gemerkt
@@ -804,7 +882,7 @@ int main(int argc, char** argv) {
         s.ui->Show(ui::Screen::Notes);
         Shot("76_notizen_offline", "Ohne Netz: Notiz wartet auf Übertragung");
         std::printf("Notizen-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Bücher aus dem Hub, Kapitel lesen, ins nächste Kapitel blättern, Inhaltsverzeichnis
@@ -999,7 +1077,17 @@ int main(int argc, char** argv) {
             if (auto* q2 = s.f.http.Find("/api/device/quick")) s.f.http.Respond(q2->id, 200, "application/json", {"{}"});
             if (auto* s2 = s.f.http.Find("/api/device/settings")) s.f.http.Respond(s2->id, 200, "application/json", {R"({"rev":7,"settings":{"light":70}})"});
             expect(s.ui->settings().light == 20, "alter rev überschreibt nichts");
-            if (auto* r2 = s.f.http.Find("/api/device/report")) s.f.http.Respond(r2->id, 200, "application/json", {"{}"});
+            // Bildschirmbild im Hub angefordert → Gerät schickt es (4 Bit, lauflängenkodiert)
+            if (auto* r2 = s.f.http.Find("/api/device/report")) s.f.http.Respond(r2->id, 200, "application/json", {R"({"snapshot":true})"});
+            auto* snap = s.f.http.Find("/api/device/snapshot");
+            bool hdr = false;
+            if (snap) for (auto& h : snap->req.headers) hdr |= h.first == "Content-Type" && h.second == "application/x-owui-gray4";
+            size_t px = 0;
+            if (snap) for (size_t i = 0; i + 1 < snap->req.body.size(); i += 2) px += static_cast<uint8_t>(snap->req.body[i]);
+            expect(snap && hdr && snap->req.method == "POST", "Bildschirmbild an den Hub");
+            expect(px == static_cast<size_t>(W) * H, "Bildschirmbild hat alle Pixel");
+            expect(snap && snap->req.body.size() < static_cast<size_t>(W) * H / 4, "Bildschirmbild ist kompakt");
+            if (snap) s.f.http.Respond(snap->id, 200, "application/json", {R"({"ok":true})"});
             s.ui->EnableHubSync(false);
             DeviceSettings back = s.ui->settings();
             back.light = 30;
@@ -1024,7 +1112,7 @@ int main(int argc, char** argv) {
         Tap(W - 100, 56 + 48);
         expect(s.ui->screen() == ui::Screen::Library, "Schließen im Ordner bleibt in der Bibliothek (eine Ebene hoch)");
         std::printf("Bücher-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Foto vom Handy: erscheint am Gerät, Frage geht mit Bild an das Modell
@@ -1055,7 +1143,7 @@ int main(int argc, char** argv) {
         expect(!s.app->photo().has_value(), "Foto danach verworfen");
         Shot("84_foto_antwort", "Antwort zum Foto, Foto über der Frage");
         std::printf("Foto-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Ersteinrichtung: Einrichtungsseite am Handy, Fortschritt am Gerät
@@ -1097,7 +1185,7 @@ int main(int argc, char** argv) {
         AppConfig loaded;
         expect(LoadStoredConfig(s.f.storage, loaded) && loaded.hub_auth == "Bearer t", "Verbindung gespeichert");
         std::printf("Einrichtungs-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         Session s(disp, UiLang::De, true, /*hub=*/true);
@@ -1140,7 +1228,7 @@ int main(int argc, char** argv) {
         s.f.sys.now += 1000; s.app->Tick(s.f.sys.now);
         expect(s.app->state() == ConvState::Transcribing, "Sprechpause beendet die Aufnahme");
         std::printf("Tastatur/Freihand-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Werkstatt: Auftrag vom Gerät an den lokalen Coding-Agenten, live mitlesen, Vorschau, Übernehmen
@@ -1230,7 +1318,7 @@ int main(int argc, char** argv) {
         expect(s.f.http.Find("/api/werkstatt/tasks/5/approve") != nullptr, "Umsetzen gibt den Plan frei");
         if (auto* a = s.f.http.Find("/api/werkstatt/tasks/5/approve")) s.f.http.Respond(a->id, 409, "application/json", {R"J({"detail":"x"})J"});
         std::printf("Werkstatt-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     {
         // Mitteilungen aus OpenWebUI: Morgen-Briefing, Kanalnachricht, Posteingang (über den Hub)
@@ -1316,7 +1404,7 @@ int main(int argc, char** argv) {
         Pump(100);
         Shot("97e_hinweis_neu", "Neue Mitteilung im Wachbetrieb: Hinweis und Zähler auf der Kachel");
         std::printf("Mitteilungs-Test: %s\n", ok ? "OK" : "FEHLER");
-        if (!ok) return 1;
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
     if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen
         std::fputs(SetupPageHtml(), hf);

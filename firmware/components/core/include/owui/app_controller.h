@@ -211,7 +211,8 @@ public:
     bool has_hub() const { return !cfg_.hub_url.empty(); }
     // Einfache Hub-Anfrage für den Abgleich (Ui: TickHubSync). status 0 = keine Verbindung.
     void HubCall(const char* method, const std::string& path, std::string body,
-                 std::function<void(int status, std::string& resp)> done);
+                 std::function<void(int status, std::string& resp)> done,
+                 std::vector<std::pair<std::string, std::string>> headers = {});  // ohne: JSON
     struct Chapter { std::string book_id; int index = -1; std::string text; bool loading = false, failed = false; };
     const Chapter& chapter() const { return chapter_; }
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }

@@ -2,6 +2,34 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.26.0] – 2026-12-15
+
+### Neu
+- **Hub-Abgleich am echten Gerät:** alle 5 Minuten (und kurz nach dem Aufwachen) holt das Gerät Schnellstart-Kacheln
+  und Einstellungen aus dem Hub und meldet Version, Wörter und Zustand. Bisher konnte das nur das virtuelle Gerät.
+- **Vorlesen unter jeder Antwort**, auch in wieder geöffneten Chats.
+- **Suchen am Start:** neben *Alle Chats →* öffnet **Suchen …** direkt die Chat-Suche.
+- **Mehrere Fragen ohne Netz:** bis zu fünf getippte Fragen warten und gehen der Reihe nach ab.
+- **Buch: Merken und Fragen.** *Merken* hält die Seite als Markierung fest (unter *Inhalt*, antippen springt hin) und
+  legt eine Notiz mit dem Zitat an. *Fragen* stellt eine Frage zur aktuellen Seite, mit dem Seitentext als Kontext.
+- **Hub: Akkuverlauf** der letzten 7 Tage als Linie im Gerätezustand.
+- **Hub: Bildschirm anfordern.** Das Gerät schickt beim nächsten Abgleich ein Bild seines Bildschirms (echtes Gerät
+  als 4-Bit-Graustufen, virtuelles als PNG). Ohne Anforderung nimmt der Hub kein Bild an.
+- **Hub: mehrere Geräte.** Zustand, Akku, Bildschirm, Einstellungen und Wörter getrennt je Gerät, mit Geräteauswahl.
+
+### Verbessert
+- **Lange Chats:** das Gerät baut nur die letzten 40 Nachrichten auf, ältere auf Wunsch („Ältere Nachrichten zeigen“).
+  Ein Chat mit 160 Nachrichten braucht damit rund ein Viertel der Bildschirmobjekte und lädt etwa siebenmal schneller.
+- Englisch: „Chapter 2 · Page 1“.
+
+### Intern
+- `WantsSnapshot`, `EncodeGray4Rle` (core/hub_sync); `AppController::HubCall`; `ui_hubsync.cc`.
+- `ReportStatus.queued` ist jetzt die Anzahl wartender Fragen (der Hub nimmt von älterer Firmware weiter wahr/falsch).
+- Sim prüft bei jedem Bild, ob Texte aus ihrem Kasten ragen; ein Lauf mit `OWUI_SIM_LANG_EN=1` zeigt alle Szenen auf
+  Englisch (116 Bildschirme, nichts ragt heraus). Neue Szenen: langer Chat, ältere Nachrichten, Markierungen,
+  Buchfrage, Vorlesen.
+- Tests: `MultiDeviceTest` (Hub), Bildschirmbild nur nach Anforderung, `ui.cjs` (Akkuverlauf, Bild, Geräteauswahl).
+
 ## [0.25.1] – 2026-12-15
 
 ### Neu

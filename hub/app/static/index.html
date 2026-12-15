@@ -51,11 +51,19 @@
     <!-- Gerät -->
     <section id="s-geraet" data-section hidden>
       <header class="page-head"><div><h1>Gerät</h1><p id="devinfo">Einstellungen, Schnellstart-Kacheln und eigene Wörter. Das Gerät übernimmt Änderungen beim nächsten Abgleich.</p></div>
-        <div class="seg" role="tablist" data-tabs="geraet"><button role="tab" data-t="einstellungen">Einstellungen</button><button role="tab" data-t="schnellstart">Schnellstart</button><button role="tab" data-t="woerter">Eigene Wörter</button></div></header>
+        <div class="seg" role="tablist" data-tabs="geraet"><button role="tab" data-t="einstellungen">Einstellungen</button><button role="tab" data-t="schnellstart">Schnellstart</button><button role="tab" data-t="woerter">Eigene Wörter</button></div>
+        <label class="field" id="devselw" hidden><span>Gerät</span><select class="input" id="devsel" aria-label="Gerät auswählen"></select></label></header>
 
       <div data-tab="einstellungen">
         <div class="card"><div class="card-head"><h2>Zustand <span class="sub" id="dst-at">wie zuletzt gemeldet</span></h2></div>
-          <dl class="kv" id="dstatus"><dt>Gerät</dt><dd>hat noch nichts gemeldet</dd></dl></div>
+          <div class="grid cols-2">
+            <dl class="kv" id="dstatus"><dt>Gerät</dt><dd>hat noch nichts gemeldet</dd></dl>
+            <div><div class="sub" id="dbat-h">Akku, letzte 7 Tage</div><div id="dbat" class="spark"></div></div>
+          </div></div>
+        <div class="card"><div class="card-head"><h2>Bildschirm <span class="sub" id="dshot-at">noch kein Bild</span></h2>
+            <button class="btn" id="dshot">Bildschirm anfordern</button></div>
+          <p class="sub" id="dshot-info">Das Gerät schickt beim nächsten Abgleich ein Bild seines Bildschirms, das kann bis zu 5 Minuten dauern. Es schickt nur auf Anforderung von hier.</p>
+          <img id="dshot-img" alt="Bildschirm des Geräts" hidden style="max-width:342px;width:100%;border:1px solid var(--line,#ddd);border-radius:8px;image-rendering:auto"></div>
         <div class="grid cols-2">
           <div class="card"><div class="card-head"><h2>Anzeige &amp; Licht</h2></div>
             <div class="stack">

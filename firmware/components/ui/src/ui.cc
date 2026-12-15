@@ -460,6 +460,8 @@ void Ui::Impl::Build() {
     list.obj = nullptr;
     pager.obj = nullptr;
     msg_views.clear();
+    msg_first = -1;
+    older_btn = nullptr;
     img_views.clear();
     mt_time = mt_status = mt_progress = mt_text = nullptr;
     tail = nullptr;

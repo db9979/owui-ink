@@ -317,6 +317,7 @@ enum class StrId : unsigned {
     BookMarked,
     BookMarks,
     BookMarkWhere,
+    OlderMessages,
     Count  // muss letzter Eintrag bleiben
 };
 

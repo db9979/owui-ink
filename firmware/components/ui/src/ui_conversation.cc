@@ -351,13 +351,59 @@ void Ui::Impl::RenderMessages() {
     // Nicht mehr passende Ansichten ab der ersten Abweichung entfernen
     size_t keep = 0;
     while (keep < msg_views.size() && keep < msgs.size() && msg_views[keep].key == MsgKey(msgs[keep])) ++keep;
-    for (size_t i = keep; i < msg_views.size(); ++i) lv_obj_delete(msg_views[i].obj);
+    if (older_more) {
+        keep = 0;  // „Ältere Nachrichten“: ab dem neuen Anfang aufbauen
+        older_more = false;
+    } else if (keep == 0 || msg_first < 0) {
+        // Neu aufgebaut (Chat geöffnet): lange Chats nur ab den letzten Nachrichten
+        msg_first = msgs.size() > static_cast<size_t>(kShownMessages) ? static_cast<int>(msgs.size()) - kShownMessages : 0;
+        keep = 0;
+    } else if (keep < static_cast<size_t>(msg_first)) {
+        keep = 0;  // Änderung vor dem gezeigten Bereich (anderer Zweig): alles neu
+    }
+    for (size_t i = keep; i < msg_views.size(); ++i)
+        if (msg_views[i].obj) lv_obj_delete(msg_views[i].obj);
     msg_views.resize(keep);
     if (followups) { lv_obj_delete(followups); followups = nullptr; followups_key.clear(); }
+    if (keep == 0 && older_btn) { lv_obj_delete(older_btn); older_btn = nullptr; }
+    if (keep == 0 && msg_first > 0) {
+        char t[64];
+        std::snprintf(t, sizeof t, Tr(StrId::OlderMessages), msg_first);
+        older_btn = Button(content, t, false, kW - 2 * kPadX, 60);
+        lv_obj_move_to_index(older_btn, 0);
+        OnClick(older_btn, [this] {
+            lv_obj_add_flag(older_btn, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_delete_async(older_btn);  // wir sind gerade in seinem Klick-Ereignis
+            older_btn = nullptr;
+            int old_first = msg_first;
+            msg_first = msg_first > kShownMessages ? msg_first - kShownMessages : 0;
+            for (auto& v : msg_views)
+                if (v.obj) lv_obj_delete(v.obj);
+            msg_views.clear();
+            older_more = true;
+            follow_anchor = false;
+            RenderMessages();  // baut ab der neuen ersten Nachricht auf
+            // Weiter rückwärts lesen: die Seite direkt vor der bisher ersten Nachricht zeigen
+            if (old_first < static_cast<int>(msg_views.size()) && msg_views[old_first].obj) {
+                lv_obj_update_layout(content);
+                lv_area_t q, area;
+                lv_obj_get_coords(msg_views[old_first].obj, &q);
+                lv_obj_get_content_coords(content, &area);
+                int y = lv_obj_get_scroll_y(content) + (q.y1 - area.y1) - lv_obj_get_content_height(content);
+                pager.ScrollTo(y > 0 ? y : 0);
+            }
+            UpdatePage();
+            RequestFull();
+        });
+    }
 
     std::string new_user_id;
     for (size_t i = keep; i < msgs.size(); ++i) {
         const UiMessage& m = msgs[i];
+        if (static_cast<int>(i) < msg_first) {   // ältere Nachricht: nicht aufbauen
+            msg_views.push_back({MsgKey(m), nullptr});
+            continue;
+        }
         lv_obj_t* box = Box(content);
         lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
         SetFlexCol(box, 10);
@@ -478,7 +524,7 @@ void Ui::Impl::UpdateTail(bool new_anchor) {
     }
     lv_obj_move_to_index(tail, -1);
     lv_obj_set_height(tail, 0);
-    if (anchor_idx < 0) return;
+    if (anchor_idx < 0 || !msg_views[anchor_idx].obj) return;
     lv_obj_update_layout(content);
     // Scrollposition, bei der die Frage genau am oberen Rand des Inhaltsbereichs steht
     lv_area_t q, area;

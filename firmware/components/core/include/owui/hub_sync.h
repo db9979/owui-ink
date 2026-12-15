@@ -34,13 +34,20 @@ struct ReportStatus {
     std::string screen;  // z. B. "conversation", "reader"
     std::string chat;    // Titel des offenen Chats
     std::string book;    // zuletzt gelesenes Buch
-    bool queued = false; // Frage wartet aufs Netz
+    int queued = 0;      // Fragen, die aufs Netz warten
 };
 
 // {"version":…,"settings":{…},"words":[["Wort",n],…],"pairs":n[,"status":{…}]}
 // model: gewählter Assistent (steht in "settings", damit der Hub ihn anzeigen und beibehalten kann)
 std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words,
                              std::string_view model = {}, const ReportStatus* status = nullptr);
+
+// Antwort auf den Bericht: soll das Gerät ein Bild des Bildschirms schicken? ({"snapshot":true})
+bool WantsSnapshot(std::string_view report_response);
+
+// Bildschirm für den Hub: 8-Bit-Graustufen → 4 Bit, lauflängenkodiert als Paare (Anzahl 1–255, Wert 0–15).
+// Der Hub macht daraus ein PNG (POST /api/device/snapshot, Content-Type application/x-owui-gray4).
+std::string EncodeGray4Rle(const uint8_t* l8, int w, int h, int stride);
 
 struct ForgetRequest {
     std::vector<std::string> words;

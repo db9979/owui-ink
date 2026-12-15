@@ -36,7 +36,11 @@ struct Ui::Impl {
     };
     lv_obj_t* content = nullptr;
     Pager pager;
-    std::vector<MsgView> msg_views;
+    std::vector<MsgView> msg_views;   // eine je Nachricht; obj == nullptr: (noch) nicht gezeigt
+    static constexpr int kShownMessages = 40;  // lange Chats: nur die letzten Nachrichten aufbauen (Speicher, Tempo)
+    int msg_first = -1;                // erste gezeigte Nachricht; -1 = beim nächsten Aufbau festlegen
+    lv_obj_t* older_btn = nullptr;
+    bool older_more = false;           // „Ältere Nachrichten“ getippt: msg_first nicht neu festlegen
     lv_obj_t* followups = nullptr;
     lv_obj_t* tail = nullptr;   // Leerraum am Ende, damit eine neue Frage oben auf der Seite stehen kann
     int anchor_idx = -1;        // Ansicht der aktuellen Frage
@@ -234,6 +238,7 @@ struct Ui::Impl {
     void TickHubSync();
     ReportStatus CurrentStatus() const;
     void SetSettingsFromHub(const DeviceSettings& s);
+    void SendSnapshot();
     void KeyShort(Key k);
     void KeyLong(Key k);
     void Rebuild();  // gleiche Seite neu, Blätterstand bleibt

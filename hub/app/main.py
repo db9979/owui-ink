@@ -48,6 +48,21 @@ QUICK_FILE = DATA_DIR / "settings" / "quick.json"
 QUICK_MAX, QUICK_LABEL_MAX, QUICK_PROMPT_MAX = 8, 40, 1000
 DEVICE_SETTINGS_FILE = DATA_DIR / "settings" / "device.json"   # im Hub gewünschte Einstellungen
 DEVICE_REPORT_FILE = DATA_DIR / "settings" / "report.json"     # letzter Bericht des Geräts
+# Mehrere Geräte: das erste (bzw. das virtuelle) nutzt die Dateien oben, gekoppelte Geräte eigene je Geräte-ID.
+BATTERY_KEEP_S = 7 * 86400
+SNAPSHOT_MAX_BYTES = 4 << 20
+
+
+def _dev_file(base: Path, dev: str) -> Path:
+    return base if not dev else base.with_name(f"{base.stem}-{dev}{base.suffix}")
+
+
+def _battery_file(dev: str) -> Path:
+    return _dev_file(DATA_DIR / "settings" / "battery.json", dev)
+
+
+def _snapshot_file(dev: str) -> Path:
+    return _dev_file(DATA_DIR / "settings" / "snapshot.png", dev)
 # Wertebereiche wie DeviceSettings::Clamp (device_settings.cc)
 DEVICE_SETTING_RANGES = {"volume": (0, 100), "light": (0, 100), "warmth": (0, 100),
                          "light_off_s": (0, 3600), "font": (0, 2), "sleep_min": (0, 240),
@@ -125,6 +140,24 @@ def _device_token_ok(header: str, path: str) -> bool:
         return False
     digest = hashlib.sha256(header[7:].strip().encode()).hexdigest()
     return any(hmac.compare_digest(digest, d.get("token_sha256", "")) for d in _devices())
+
+
+def _device_id(request: Request) -> str:
+    """Welches Gerät: aus dem Gerätetoken (gekoppelt), sonst ?device=<id> aus der Hub-Seite, sonst das erste."""
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Bearer "):
+        digest = hashlib.sha256(auth[7:].strip().encode()).hexdigest()
+        for d in _devices():
+            if hmac.compare_digest(digest, d.get("token_sha256", "")):
+                return _first_or(str(d.get("id", "")))
+    q = request.query_params.get("device", "")
+    return q if re.fullmatch(r"[0-9a-f]{12}", q) else ""
+
+
+def _first_or(dev: str) -> str:
+    """Das zuerst gekoppelte Gerät behält die bisherigen Dateien (keine Umstellung für bestehende Hubs)."""
+    devs = _devices()
+    return "" if devs and devs[0].get("id") == dev else dev
 
 
 @app.middleware("http")
@@ -499,11 +532,13 @@ def _clean_status(raw) -> dict:
     if not isinstance(raw, dict):
         return {}
     out = {}
-    for k, lo, hi in (("battery", -1, 100), ("wifi", 0, 4)):
+    if isinstance(raw.get("queued"), bool):   # ältere Firmware: wahr/falsch
+        raw = {**raw, "queued": int(raw["queued"])}
+    for k, lo, hi in (("battery", -1, 100), ("wifi", 0, 4), ("queued", 0, 99)):
         v = raw.get(k)
         if isinstance(v, int) and not isinstance(v, bool):
             out[k] = max(lo, min(hi, v))
-    for k in ("charging", "docked", "online", "queued"):
+    for k in ("charging", "docked", "online"):
         if isinstance(raw.get(k), bool):
             out[k] = raw[k]
     for k in ("screen", "chat", "book"):
@@ -523,10 +558,10 @@ async def _json_body(request: Request):
 
 
 @app.get("/api/device/settings")
-def get_device_settings():
+def get_device_settings(request: Request):
     """Einstellungen, die das Gerät übernehmen soll. Das Gerät übernimmt nur einen neueren rev
     (hub_sync.cc); was danach am Gerät eingestellt wird, gilt bis zur nächsten Änderung im Hub."""
-    d = _read_json(DEVICE_SETTINGS_FILE, {})
+    d = _read_json(_dev_file(DEVICE_SETTINGS_FILE, _device_id(request)), {})
     rev = d.get("rev") if isinstance(d.get("rev"), int) else 0
     settings = _clean_settings(d.get("settings"))
     return {"rev": rev, "settings": settings or None}
@@ -537,13 +572,14 @@ async def put_device_settings(request: Request):
     settings = _clean_settings(await _json_body(request))
     if not settings:
         raise HTTPException(400, "Keine gültige Einstellung")
-    old = _read_json(DEVICE_SETTINGS_FILE, {})
+    dev = _device_id(request)
+    old = _read_json(_dev_file(DEVICE_SETTINGS_FILE, dev), {})
     rev = (old.get("rev") if isinstance(old.get("rev"), int) else 0) + 1
     # Was das Gerät zuletzt gemeldet hat, ist die Grundlage; die Änderung kommt obendrauf.
-    report = _read_json(DEVICE_REPORT_FILE, {})
+    report = _read_json(_dev_file(DEVICE_REPORT_FILE, dev), {})
     base = _clean_settings(report.get("settings")) or _clean_settings(old.get("settings"))
     merged = {**base, **settings}
-    _write_json(DEVICE_SETTINGS_FILE, {"rev": rev, "settings": merged})
+    _write_json(_dev_file(DEVICE_SETTINGS_FILE, dev), {"rev": rev, "settings": merged})
     return {"rev": rev, "settings": merged}
 
 
@@ -563,7 +599,8 @@ async def device_report(request: Request):
     body = await _json_body(request)
     if not isinstance(body, dict):
         raise HTTPException(400, "Erwartet ein Objekt")
-    old = _read_json(DEVICE_REPORT_FILE, {})
+    dev = _device_id(request)
+    old = _read_json(_dev_file(DEVICE_REPORT_FILE, dev), {})
     forget = [w for w in old.get("forget", []) if isinstance(w, str)]
     forget_all = old.get("forget_all") is True
     report = {"version": str(body.get("version") or "")[:32],
@@ -571,24 +608,133 @@ async def device_report(request: Request):
               "words": _clean_words(body.get("words")),
               "pairs": body.get("pairs") if isinstance(body.get("pairs"), int) else 0,
               "status": _clean_status(body.get("status")),
-              "at": int(time.time()), "forget": [], "forget_all": False}
+              "at": int(time.time()), "forget": [], "forget_all": False,
+              "want_snapshot": old.get("want_snapshot") is True}
     # Bis das Gerät die Löschung umgesetzt hat, die Wörter im Hub nicht wieder anzeigen.
     if forget_all:
         report["words"], report["pairs"] = [], 0
     folded = {w.casefold() for w in forget}
     report["words"] = [w for w in report["words"] if w[0].casefold() not in folded]
-    _write_json(DEVICE_REPORT_FILE, report)
-    return {"forget": forget, "forget_all": forget_all}
+    _write_json(_dev_file(DEVICE_REPORT_FILE, dev), report)
+    _battery_add(dev, report["status"], report["at"])
+    return {"forget": forget, "forget_all": forget_all, "snapshot": report["want_snapshot"]}
+
+
+def _battery_add(dev: str, st: dict, at: int) -> None:
+    """Akkuverlauf: ein Punkt je Bericht (höchstens alle 4 Minuten, außer der Wert ändert sich), 7 Tage."""
+    pct = st.get("battery")
+    if not isinstance(pct, int) or pct < 0:
+        return
+    pts = _read_json(_battery_file(dev), [])
+    pts = [p for p in pts if isinstance(p, list) and len(p) == 3 and p[0] > at - BATTERY_KEEP_S]
+    if pts and at - pts[-1][0] < 240 and pts[-1][1] == pct:
+        return
+    pts.append([at, pct, 1 if st.get("charging") or st.get("docked") else 0])
+    _write_json(_battery_file(dev), pts[-3000:])
+
+
+@app.get("/api/device/battery")
+def device_battery(request: Request):
+    return {"points": _read_json(_battery_file(_device_id(request)), [])}
+
+
+@app.post("/api/device/snapshot/request")
+def snapshot_request(request: Request):
+    """Hub-Seite: beim nächsten Abgleich ein Bild des Bildschirms schicken lassen."""
+    _require_header(request)
+    f = _dev_file(DEVICE_REPORT_FILE, _device_id(request))
+    r = _read_json(f, {})
+    r["want_snapshot"] = True
+    _write_json(f, r)
+    return {"ok": True}
+
+
+def _gray4_png(data: bytes, w: int, h: int) -> bytes:
+    """Gerät: 4 Bit Graustufen, lauflängenkodiert (Paare Anzahl, Wert 0–15) → PNG."""
+    px = bytearray()
+    for i in range(0, len(data) - 1, 2):
+        n, v = data[i], data[i + 1] & 0x0F
+        px.extend(bytes([v * 17]) * n)
+        if len(px) > w * h:
+            break
+    if len(px) < w * h:
+        raise HTTPException(400, "Bild unvollständig")
+    from PIL import Image  # nur hier gebraucht
+    out = io.BytesIO()
+    Image.frombytes("L", (w, h), bytes(px[: w * h])).save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+@app.post("/api/device/snapshot")
+async def snapshot_upload(request: Request):
+    if request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")
+    dev = _device_id(request)
+    rf = _dev_file(DEVICE_REPORT_FILE, dev)
+    if _read_json(rf, {}).get("want_snapshot") is not True:
+        raise HTTPException(409, "Kein Bild angefordert")   # Bildschirmbilder nur auf Anforderung im Hub
+    data = await request.body()
+    if len(data) > SNAPSHOT_MAX_BYTES:
+        raise HTTPException(413, "Bild zu groß")
+    ctype = request.headers.get("content-type", "")
+    if ctype.startswith("image/png"):
+        if not data.startswith(b"\x89PNG"):
+            raise HTTPException(400, "Kein PNG")
+        png = data
+    elif ctype.startswith("application/x-owui-gray4"):
+        try:
+            w, h = int(request.headers.get("x-width", "0")), int(request.headers.get("x-height", "0"))
+        except ValueError:
+            raise HTTPException(400, "Breite/Höhe fehlt")
+        if not (0 < w <= 2048 and 0 < h <= 2048):
+            raise HTTPException(400, "Breite/Höhe ungültig")
+        png = _gray4_png(data, w, h)
+    else:
+        raise HTTPException(415, "Erwartet PNG oder Graustufen")
+    f = _snapshot_file(dev)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(png)
+    r = _read_json(rf, {})
+    r["want_snapshot"] = False
+    r["snapshot_at"] = int(time.time())
+    _write_json(rf, r)
+    return {"ok": True}
+
+
+@app.get("/api/device/snapshot.png")
+def snapshot_get(request: Request):
+    f = _snapshot_file(_device_id(request))
+    if not f.exists():
+        raise HTTPException(404, "Noch kein Bild")
+    return Response(f.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/devices")
+def devices_overview():
+    """Hub-Seite: alle Geräte mit letztem Bericht (das erste bzw. virtuelle unter der ID "")."""
+    out = []
+    devs = _devices()
+    first_name = devs[0].get("name") if devs else "Virtuelles Gerät"
+    entries = [("", first_name)] + [(d.get("id", ""), d.get("name", "")) for d in devs[1:]]
+    for dev, name in entries:
+        r = _read_json(_dev_file(DEVICE_REPORT_FILE, dev), None)
+        if dev and not isinstance(r, dict):
+            r = None
+        out.append({"id": dev, "name": name, "seen": isinstance(r, dict) and bool(r.get("at")),
+                    "at": r.get("at", 0) if isinstance(r, dict) else 0,
+                    "version": r.get("version", "") if isinstance(r, dict) else ""})
+    return {"devices": out}
 
 
 @app.get("/api/device/report")
-def get_device_report():
-    r = _read_json(DEVICE_REPORT_FILE, None)
+def get_device_report(request: Request):
+    r = _read_json(_dev_file(DEVICE_REPORT_FILE, _device_id(request)), None)
     if not isinstance(r, dict):
         return {"seen": False}
     return {"seen": True, "version": r.get("version", ""), "settings": r.get("settings") or {},
             "words": r.get("words") or [], "pairs": r.get("pairs", 0), "at": r.get("at", 0),
             "status": r.get("status") or {},
+            "want_snapshot": r.get("want_snapshot") is True, "snapshot_at": r.get("snapshot_at", 0),
             "pending": len(r.get("forget") or []) + (1 if r.get("forget_all") else 0)}
 
 
@@ -597,7 +743,8 @@ async def forget_words(request: Request):
     body = await _json_body(request)
     if not isinstance(body, dict):
         raise HTTPException(400, "Erwartet ein Objekt")
-    r = _read_json(DEVICE_REPORT_FILE, {})
+    rf = _dev_file(DEVICE_REPORT_FILE, _device_id(request))
+    r = _read_json(rf, {})
     if not isinstance(r, dict):
         r = {}
     if body.get("all") is True:
@@ -607,7 +754,7 @@ async def forget_words(request: Request):
         folded = {w.casefold() for w in words}
         r["words"] = [w for w in r.get("words") or [] if w[0].casefold() not in folded]
         r["forget"] = list(dict.fromkeys((r.get("forget") or []) + words))[:500]
-    _write_json(DEVICE_REPORT_FILE, r)
+    _write_json(rf, r)
     return {"ok": True, "pending": len(r.get("forget") or []) + (1 if r.get("forget_all") else 0)}
 
 

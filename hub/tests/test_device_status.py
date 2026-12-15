@@ -1,4 +1,7 @@
 """Gerätebericht: Zustand für die Statusanzeige, Startbildschirm-Einstellungen."""
+import hashlib
+import io
+import json
 import os
 import sys
 import tempfile
@@ -51,6 +54,83 @@ class DeviceStatusTest(unittest.TestCase):
     def test_old_report_without_status(self):
         self.c.post("/api/device/report", headers=H, json={"version": "0.20.0", "settings": {}, "words": []})
         self.assertEqual(self.c.get("/api/device/report", headers=H).json()["status"], {})
+
+
+class MultiDeviceTest(unittest.TestCase):
+    def setUp(self):
+        self.saved = main.HUB_PASSWORD
+        main.HUB_PASSWORD = ""
+        self.c = TestClient(main.app)
+        devs = [{"id": "aaaaaaaaaaaa", "name": "Erstes", "created": 1,
+                 "token_sha256": hashlib.sha256(b"tok-a").hexdigest()},
+                {"id": "bbbbbbbbbbbb", "name": "Zweites", "created": 2,
+                 "token_sha256": hashlib.sha256(b"tok-b").hexdigest()}]
+        main.DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        main.DEVICES_FILE.write_text(json.dumps(devs))
+        main._devices_cache["mtime"] = None
+
+    def tearDown(self):
+        main.HUB_PASSWORD = self.saved
+        main.DEVICES_FILE.unlink(missing_ok=True)
+        main._devices_cache["mtime"] = None
+
+    def report(self, tok, pct, version="0.26.0"):
+        return self.c.post("/api/device/report", headers={**H, "Authorization": "Bearer " + tok},
+                           json={"version": version, "settings": {}, "words": [], "status": {"battery": pct}})
+
+    def test_separate_reports_and_settings(self):
+        self.report("tok-a", 80, "0.26.0")
+        self.report("tok-b", 40, "0.25.0")
+        first = self.c.get("/api/device/report", headers=H).json()  # erstes Gerät: bisherige Dateien
+        second = self.c.get("/api/device/report?device=bbbbbbbbbbbb", headers=H).json()
+        self.assertEqual(first["status"]["battery"], 80)
+        self.assertEqual(second["status"]["battery"], 40)
+        self.c.put("/api/device/settings?device=bbbbbbbbbbbb", headers=H, json={"light": 10})
+        b = self.c.get("/api/device/settings", headers={**H, "Authorization": "Bearer tok-b"}).json()
+        a = self.c.get("/api/device/settings", headers={**H, "Authorization": "Bearer tok-a"}).json()
+        self.assertEqual(b["settings"]["light"], 10)
+        self.assertNotEqual((a.get("settings") or {}).get("light"), 10)
+        names = [d["name"] for d in self.c.get("/api/devices", headers=H).json()["devices"]]
+        self.assertEqual(names, ["Erstes", "Zweites"])
+
+    def test_battery_history(self):
+        main._battery_file("bbbbbbbbbbbb").unlink(missing_ok=True)
+        self.report("tok-b", 50)
+        self.report("tok-b", 50)  # gleich und kurz danach: kein neuer Punkt
+        self.report("tok-b", 49)
+        pts = self.c.get("/api/device/battery?device=bbbbbbbbbbbb", headers=H).json()["points"]
+        self.assertEqual([p[1] for p in pts], [50, 49])
+
+    def test_snapshot_roundtrip(self):
+        self.assertEqual(self.c.post("/api/device/snapshot/request?device=bbbbbbbbbbbb", headers=H).status_code, 200)
+        r = self.report("tok-b", 70)
+        self.assertTrue(r.json()["snapshot"])
+        # 4×2 Pixel: 6× weiß (15), 2× schwarz (0)
+        body = bytes([6, 15, 2, 0])
+        up = self.c.post("/api/device/snapshot", content=body,
+                         headers={**H, "Authorization": "Bearer tok-b", "Content-Type": "application/x-owui-gray4",
+                                  "X-Width": "4", "X-Height": "2"})
+        self.assertEqual(up.status_code, 200, up.text)
+        png = self.c.get("/api/device/snapshot.png?device=bbbbbbbbbbbb", headers=H)
+        self.assertEqual(png.status_code, 200)
+        from PIL import Image
+        im = Image.open(io.BytesIO(png.content))
+        self.assertEqual(im.size, (4, 2))
+        self.assertEqual(im.getpixel((0, 0)), 255)
+        self.assertEqual(im.getpixel((3, 1)), 0)
+        self.assertFalse(self.report("tok-b", 70).json()["snapshot"])
+        bad = self.c.post("/api/device/snapshot", content=b"xx",
+                          headers={**H, "Authorization": "Bearer tok-b", "Content-Type": "image/png"})
+        self.assertEqual(bad.status_code, 409)   # ohne Anforderung nimmt der Hub kein Bild an
+        self.c.post("/api/device/snapshot/request?device=bbbbbbbbbbbb", headers=H)
+        bad = self.c.post("/api/device/snapshot", content=b"xx",
+                          headers={**H, "Authorization": "Bearer tok-b", "Content-Type": "image/png"})
+        self.assertEqual(bad.status_code, 400)
+        # anderes Gerät kann nichts in fremde Ablage schreiben: sein eigener Bericht hat keine Anforderung
+        other = self.c.post("/api/device/snapshot", content=body,
+                            headers={**H, "Authorization": "Bearer tok-a", "Content-Type": "application/x-owui-gray4",
+                                     "X-Width": "4", "X-Height": "2"})
+        self.assertEqual(other.status_code, 409)
 
 
 if __name__ == "__main__":

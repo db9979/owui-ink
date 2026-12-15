@@ -69,7 +69,13 @@ korrigieren und mit *Senden* abschicken.
   folgt dem gewählten Zweig.
 - **Fotos in Fragen:** Eine Frage mit Foto zeigt beim erneuten Öffnen das Bild, nicht mehr den Bildcode.
 - **Ohne Netz gefragt:** Eine getippte Frage wartet im Chat („Wartet auf Netz …“) und geht von selbst ab, sobald das Netz
-  wieder da ist.
+  wieder da ist. Es können bis zu fünf Fragen warten; sie gehen der Reihe nach ab, jeweils wenn die vorige Antwort
+  fertig ist. Bei mehr als fünf fällt die älteste weg. *Neuer Chat* verwirft die wartenden Fragen.
+- **Vorlesen:** Unter jeder fertigen Antwort steht **Vorlesen**, auch in wieder geöffneten Chats. Noch einmal tippen
+  hält an. Lange Antworten haben daneben **Lesen ›** für den Lesemodus.
+- **Lange Chats:** Das Gerät baut nur die letzten 40 Nachrichten auf. Darüber steht **Ältere Nachrichten zeigen (n)**;
+  das lädt jeweils 40 weitere und zeigt die Seite direkt vor der Stelle, an der du warst. So bleiben auch sehr lange
+  Chats schnell und sparsam im Speicher.
 
 ## Live-Status während der Antwort
 
@@ -161,6 +167,11 @@ Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und s
 3. Gelesen wird im Lesemodus: Am Kapitelende geht es mit ›/NEXT ins nächste Kapitel, am Anfang mit ‹ zurück. Schrift,
    Vorlesen und **Inhalt** gibt es über die Leiste (Mitte antippen). Der Lesestand (Kapitel und Seite) bleibt je Buch
    am Gerät gespeichert.
+4. **Merken:** merkt sich die aktuelle Seite. Das Gerät nimmt den ersten richtigen Absatz der Seite als Auszug und legt
+   zusätzlich eine **Notiz** in OpenWebUI an (Zitat, Buch, Kapitel und Seite). Die Markierungen stehen unter **Inhalt**
+   im Abschnitt *Markierungen* (bis zu 30 je Buch, neueste oben); antippen springt an die Stelle.
+5. **Fragen:** eine Frage zu dieser Seite. Die Tastatur öffnet sich; die Frage geht als neuer Chat ab, zusammen mit dem
+   Text der Seite, dem Buchtitel und dem Kapitel. *Abbrechen* führt zurück ins Buch.
 
 Bei EPUBs werden Bilder, Tabellen und Fußnoten nicht dargestellt (Bildbeschreibungen erscheinen als Text). Die Umwandlung steht in
 `hub/app/epub.py` und `hub/app/pdf.py`.
@@ -194,8 +205,8 @@ Im leeren Gespräch zeigt der Start, was als Nächstes ansteht. Leere Teile entf
   Ein Tipp setzt fort.
 - **Schnellstart:** die Fragen aus dem Hub als Marken in zwei gleich breiten Spalten. „…“ heißt: erst bearbeiten.
 - **Funktionen:** Mitteilungen (mit Zähler), Meeting, Chats, Notizen, Bücher und Werkstatt, jeweils mit Symbol.
-- **Letzte Chats:** die nächsten drei Chats mit Datum, darunter *Alle Chats →*. Steht oben eine Mitteilung oder ein
-  Foto, ist es einer.
+- **Letzte Chats:** die nächsten drei Chats mit Datum, darunter **Suchen …** (öffnet die Tastatur, sucht in Titeln und
+  Inhalten) und *Alle Chats →*. Steht oben eine Mitteilung oder ein Foto, ist es einer weniger.
 
 Welche Kacheln und wie viele letzte Chats erscheinen, stellt der Hub ein (siehe „Einstellungen und eigene Wörter im
 Hub“). Ist noch nichts da (kein Chat, kein Buch), steht ein kurzer Hinweis, wie man anfängt.
@@ -254,14 +265,26 @@ Auf der Startseite des Hubs gibt es zwei Karten für das Gerät:
 - **Startbildschirm** (Gerät → Einstellungen, unten): wie viele *Letzte Chats* der Start zeigt (keine bis 4) und welche
   Funktionskacheln erscheinen (Meeting, Chats, Notizen, Bücher, Werkstatt). *Mitteilungen* folgt dem Schalter
   *Mitteilungen zeigen*. Sind alle Kacheln aus, entfällt die Überschrift *Funktionen*.
+- **Akkuverlauf** (neben dem Zustand): Akkustand der letzten 7 Tage als Linie. Überfahren zeigt Wert und Zeit.
+- **Bildschirm:** *Bildschirm anfordern* bittet das Gerät um ein Bild seines Bildschirms. Es schickt das Bild beim
+  nächsten Abgleich (bis zu 5 Minuten). Ohne Anforderung nimmt der Hub kein Bild an. Das Bild zeigt, was gerade auf dem
+  Gerät steht, also auch Chat-Inhalte; es liegt nur im Hub.
+- **Mehrere Geräte:** Sind mehrere Geräte gekoppelt, wählt oben rechts eine Auswahl das Gerät. Zustand, Akku,
+  Bildschirm, Einstellungen und Wörter gelten dann je Gerät. Alle Geräte nutzen bisher dasselbe OpenWebUI-Konto
+  (eigene Konten je Nutzer sind geplant).
 - **Eigene Wörter:** die Wörter, die das Gerät gelernt hat, mit Häufigkeit und Suchfeld. ✕ vergisst ein Wort samt
   seinen Wortfolgen, *Alle vergessen* setzt den gelernten Wortschatz zurück. Gelöscht wird beim nächsten Abgleich auf
   dem Gerät.
 
 Technisch: `GET /api/device/settings` (gewünschte Werte mit Revisionsnummer), `POST /api/device/report` (Gerät meldet
-Version, Einstellungen und Wörter; die Antwort enthält zu vergessende Wörter), `POST /api/device/words/forget`. Die
-Logik auf dem Gerät steht in `core/hub_sync`. Die echte Hardware nutzt denselben Abgleich, sobald ihre Netzanbindung in
-Phase 2 steht.
+Version, Einstellungen, Wörter und Zustand; die Antwort enthält zu vergessende Wörter und ob ein Bildschirmbild
+gewünscht ist), `POST /api/device/words/forget`, `GET /api/device/battery`, `POST /api/device/snapshot/request`,
+`POST /api/device/snapshot` (PNG oder 4-Bit-Graustufen lauflängenkodiert), `GET /api/device/snapshot.png`,
+`GET /api/devices`. Welches Gerät gemeint ist, erkennt der Hub am Kopplungsschlüssel des Geräts; die Hub-Oberfläche
+wählt es mit `?device=`. Die Logik auf dem Gerät steht in `core/hub_sync` und `ui/ui_hubsync.cc`.
+
+**Abgleich am echten Gerät:** alle 5 Minuten, kurz nach dem Aufwachen und nicht im Standby: Schnellstart-Kacheln,
+Einstellungen (nur neuere Revision), dann der Bericht. Ohne Netz versucht es das Gerät nach einer Minute erneut.
 
 ## Ersteinrichtung
 

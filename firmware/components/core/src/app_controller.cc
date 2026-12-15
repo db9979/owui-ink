@@ -1335,12 +1335,14 @@ HttpRequest AppController::HubRequest(const char* method, const std::string& pat
 }
 
 void AppController::HubCall(const char* method, const std::string& path, std::string body,
-                            std::function<void(int, std::string&)> done) {
+                            std::function<void(int, std::string&)> done,
+                            std::vector<std::pair<std::string, std::string>> headers) {
     HttpRequest r = HubRequest(method, path);
     if (!body.empty()) {
-        r.headers.emplace_back("Content-Type", "application/json");
+        if (headers.empty()) r.headers.emplace_back("Content-Type", "application/json");
         r.body = std::move(body);
     }
+    for (auto& h : headers) r.headers.push_back(std::move(h));
     FetchReq(std::move(r), 256 * 1024, [done](const HttpHead& h, HttpError e, std::string& resp) {
         if (done) done(e == HttpError::None ? h.status : 0, resp);
     });

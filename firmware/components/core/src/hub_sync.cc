@@ -107,7 +107,7 @@ std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, 
         out += ",\"status\":{\"battery\":" + std::to_string(st.battery) +
                ",\"charging\":" + (st.charging ? "true" : "false") + ",\"docked\":" + (st.docked ? "true" : "false") +
                ",\"wifi\":" + std::to_string(st.wifi_bars) + ",\"online\":" + (st.online ? "true" : "false") +
-               ",\"queued\":" + (st.queued ? "true" : "false") + ",\"screen\":";
+               ",\"queued\":" + std::to_string(st.queued) + ",\"screen\":";
         Esc(out, st.screen);
         out += ",\"chat\":";
         Esc(out, st.chat);
@@ -116,6 +116,30 @@ std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, 
         out += '}';
     }
     out += '}';
+    return out;
+}
+
+bool WantsSnapshot(std::string_view json) {
+    Json j(cJSON_ParseWithLength(json.data(), json.size()));
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "snapshot"));
+}
+
+std::string EncodeGray4Rle(const uint8_t* l8, int w, int h, int stride) {
+    std::string out;
+    if (!l8 || w <= 0 || h <= 0) return out;
+    out.reserve(4096);
+    int run = 0, cur = -1;
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = l8 + static_cast<size_t>(y) * stride;
+        for (int x = 0; x < w; ++x) {
+            int v = row[x] >> 4;
+            if (v == cur && run < 255) { ++run; continue; }
+            if (run) { out += static_cast<char>(run); out += static_cast<char>(cur); }
+            cur = v;
+            run = 1;
+        }
+    }
+    if (run) { out += static_cast<char>(run); out += static_cast<char>(cur); }
     return out;
 }
 

@@ -268,6 +268,23 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   check(/73 %/.test(dst) && /Lesemodus/.test(dst) && /Effi Briest/.test(dst), `Gerätezustand angezeigt (${dst.replace(/\s+/g, ' ').slice(0, 120)})`);
   await page.waitForFunction(() => /veraltet/.test(document.querySelector('#dstatus').textContent), null, {timeout: 15000}).catch(() => {});
   check(/0\.1\.0 · veraltet/.test(await page.textContent('#dstatus')), 'Warnung bei veralteter Firmware');
+  // Akkuverlauf und Bildschirmbild
+  await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
+    data: {version: '0.1.0', settings: {start_recent: 3, start_tiles: 31}, words: [], status: {battery: 70, online: true, screen: 'reader', book: 'Effi Briest', queued: 2}}});
+  await page.reload(); await page.waitForTimeout(800);
+  check(await page.locator('#dbat svg polyline').count() === 1, 'Akkuverlauf als Linie');
+  check(/2 Fragen warten/.test(await page.textContent('#dstatus')), 'Warteschlange mit Anzahl');
+  check(await page.locator('#devselw').isHidden(), 'Geräteauswahl nur bei mehreren Geräten');
+  await page.click('#dshot');
+  check(await toast(/Angefordert/), 'Bildschirmbild angefordert');
+  const rep = await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
+    data: {version: '0.1.0', settings: {}, words: []}});
+  check((await rep.json()).snapshot === true, 'Gerät erfährt von der Anforderung');
+  const up = await page.request.post(base + 'api/device/snapshot', {headers: {'Content-Type': 'application/x-owui-gray4', 'X-OWUI-Ink': '1', 'X-Width': '4', 'X-Height': '2'},
+    data: Buffer.from([6, 15, 2, 0])});
+  check(up.ok(), 'Gerät schickt das Bild');
+  await page.reload(); await page.waitForTimeout(800);
+  check(await page.locator('#dshot-img').isVisible(), 'Bildschirmbild im Hub zu sehen');
   await page.click('#s_start_tiles label.switch:has(input[data-bit="1"])');
   await page.selectOption('#s_start_recent', '1');
   await page.click('#dsave');

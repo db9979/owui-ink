@@ -53,7 +53,7 @@ ReportStatus Ui::Impl::CurrentStatus() const {
     std::string lb = app.platform().storage.Get("last_book", "");
     size_t a = lb.find('\n');
     if (a != std::string::npos) st.book = lb.substr(a + 1, lb.find('\n', a + 1) - a - 1);
-    st.queued = !app.queued_question().empty();
+    st.queued = static_cast<int>(app.queued_questions().size());
     return st;
 }
 
@@ -85,11 +85,26 @@ void Ui::Impl::TickHubSync() {
                         DeviceReportJson(OWUI_VERSION, ds, app.words(), app.config().model, &status),
                         [this](int st3, std::string& body3) {
                             hub_sync_busy = false;
-                            if (st3 == 200) app.ForgetWords(body3);
-                            else if (st3 == 0) hub_sync_due = now + kHubSyncRetryMs;  // Netz weg: bald nochmal
+                            if (st3 == 200) {
+                                app.ForgetWords(body3);
+                                if (WantsSnapshot(body3)) SendSnapshot();  // im Hub angefordert
+                            } else if (st3 == 0) {
+                                hub_sync_due = now + kHubSyncRetryMs;  // Netz weg: bald nochmal
+                            }
                         });
         });
     });
+}
+
+// Bild des aktuellen Bildschirms an den Hub (nur auf Anforderung aus dem Hub)
+void Ui::Impl::SendSnapshot() {
+    lv_draw_buf_t* buf = lv_display_get_buf_active(disp);
+    if (!buf || !buf->data || buf->header.cf != LV_COLOR_FORMAT_L8) return;
+    int w = buf->header.w, h = buf->header.h;
+    std::string body = EncodeGray4Rle(buf->data, w, h, buf->header.stride);
+    app.HubCall("POST", "/api/device/snapshot", std::move(body), nullptr,
+                {{"Content-Type", "application/x-owui-gray4"}, {"X-Width", std::to_string(w)},
+                 {"X-Height", std::to_string(h)}});
 }
 
 }  // namespace owui::ui

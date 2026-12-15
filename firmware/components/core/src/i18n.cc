@@ -317,6 +317,7 @@ constexpr const char* kDe[kN] = {
     "Gemerkt – auch als Notiz gespeichert",
     "Markierungen",
     "Kapitel %d · Seite %d",
+    "Ältere Nachrichten zeigen (%d)",
 };
 
 constexpr const char* kEn[kN] = {
@@ -627,7 +628,8 @@ constexpr const char* kEn[kN] = {
     "About this passage from “%s” (chapter %d):",
     "Marked – also saved as a note",
     "Marks",
-    "Chapter %d · page %d",
+    "Chapter %d · Page %d",
+    "Show older messages (%d)",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

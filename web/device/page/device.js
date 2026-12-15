@@ -456,6 +456,10 @@
       if (r.ok) {
         const f = await r.json();
         if ((f.forget && f.forget.length) || f.forget_all) M.ccall('owui_forget_words', null, ['string'], [JSON.stringify(f)]);
+        if (f.snapshot) {   // im Hub angefordert: Bild des Bildschirms schicken
+          const png = await new Promise((ok) => canvas.toBlob(ok, 'image/png'));
+          if (png) await fetch('../api/device/snapshot', {method: 'POST', headers: {'Content-Type': 'image/png', 'X-OWUI-Ink': '1'}, body: png});
+        }
       }
     } catch (e) { /* älterer Hub: kein Abgleich */ }
     syncing = false;

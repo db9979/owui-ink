@@ -83,6 +83,27 @@ static void TestReportAndForget() {
         CHECK(js.find("\"screen\":\"reader\"") != std::string::npos);
         CHECK(js.find("\"book\":\"Faust \\\"I\\\"\"}}") != std::string::npos);
     }
+    // Bildschirmbild: Anforderung und Kodierung
+    CHECK(WantsSnapshot(R"({"forget":[],"snapshot":true})"));
+    CHECK(!WantsSnapshot(R"({"snapshot":false})"));
+    CHECK(!WantsSnapshot("kaputt"));
+    {
+        std::vector<uint8_t> px(600, 0xFF);   // 2 Zeilen à 300, Stride 300
+        px[0] = 0x00;
+        px[299] = 0x80;
+        std::string rle = EncodeGray4Rle(px.data(), 300, 2, 300);
+        // 1×0, 255×15, 43×15 → erst 1×0, dann 255×15, 43×15, 1×8, 300×15 = 255+45
+        size_t n = 0;
+        bool ok = true;
+        for (size_t i = 0; i + 1 < rle.size(); i += 2) {
+            n += static_cast<uint8_t>(rle[i]);
+            ok &= static_cast<uint8_t>(rle[i]) >= 1 && static_cast<uint8_t>(rle[i + 1]) <= 15;
+        }
+        CHECK(ok);
+        CHECK_EQ(n, size_t{600});
+        CHECK_EQ(static_cast<uint8_t>(rle[1]), uint8_t{0});
+        CHECK(EncodeGray4Rle(nullptr, 3, 3, 3).empty());
+    }
     // Mitteilungen aus dem Hub
     int64_t r2 = 0;
     DeviceSettings m;
