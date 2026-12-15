@@ -18,6 +18,7 @@ function h(tag, attrs, ...kids) {
   for (const c of kids.flat()) if (c != null && c !== false) el.append(c);
   return el;
 }
+let ME = null;   // /api/me: Konto und Rolle (null = Hub ohne Konten)
 async function api(path, opt = {}) {
   const headers = {'X-OWUI-Ink': '1', ...(opt.headers || {})};
   let body = opt.body;
@@ -25,6 +26,7 @@ async function api(path, opt = {}) {
   const r = await fetch(path, {method: opt.method || 'GET', headers, body, cache: 'no-store'});
   const type = r.headers.get('content-type') || '';
   const data = type.includes('json') ? await r.json().catch(() => ({})) : await r.text();
+  if (r.status === 401 && ME && ME.accounts && !path.startsWith('/api/auth/')) showLogin();   // Sitzung abgelaufen
   if (!r.ok) throw Object.assign(new Error((data && data.detail) || `Fehler ${r.status}`), {status: r.status, data});
   return data;
 }
@@ -59,7 +61,7 @@ function setPill(el, kind, text) { el.className = 'pill' + (kind ? ' ' + kind : 
 const ms = (v) => v == null ? '–' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1).replace('.', ',') + ' s';
 
 // ---------------------------------------------------------------- Navigation (Hash: #bereich oder #bereich/reiter)
-const SECTIONS = ['uebersicht', 'geraet', 'inhalte', 'werkstatt', 'einrichtung', 'system'];
+const SECTIONS = ['uebersicht', 'geraet', 'inhalte', 'konto', 'werkstatt', 'einrichtung', 'system'];
 const loaders = {};      // Bereich → Ladefunktion (beim ersten Öffnen und bei Rückkehr)
 let current = null;
 function route() {
@@ -93,6 +95,7 @@ window.addEventListener('hashchange', route);
 // ---------------------------------------------------------------- Hub-Version und Update
 let upd = null;
 async function check() {
+  if (ME && !ME.admin) return;   // Updates nur für Admins
   $('ustate').textContent = 'Suche nach Updates …'; $('btn').disabled = true; $('umsg').hidden = true;
   setPill($('o-hub-pill'), 'busy', 'prüft');
   try {
@@ -942,7 +945,88 @@ loaders.werkstatt = () => {
 };
 loaders.einrichtung = () => { pload(); };
 loaders.system = () => {};
-check();
-mload().then(rload);
-wstatus().then(route);
+// ---------------------------------------------------------------- Konten: Anmeldung, Zugang, Geräte koppeln
+function showLogin() {
+  $('login').hidden = false; $('l-err').hidden = true;
+  setTimeout(() => $('l-email').focus(), 0);
+}
+$('login-form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('l-go').disabled = true; $('l-err').hidden = true;
+  try {
+    await api('/api/auth/login', {method: 'POST', body: {email: $('l-email').value, password: $('l-pass').value}});
+    $('l-pass').value = ''; $('login').hidden = true; boot();
+  } catch (err) { $('l-err').hidden = false; $('l-err').textContent = err.message || 'Anmeldung fehlgeschlagen.'; }
+  finally { $('l-go').disabled = false; }
+};
+$('k-logout').onclick = async () => { await api('/api/auth/logout', {method: 'POST'}).catch(() => {}); location.reload(); };
+function kshow() {
+  if (!ME || !ME.user) return;
+  const u = ME.user;
+  $('k-who').textContent = 'Angemeldet als ' + (u.name || u.email) + ' (' + u.email + ')' + (ME.admin ? ' · Admin' : '') + '.';
+  const until = u.access_expires ? new Date(u.access_expires * 1000).toLocaleDateString('de-DE', {dateStyle: 'medium'}) : '';
+  if (!u.access) setPill($('k-acc-pill'), 'warn', 'fehlt');
+  else if (u.access === 'token') setPill($('k-acc-pill'), u.access_renew ? 'warn' : 'ok', u.access_renew ? 'läuft bald ab' : 'Anmeldung bis ' + until);
+  else setPill($('k-acc-pill'), 'ok', 'API-Schlüssel');
+  $('k-drop').hidden = !u.access;
+  const box = $('k-devs'); box.textContent = '';
+  for (const dev of ME.devices || [])
+    box.append(h('div', {class: 'item'},
+      h('div', {class: 'main'}, h('div', {class: 'title', text: dev.name}), h('div', {class: 'meta', text: 'gekoppelt ' + new Date(dev.created * 1000).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'})})),
+      h('button', {class: 'btn sm danger', text: 'Entfernen', onclick: async () => {
+        if (!await ask({title: 'Gerät entfernen?', text: '„' + dev.name + '“ kommt dann sofort nicht mehr an OpenWebUI, Bücher und Einstellungen. Zum erneuten Koppeln am Gerät wieder „Mit Hub koppeln“ wählen.', ok: 'Entfernen', danger: true})) return;
+        await api('/api/devices/' + dev.id, {method: 'DELETE'}).catch((e) => toast(e.message, true)); kload();
+      }})));
+  if (!(ME.devices || []).length) box.append(h('div', {class: 'empty'}, 'Noch kein Gerät gekoppelt.'));
+}
+async function kload() { try { ME = await api('/api/me'); kshow(); devlist(); } catch (e) { /* abgemeldet */ } }
+async function kaccess(body, msg) {
+  try { const r = await api('/api/me/access', {method: 'POST', body}); ME.user = r.user; kshow(); toast(msg); }
+  catch (e) { toast(e.message || 'Hat nicht geklappt.', true); }
+}
+$('k-create').onclick = async () => {
+  if (!await ask({title: 'API-Schlüssel anlegen?', text: 'OpenWebUI erzeugt einen neuen API-Schlüssel für dein Konto. Hast du dort schon einen, wird er ersetzt – Programme, die ihn nutzen, brauchen dann den neuen. Der neue bleibt verschlüsselt im Hub.', ok: 'Anlegen'})) return;
+  kaccess({mode: 'create'}, 'Zugang angelegt. Deine Geräte nutzen ihn ab sofort.');
+};
+$('k-token').onclick = () => kaccess({mode: 'token'}, 'Zugang über deine Anmeldung eingerichtet.');
+$('k-paste-show').onclick = () => { $('k-paste').hidden = !$('k-paste').hidden; if (!$('k-paste').hidden) $('k-key').focus(); };
+$('k-paste-go').onclick = async () => { await kaccess({mode: 'paste', api_key: $('k-key').value}, 'Schlüssel geprüft und gespeichert.'); $('k-key').value = ''; $('k-paste').hidden = true; };
+$('k-drop').onclick = async () => {
+  if (!await ask({title: 'Zugang entfernen?', text: 'Deine Geräte kommen dann nicht mehr an OpenWebUI, bis du wieder einen Zugang einrichtest. In OpenWebUI bleibt dein Schlüssel bestehen.', ok: 'Entfernen', danger: true})) return;
+  try { ME.user = (await api('/api/me/access', {method: 'DELETE'})).user; kshow(); } catch (e) { toast(e.message, true); }
+};
+$('k-code').oninput = () => {
+  const v = $('k-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  $('k-code').value = v.length > 4 ? v.slice(0, 4) + '-' + v.slice(4) : v;
+};
+$('k-pair').onclick = async () => {
+  $('k-pair').disabled = true;
+  try {
+    const r = await api('/api/pair/approve', {method: 'POST', body: {code: $('k-code').value, name: $('k-name').value}});
+    $('k-code').value = ''; $('k-name').value = '';
+    $('k-pair-msg').textContent = '„' + r.name + '“ ist gekoppelt. Das Gerät meldet sich gleich.';
+    setTimeout(kload, 4000);
+  } catch (e) { $('k-pair-msg').textContent = e.message || 'Koppeln fehlgeschlagen.'; }
+  finally { $('k-pair').disabled = false; }
+};
+loaders.konto = kload;
+
+async function boot() {
+  try { ME = await api('/api/me'); }
+  catch (e) { if (e.status === 401) { ME = {accounts: true}; showLogin(); return; } ME = null; }
+  const user = ME && ME.user, admin = !ME || ME.admin;
+  document.querySelector('#nav a[data-s="konto"]').hidden = !user;
+  for (const s of ['einrichtung', 'system']) document.querySelector(`#nav a[data-s="${s}"]`).hidden = !admin;
+  if (!admin) {   // Verwaltung nur für Admins (der Hub prüft das ohnehin)
+    for (const b of document.querySelectorAll('[data-t="mitteilungen"],[data-t="schnellstart"]')) b.hidden = true;
+    $('o-werk-tile').hidden = true;
+  }
+  if (user) kshow();
+  if (!admin) fetch('/health').then((r) => r.json()).then((d) => { $('hubver').textContent = 'Hub ' + d.version; }).catch(() => {});
+  check();
+  mload().then(rload);
+  devlist();
+  (admin ? wstatus() : Promise.resolve(false)).then(route);
+}
+boot();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && loaders[current]) loaders[current](); });

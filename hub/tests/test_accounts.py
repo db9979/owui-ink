@@ -1,0 +1,231 @@
+"""Konten: Anmeldung mit dem OpenWebUI-Konto, Zugang je Nutzer, Kopplung per Code, Trennung der Geräte."""
+import base64
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("OWUI_INK_DATA_DIR", tempfile.mkdtemp())
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import httpx  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import accounts as acc_mod  # noqa: E402
+from app import main  # noqa: E402
+
+H = {"X-OWUI-Ink": "1"}
+
+
+def fake_jwt(uid: str, days: int = 28) -> str:
+    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
+    return enc({"alg": "HS256"}) + "." + enc({"id": uid, "exp": int(time.time()) + days * 86400}) + ".sig"
+
+
+USERS = {"alice@x.de": ("a-pass", "u-alice", "user", "Alice"),
+         "bob@x.de": ("b-pass", "u-bob", "user", "Bob"),
+         "carol@x.de": ("c-pass", "u-carol", "pending", "Carol"),
+         "admin@x.de": ("ad-pass", "u-admin", "admin", "Admin")}
+KEYS = {"sk-new-u-alice": "u-alice", "sk-bob-own-key": "u-bob", "sk-new-u-admin": "u-admin"}
+seen = []
+
+
+def owui(request: httpx.Request) -> httpx.Response:
+    auth = request.headers.get("authorization", "")
+    path = request.url.path
+    if path == "/api/v1/auths/signin":
+        d = json.loads(request.content)
+        u = USERS.get(d.get("email"))
+        if not u or u[0] != d.get("password"):
+            return httpx.Response(400, json={"detail": "falsch"})
+        return httpx.Response(200, json={"id": u[1], "role": u[2], "name": u[3], "email": d["email"],
+                                         "token": fake_jwt(u[1])})
+    if path == "/api/v1/auths/api_key" and request.method == "POST":
+        uid = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==")).get("id")
+        if uid == "u-bob":
+            return httpx.Response(403, json={"detail": "API keys disabled"})
+        return httpx.Response(200, json={"api_key": "sk-new-" + uid})
+    if path == "/api/v1/auths/":
+        uid = KEYS.get(auth[7:])
+        return httpx.Response(200, json={"id": uid}) if uid else httpx.Response(401)
+    if path == "/api/models":
+        seen.append(auth)
+        body = json.dumps({"data": []}).encode()   # wie ein echter Server: als Strom (der Hub reicht ihn durch)
+        return httpx.Response(200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(body))
+    return httpx.Response(404)
+
+
+class AccountsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.saved = (main.accounts, main.HUB_PASSWORD, main.OWUI_URL, main._owui_client, main.DEVICES_FILE)
+        main.OWUI_URL = "http://owui.test"
+        main.HUB_PASSWORD = ""
+        main.accounts = acc_mod.Accounts(self.tmp, "http://owui.test")
+        client = httpx.AsyncClient(transport=httpx.MockTransport(owui))
+        main._owui_client = lambda: client
+        main.DEVICES_FILE = self.tmp / "settings" / "devices.json"
+        main._devices_cache["mtime"] = None
+        acc_mod.PAIR_POLL_MIN_S = 0
+        seen.clear()
+        self.c = TestClient(main.app)
+
+    def tearDown(self):
+        main.accounts, main.HUB_PASSWORD, main.OWUI_URL, main._owui_client, main.DEVICES_FILE = self.saved
+        main._devices_cache["mtime"] = None
+        acc_mod.PAIR_POLL_MIN_S = 2
+
+    def login(self, email):
+        c = TestClient(main.app)
+        r = c.post("/api/auth/login", headers=H, json={"email": email, "password": USERS[email][0]})
+        self.assertEqual(r.status_code, 200, r.text)
+        return c
+
+    def pair(self, user_client, name="Küche"):
+        dev = TestClient(main.app)
+        s = dev.post("/api/device/pair/start", headers=H, json={"name": "OWUI Ink 4F2A"}).json()
+        self.assertRegex(s["user_code"], r"^[A-Z2-9]{4}-[A-Z2-9]{4}$")
+        self.assertEqual(dev.post("/api/device/pair/poll", headers=H, json={"device_code": s["device_code"]}).json()["status"], "pending")
+        r = user_client.post("/api/pair/approve", headers=H, json={"code": s["user_code"].lower(), "name": name})
+        self.assertEqual(r.status_code, 200, r.text)
+        p = dev.post("/api/device/pair/poll", headers=H, json={"device_code": s["device_code"]})
+        self.assertEqual(p.json()["status"], "approved")
+        again = dev.post("/api/device/pair/poll", headers=H, json={"device_code": s["device_code"]})
+        self.assertEqual(again.status_code, 410)   # nur einmal abholbar
+        tok = p.json()["hub_token"]
+        self.assertFalse(tok.startswith("sk-"))    # das Gerät bekommt nie den OpenWebUI-Zugang
+        dev_id = next(d["id"] for d in user_client.get("/api/me").json()["devices"] if d["name"] == name)
+        return tok, dev_id
+
+    def test_requires_login(self):
+        self.assertEqual(self.c.get("/api/devices").status_code, 401)
+        self.assertEqual(self.c.get("/api/me").status_code, 401)
+        self.assertEqual(self.c.get("/api/device/owui/api/models", headers=H).status_code, 401)
+        self.assertEqual(self.c.get("/health").status_code, 200)
+
+    def test_login_failures_and_pending(self):
+        r = self.c.post("/api/auth/login", headers=H, json={"email": "carol@x.de", "password": "c-pass"})
+        self.assertEqual(r.status_code, 403)   # in OpenWebUI noch nicht freigeschaltet
+        r = self.c.post("/api/auth/login", json={"email": "bob@x.de", "password": "b-pass"})
+        self.assertEqual(r.status_code, 403)   # ohne Header (Cross-Site) keine Anmeldung
+        r = self.c.post("/api/auth/login", headers=H, json={"email": "alice@x.de", "password": "nein"})
+        self.assertEqual(r.status_code, 401)
+        self.assertNotIn("set-cookie", r.headers)
+        for _ in range(5):
+            self.c.post("/api/auth/login", headers=H, json={"email": "alice@x.de", "password": "nein"})
+        r = self.c.post("/api/auth/login", headers=H, json={"email": "alice@x.de", "password": "a-pass"})
+        self.assertEqual(r.status_code, 429)   # gesperrt, auch mit richtigem Passwort
+        r = self.c.post("/api/auth/login", headers=H, json={"email": "bob@x.de", "password": "b-pass"})
+        self.assertEqual(r.status_code, 429)   # dieselbe Adresse probiert durch: auch andere Konten warten
+
+    def test_cookie_and_storage(self):
+        c = TestClient(main.app)
+        r = c.post("/api/auth/login", headers=H, json={"email": "alice@x.de", "password": "a-pass"})
+        ck = r.headers["set-cookie"].lower()
+        self.assertIn("httponly", ck)
+        self.assertIn("samesite=strict", ck)
+        sid = c.cookies.get(acc_mod.SESSION_COOKIE)
+        c.post("/api/me/access", headers=H, json={"mode": "create"})
+        raw = (self.tmp / "settings" / "users.json").read_text() + (self.tmp / "settings" / "sessions.json").read_text()
+        self.assertNotIn("sk-new-u-alice", raw)   # verschlüsselt
+        self.assertNotIn("a-pass", raw)           # Passwort nie gespeichert
+        self.assertNotIn(sid, raw)                # Sitzung nur als Hash
+        self.assertNotIn("a-pass", (self.tmp / "settings" / "audit.log").read_text())
+        c.post("/api/auth/logout", headers=H)
+        c.cookies.set(acc_mod.SESSION_COOKIE, sid)
+        self.assertEqual(c.get("/api/me").status_code, 401)
+
+    def test_roles(self):
+        a = self.login("alice@x.de")
+        me = a.get("/api/me").json()
+        self.assertEqual(me["user"]["name"], "Alice")
+        self.assertFalse(me["admin"])
+        self.assertEqual(a.get("/api/pair").status_code, 403)
+        self.assertEqual(a.post("/api/werkstatt/tasks", headers=H, json={}).status_code, 403)
+        self.assertEqual(a.put("/api/device/quick", headers=H, json={"actions": []}).status_code, 403)
+        self.assertEqual(a.delete("/api/books/abcdefabcdef", headers=H).status_code, 403)
+        self.assertEqual(a.get("/api/books").status_code, 200)
+        self.assertEqual(a.get("/api/device/inbox", headers=H).json()["items"], [])
+        ad = self.login("admin@x.de")
+        self.assertTrue(ad.get("/api/me").json()["admin"])
+        self.assertEqual(ad.get("/api/pair").status_code, 200)
+
+    def test_pairing_and_proxy_uses_users_key(self):
+        a = self.login("alice@x.de")
+        tok, dev_id = self.pair(a)
+        dev = {**H, "Authorization": "Bearer " + tok}
+        # noch kein Zugang hinterlegt: das Gerät bekommt 401 mit Hinweis
+        r = self.c.get("/api/device/owui/api/models", headers={"Authorization": "Bearer " + tok})
+        self.assertEqual(r.status_code, 401)
+        self.assertIn("Zugang", r.json()["detail"])
+        r = a.post("/api/me/access", headers=H, json={"mode": "create"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["user"]["access"], "api_key")
+        # Gerät ohne X-OWUI-Ink (kein Browser) geht über den Hub mit Alices Schlüssel
+        r = self.c.get("/api/device/owui/api/models", headers={"Authorization": "Bearer " + tok})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(seen[-1], "Bearer sk-new-u-alice")
+        # Hub-Seite (Sitzung) ohne Header: abgelehnt (Cross-Site)
+        self.assertEqual(a.get("/api/device/owui/api/models").status_code, 403)
+        # Bericht des Geräts landet bei Alice, nicht im alten gemeinsamen Bereich
+        self.c.post("/api/device/report", headers=dev, json={"version": "0.27.0", "settings": {}, "words": [],
+                                                              "status": {"battery": 55}})
+        rep = a.get(f"/api/device/report?device={dev_id}").json()
+        self.assertEqual(rep["status"]["battery"], 55)
+        # Gerät darf keine Verwaltung
+        self.assertEqual(self.c.get("/api/me", headers=dev).status_code, 403)
+        # Gerät entfernen: Token gilt sofort nicht mehr
+        self.assertEqual(a.delete(f"/api/devices/{dev_id}", headers=H).status_code, 200)
+        self.assertEqual(self.c.get("/api/device/owui/api/models", headers={"Authorization": "Bearer " + tok}).status_code, 401)
+
+    def test_users_are_separated(self):
+        a = self.login("alice@x.de")
+        b = self.login("bob@x.de")
+        tok, dev_id = self.pair(a)
+        ids_b = [d["id"] for d in b.get("/api/devices").json()["devices"]]
+        self.assertNotIn(dev_id, ids_b)
+        self.assertEqual(b.get(f"/api/device/report?device={dev_id}").status_code, 403)
+        self.assertEqual(b.get(f"/api/device/snapshot.png?device={dev_id}").status_code, 403)
+        self.assertEqual(b.post(f"/api/device/snapshot/request?device={dev_id}", headers=H).status_code, 403)
+        self.assertEqual(b.delete(f"/api/devices/{dev_id}", headers=H).status_code, 403)
+        # Foto vom Handy: nur für die eigenen Geräte
+        b.post("/api/device/photo", headers={**H, "Content-Type": "image/png"}, content=_png())
+        self.assertIsNone(self.c.get("/api/device/photo", headers={"Authorization": "Bearer " + tok}).json()["id"])
+        self.assertIsNotNone(b.get("/api/device/photo").json()["id"])
+
+    def test_access_variants(self):
+        b = self.login("bob@x.de")
+        r = b.post("/api/me/access", headers=H, json={"mode": "create"})
+        self.assertEqual(r.status_code, 403)          # in OpenWebUI für Bob abgeschaltet
+        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": "sk-new-u-alice"})
+        self.assertEqual(r.status_code, 400)          # fremder Schlüssel
+        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": "sk-bob-own-key"})
+        self.assertEqual(r.status_code, 200, r.text)
+        r = b.post("/api/me/access", headers=H, json={"mode": "token"})
+        u = r.json()["user"]
+        self.assertEqual(u["access"], "token")
+        self.assertGreater(u["access_expires"], time.time() + 20 * 86400)
+        self.assertEqual(b.delete("/api/me/access", headers=H).json()["user"]["access"], None)
+
+    def test_pair_code_guessing_limited(self):
+        a = self.login("alice@x.de")
+        for _ in range(10):
+            a.post("/api/pair/approve", headers=H, json={"code": "AAAA-AAAA"})
+        r = a.post("/api/pair/approve", headers=H, json={"code": "AAAA-AAAA"})
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(self.c.post("/api/device/pair", headers=H, json={"code": "123456"}).status_code, 410)  # alter Weg aus
+
+
+def _png() -> bytes:
+    import io
+
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (8, 8), (0, 0, 0)).save(b, "PNG")
+    return b.getvalue()
+
+
+if __name__ == "__main__":
+    unittest.main()

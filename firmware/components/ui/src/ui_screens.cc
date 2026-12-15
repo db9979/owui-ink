@@ -456,9 +456,23 @@ void Ui::Impl::BuildSetup() {
     SetFlexCol(steps, 22);
     if (!dev.setup_note.empty()) {
         // Fortschritt von der Einrichtungsseite (WLAN, Kopplung, Prüfung) statt der Anleitung
-        lv_obj_t* note = Label(steps, dev.setup_note, F().h2, dev.setup_failed ? Ink() : Text());
+        // Kopplung über Konten: die letzte Zeile ist der Code fürs Hub – groß und eingerahmt
+        size_t nl = dev.setup_note.rfind('\n');
+        std::string text = nl == std::string::npos ? dev.setup_note : dev.setup_note.substr(0, nl);
+        lv_obj_t* note = Label(steps, text, F().h2, dev.setup_failed ? Ink() : Text());
         lv_obj_set_width(note, lv_pct(100));
         lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
+        if (nl != std::string::npos) {
+            lv_obj_t* box = Box(steps);
+            lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
+            lv_obj_set_style_border_width(box, 3, 0);
+            lv_obj_set_style_border_color(box, Ink(), 0);
+            lv_obj_set_style_radius(box, 14, 0);
+            lv_obj_set_style_pad_ver(box, 22, 0);
+            lv_obj_t* code = Label(box, dev.setup_note.substr(nl + 1), F().big, Ink());
+            lv_obj_set_style_text_letter_space(code, 6, 0);
+            lv_obj_align(code, LV_ALIGN_CENTER, 0, 0);
+        }
         return;
     }
     int n = 1;

@@ -12,6 +12,9 @@ services:
       OWUI_URL: ${OWUI_URL}                     # z. B. http://open-webui:8080 oder https://owui.example.de
       OWUI_API_KEY: ${OWUI_API_KEY}             # OpenWebUI → Einstellungen → Konto → API-Schlüssel
       OWUI_INK_HUB_PASSWORD: ${OWUI_INK_HUB_PASSWORD}  # schützt die Hub-Oberfläche (dringend empfohlen)
+      # Konten (optional, docs/konten.md): jede Person meldet sich mit ihrem OpenWebUI-Konto an und koppelt ihre Geräte
+      OWUI_INK_ACCOUNTS: ${OWUI_INK_ACCOUNTS:-}          # on = einschalten
+      OWUI_INK_SECRET_KEY: ${OWUI_INK_SECRET_KEY:-}      # langer Zufallstext; verschlüsselt die Zugänge im Hub
       # Update-Button im Hub (optional): Portainer-Adresse + Zugriffstoken, funktioniert auch mit Portainer CE
       PORTAINER_URL: ${PORTAINER_URL:-}                # z. B. https://192.168.1.10:9443
       PORTAINER_API_TOKEN: ${PORTAINER_API_TOKEN:-}    # Portainer → Mein Konto → Access tokens

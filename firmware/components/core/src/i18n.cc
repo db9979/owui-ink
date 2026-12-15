@@ -318,6 +318,9 @@ constexpr const char* kDe[kN] = {
     "Markierungen",
     "Kapitel %d · Seite %d",
     "Ältere Nachrichten zeigen (%d)",
+    "Im Hub unter „Konto“ diesen Code eingeben:",
+    "Der Code ist abgelaufen. Bitte neu starten.",
+    "Dieser Hub braucht einen Kopplungscode.",
 };
 
 constexpr const char* kEn[kN] = {
@@ -630,6 +633,9 @@ constexpr const char* kEn[kN] = {
     "Marks",
     "Chapter %d · Page %d",
     "Show older messages (%d)",
+    "Enter this code in the hub under “Account”:",
+    "The code has expired. Please start again.",
+    "This hub needs a pairing code.",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

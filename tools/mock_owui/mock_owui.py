@@ -205,6 +205,19 @@ MOCK_CHATS_START = json.loads(json.dumps(MOCK_CHATS))
 # Mitteilungen (OpenWebUI 0.14): Automationen, Kanäle, Posteingang – Zeiten in Nanosekunden.
 # /mock/briefing, /mock/channel?text=…, /mock/announce?text=… spielen neue Einträge ein; /mock/posts zeigt Antworten.
 MOCK_ME = "mock-user"
+# Anmeldung für Konten im Hub: E-Mail → (Passwort, ID, Rolle, Name); Anmelde-Tokens gelten wie der API-Schlüssel
+MOCK_LOGINS = {"anna@mock.test": ("mock-pass", MOCK_ME, "admin", "Anna"),
+               "ben@mock.test": ("mock-pass", "mock-ben", "user", "Ben")}
+MOCK_JWTS: dict[str, str] = {}
+
+
+def _mock_jwt(uid: str) -> str:
+    import base64 as _b
+    import time as _t
+    enc = lambda d: _b.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
+    tok = enc({"alg": "HS256"}) + "." + enc({"id": uid, "exp": int(_t.time()) + 28 * 86400}) + "." + enc({"n": len(MOCK_JWTS)})
+    MOCK_JWTS[tok] = uid
+    return tok
 MOCK_AUTOMATIONS: list = []
 MOCK_CHANNELS = [{"id": "ch-familie", "name": "familie", "type": None, "last_message_at": _NOW * 10**9},
                  {"id": "ch-arbeit", "name": "arbeit", "type": None, "last_message_at": _NOW * 10**9}]
@@ -284,7 +297,10 @@ class Handler(BaseHTTPRequestHandler):
     def _denied(self):
         if not self.api_key or self.path in ("/api/version", "/health") or self.path.startswith("/mock/"):
             return False
-        if self.headers.get("Authorization", "") == "Bearer " + self.api_key:
+        if self.path.rstrip("/") == "/api/v1/auths/signin":
+            return False
+        auth = self.headers.get("Authorization", "")
+        if auth == "Bearer " + self.api_key or auth[7:] in MOCK_JWTS:
             return False
         self._json(401, {"detail": "Not authenticated"})
         return True
@@ -432,6 +448,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.rstrip("/")
         raw = self._body()
+        if path == "/api/v1/auths/signin":
+            d = json.loads(raw or b"{}")
+            u = MOCK_LOGINS.get(str(d.get("email", "")).lower())
+            if not u or u[0] != d.get("password"):
+                return self._json(400, {"detail": "The email or password provided is incorrect."})
+            return self._json(200, {"id": u[1], "email": d["email"], "name": u[3], "role": u[2], "token": _mock_jwt(u[1])})
+        if path == "/api/v1/auths/api_key":
+            return self._json(200, {"api_key": self.api_key or "sk-mock"})
         if path.startswith("/api/v1/chats/") and path.endswith("/runs/cancel"):
             cid = path.split("/")[4]
             with LIVE_LOCK:

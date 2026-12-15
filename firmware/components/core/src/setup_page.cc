@@ -37,8 +37,8 @@ input,select{width:100%;padding:12px;font:inherit;border:2px solid #111;border-r
 <div class="tabs"><button type="button" id="t-hub" class="on" data-t="byhub">Mit Hub koppeln</button><button type="button" id="t-man" data-t="byhand">Selbst eintragen</button></div>
 <div id="p-hub">
 <label for="hub" data-t="hub">Hub-Adresse</label><input id="hub" name="hub" inputmode="url" placeholder="http://192.168.1.20:8810" autocapitalize="off" spellcheck="false">
-<label for="code" data-t="code">Kopplungscode</label><input id="code" name="code" inputmode="numeric" maxlength="7" placeholder="123 456">
-<p class="hint" data-t="codehint">Im Hub unter „Gerät koppeln“ einen Code erzeugen. Adressen und Schlüssel kommen dann vom Hub.</p>
+<label for="code" data-t="code">Kopplungscode (nur bei Hubs ohne Konten)</label><input id="code" name="code" inputmode="numeric" maxlength="7" placeholder="123 456">
+<p class="hint" data-t="codehint">Hub mit Konten: Feld leer lassen. Das Gerät zeigt dann einen Code, den du im Hub unter „Konto“ eingibst. Hub ohne Konten: im Hub unter „Einrichtung“ einen Code erzeugen.</p>
 </div>
 <div id="p-man" hidden>
 <label for="url" data-t="url">OpenWebUI-Adresse zu Hause</label><input id="url" name="url" inputmode="url" placeholder="http://192.168.1.10:3000" autocapitalize="off" spellcheck="false">
@@ -55,7 +55,7 @@ input,select{width:100%;padding:12px;font:inherit;border:2px solid #111;border-r
 </form></main>
 <script>
 const EN={sub:"Setup",wifi:"Wi-Fi",net:"Network",pw:"Password",show:"Show password",conn:"Connection",byhub:"Pair with hub",byhand:"Enter manually",
-hub:"Hub address",code:"Pairing code",codehint:"Create a code in the hub under “Pair device”. Addresses and key then come from the hub.",
+hub:"Hub address",code:"Pairing code (only for hubs without accounts)",codehint:"Hub with accounts: leave empty. The device then shows a code that you enter in the hub under “Account”. Hub without accounts: create a code in the hub under “Setup”.",
 url:"OpenWebUI address at home",url2:"Address on the go (optional)",key:"API key",keyhint:"In OpenWebUI under Settings → Account → API keys.",
 hubopt:"Hub address (optional, for books and photos)",force:"Save anyway (OpenWebUI cannot be reached from here right now)",save:"Connect and save",
 other:"Other network …",none:"No networks found",wait:"Please wait …"};
@@ -72,8 +72,8 @@ for(const n of j.networks){const o=document.createElement("option");o.value=n;o.
 const o=document.createElement("option");o.value="";o.textContent=j.networks.length?T("other"):T("none");s.appendChild(o);pick();}catch(e){}}
 $("rescan").onclick=scan;scan();
 function show(t,err){const m=$("msg");m.textContent=t;m.className=err?"err":"";m.style.display="block";}
-async function poll(){try{const r=await fetch("/status");const j=await r.json();show(j.message,j.state=="failed");
-$("forcewrap").hidden=!j.unreachable;if(j.state=="joining"||j.state=="pairing"||j.state=="checking")setTimeout(poll,1000);}
+async function poll(){try{const r=await fetch("/status");const j=await r.json();show(j.message+(j.code?" "+j.code:""),j.state=="failed");
+$("forcewrap").hidden=!j.unreachable;if(j.state=="joining"||j.state=="pairing"||j.state=="approve"||j.state=="checking")setTimeout(poll,1000);}
 catch(e){setTimeout(poll,2000);}}
 $("f").onsubmit=async e=>{e.preventDefault();const p=new URLSearchParams(new FormData($("f")));
 if(mode=="hub"){p.delete("url");p.delete("url2");p.delete("key");}else{p.delete("code");p.set("hub",$("hub2").value);}

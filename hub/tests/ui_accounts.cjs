@@ -1,0 +1,114 @@
+// Browser-Test: Hub mit Konten (OWUI_INK_ACCOUNTS=on) + Mock-OpenWebUI.
+//   node hub/tests/ui_accounts.cjs http://127.0.0.1:8810/ [screenshot-ordner]
+// Prüft: Anmeldung (falsch/richtig) · Konto-Seite · Zugang anlegen · Gerät per Code koppeln ·
+// Gerät spricht über den Hub mit OpenWebUI · Rollen (Nutzer ohne Verwaltung, Admin mit) · Abmelden.
+const {chromium} = require('playwright');
+const fs = require('fs');
+
+const base = (process.argv[2] || 'http://127.0.0.1:8810/').replace(/\/?$/, '/');
+const out = process.argv[3];
+let failed = 0;
+function check(cond, what) {
+  console.log(`${cond ? 'OK  ' : 'FEHLER'} ${what}`);
+  if (!cond) failed++;
+}
+const H = {'X-OWUI-Ink': '1', 'Content-Type': 'application/json'};
+const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: {...H, ...extra}, body: JSON.stringify(body)});
+
+(async () => {
+  if (out) fs.mkdirSync(out, {recursive: true});
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({viewport: {width: 1280, height: 900}, locale: 'de-DE'});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|403|404/.test(m.text())) errors.push(m.text()); });   // 404: keine Werkstatt im Test
+  const shot = async (name) => { if (out) await page.screenshot({path: `${out}/${name}.png`, fullPage: true}); };
+  const toast = async (re) => {
+    try { await page.waitForFunction((src) => [...document.querySelectorAll('.toast')].some((t) => new RegExp(src).test(t.textContent)), re.source, {timeout: 8000}); return true; }
+    catch (e) { return false; }
+  };
+
+  // Ohne Anmeldung: Anmeldeseite, keine Daten
+  check((await fetch(base + 'api/devices', {headers: H})).status === 401, 'API ohne Anmeldung gesperrt');
+  await page.goto(base);
+  await page.waitForSelector('#login:not([hidden])');
+  check(await page.isVisible('#login-form'), 'Anmeldeseite erscheint');
+  await shot('acc_login');
+  await page.fill('#l-email', 'ben@mock.test'); await page.fill('#l-pass', 'falsch'); await page.click('#l-go');
+  await page.waitForSelector('#l-err:not([hidden])');
+  check(/fehlgeschlagen/.test(await page.textContent('#l-err')), 'Falsches Passwort: Hinweis');
+
+  // Ben (Nutzer) meldet sich an
+  await page.fill('#l-pass', 'mock-pass'); await page.click('#l-go');
+  await page.waitForSelector('#login', {state: 'hidden'});
+  await page.waitForSelector('#nav a[data-s="konto"]:not([hidden])');
+  check(true, 'Angemeldet, Konto in der Navigation');
+  check(await page.isHidden('#nav a[data-s="system"]') && await page.isHidden('#nav a[data-s="einrichtung"]'),
+    'Nutzer sieht keine Verwaltung (System, Einrichtung)');
+  const cookies = await ctx.cookies();
+  const ck = cookies.find((c) => c.name === 'owui_ink_session');
+  check(ck && ck.httpOnly && ck.sameSite === 'Strict', 'Sitzungs-Cookie HttpOnly und SameSite=Strict');
+  check(!(await page.evaluate(() => document.cookie)).includes('owui_ink_session'), 'Seite kann das Cookie nicht lesen');
+
+  await page.click('#nav a[data-s="konto"]'); await page.waitForTimeout(400);
+  check(/Ben/.test(await page.textContent('#k-who')), 'Konto zeigt den Namen');
+  check(/fehlt/.test(await page.textContent('#k-acc-pill')), 'Zugang fehlt noch');
+
+  // Gerät beginnt die Kopplung (wie die Firmware), Ben gibt den Code ein
+  const start = await (await post('api/device/pair/start', {name: 'OWUI Ink 4F2A'})).json();
+  check(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(start.user_code || ''), `Gerät bekommt einen Code (${start.user_code})`);
+  const poll = async () => (await post('api/device/pair/poll', {device_code: start.device_code})).json();
+  check((await poll()).status === 'pending', 'Gerät wartet auf Bestätigung');
+  await page.fill('#k-code', start.user_code.replace('-', '').toLowerCase());
+  check(await page.inputValue('#k-code') === start.user_code, 'Code-Feld formatiert XXXX-XXXX');
+  await page.fill('#k-name', 'Küche');
+  await page.click('#k-pair');
+  await page.waitForFunction(() => /gekoppelt/.test(document.querySelector('#k-pair-msg').textContent), null, {timeout: 8000}).catch(() => {});
+  check(/„Küche“ ist gekoppelt/.test(await page.textContent('#k-pair-msg')), 'Hub bestätigt die Kopplung');
+  await new Promise((r) => setTimeout(r, 2200));
+  const got = await poll();
+  check(got.status === 'approved' && got.hub_token && !String(got.hub_token).startsWith('sk-'), 'Gerät bekommt nur ein Hub-Token');
+  const dev = {Authorization: 'Bearer ' + got.hub_token};
+
+  // Ohne Zugang: Gerät bekommt 401 mit Hinweis; mit Zugang geht es über den Hub
+  let r = await fetch(base + 'api/device/owui/api/models', {headers: dev});
+  check(r.status === 401, 'Ohne Zugang: Gerät erfährt, dass er fehlt');
+  await page.click('#k-create'); await page.click('#dlg-ok');
+  check(await toast(/Zugang angelegt/), 'Zugang angelegt');
+  check(/API-Schlüssel/.test(await page.textContent('#k-acc-pill')), 'Zugang: API-Schlüssel');
+  r = await fetch(base + 'api/device/owui/api/models', {headers: dev});
+  check(r.status === 200, 'Gerät spricht über den Hub mit OpenWebUI');
+  await page.waitForTimeout(4500);
+  check(/Küche/.test(await page.textContent('#k-devs')), 'Gerät in „Meine Geräte“');
+  await shot('acc_konto');
+
+  // Gerät meldet sich; in der Geräteansicht wählbar
+  await fetch(base + 'api/device/report', {method: 'POST', headers: {...H, ...dev},
+    body: JSON.stringify({version: '0.27.0', settings: {}, words: [], status: {battery: 64, online: true, screen: 'conversation'}})});
+  await page.click('#nav a[data-s="geraet"]'); await page.waitForTimeout(600);
+  check(await page.isVisible('#devselw'), 'Geräteauswahl (virtuelles Gerät und Küche)');
+  const opt = await page.$$eval('#devsel option', (os) => os.map((o) => o.textContent));
+  check(opt.includes('Küche') && opt.includes('Virtuelles Gerät'), `Auswahl: ${opt.join(', ')}`);
+  await page.selectOption('#devsel', {label: 'Küche'}); await page.waitForTimeout(600);
+  check(/64 %/.test(await page.textContent('#dstatus')), 'Zustand der Küche angezeigt');
+  await shot('acc_geraet');
+
+  // Abmelden
+  await page.click('#nav a[data-s="konto"]'); await page.waitForTimeout(300);
+  await page.click('#k-logout');
+  await page.waitForSelector('#login:not([hidden])');
+  check(true, 'Abgemeldet: Anmeldeseite');
+
+  // Anna (Admin) sieht die Verwaltung, aber nicht Bens Gerät
+  await page.fill('#l-email', 'anna@mock.test'); await page.fill('#l-pass', 'mock-pass'); await page.click('#l-go');
+  await page.waitForSelector('#nav a[data-s="system"]:not([hidden])', {timeout: 8000}).catch(() => {});
+  check(await page.isVisible('#nav a[data-s="system"]'), 'Admin sieht System');
+  const devs = await page.evaluate(async () => (await (await fetch('/api/devices', {headers: {'X-OWUI-Ink': '1'}})).json()).devices.map((d) => d.name));
+  check(!devs.includes('Küche'), `Admin sieht Bens Gerät nicht (${devs.join(', ')})`);
+
+  check(errors.length === 0, 'keine Fehler in der Konsole' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
+  await browser.close();
+  console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');
+  process.exit(failed ? 1 : 0);
+})();

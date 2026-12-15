@@ -299,6 +299,9 @@ Passwort stehen als QR-Code auf dem Display.
      prüfen, dann die Hub-Adresse und den sechsstelligen Code auf der Einrichtungsseite eintragen. Das Gerät bekommt
      OpenWebUI-Adresse, Zweitadresse und API-Schlüssel vom Hub, dazu einen eigenen Hub-Zugang. Der Code gilt
      10 Minuten und nur einmal; nach 5 falschen Versuchen verfällt er.
+   - **Mit Hub koppeln, Hub mit Konten:** Hub-Adresse eintragen, das Code-Feld leer lassen. Das Gerät zeigt einen Code
+     wie `K7QM-4XPA`. Diesen Code im Hub unter *Konto → Gerät hinzufügen* eingeben. Danach spricht das Gerät über den
+     Hub mit OpenWebUI, mit deinem Konto. Siehe [konten.md](konten.md).
    - **Selbst eintragen:** OpenWebUI-Adresse, optional eine Adresse für unterwegs, und den API-Schlüssel
      (OpenWebUI → Einstellungen → Konto → API-Schlüssel).
 4. „Verbinden“: Das Gerät tritt dem WLAN bei, holt die Modellliste und prüft dabei den Schlüssel. Bei einem Fehler

@@ -160,7 +160,7 @@ extern "C" void app_main(void) {
         setup->join_wifi = [](const std::string& ssid, const std::string& pass) { wifi.Join(ssid, pass); };
         wifi.on_join = [](bool ok) { setup->OnWifiResult(ok); };
         setup->on_change = [] {
-            status.setup_note = setup->state() == owui::SetupFlow::State::Idle ? "" : owui::Tr(setup->message());
+            status.setup_note = setup->Note();  // bei Kopplung über Konten mit dem Code fürs Hub
             status.setup_failed = setup->state() == owui::SetupFlow::State::Failed;
             ui.SetDeviceStatus(status);
             if (setup->state() == owui::SetupFlow::State::Done) restart_at = sys.NowMs() + 4000;  // Seite zeigt „Fertig“
@@ -175,6 +175,7 @@ extern "C" void app_main(void) {
 
     for (;;) {
         ui.Tick(sys.NowMs());
+        if (setup) setup->Tick();  // Kopplung über Konten: beim Hub nach der Bestätigung fragen
         board.Poll(ui, status, sys.NowMs());
         if (!app.models().empty()) health.ServerReached(sys.NowMs());  // OpenWebUI hat geantwortet
         owui::esp::OtaHealthTick(health, sys.NowMs());

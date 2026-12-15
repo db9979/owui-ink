@@ -8,6 +8,17 @@
 <link rel="stylesheet" href="hub.css">
 </head>
 <body>
+<div class="login" id="login" hidden>
+  <form class="card login-card" id="login-form">
+    <div class="brand"><span class="logo" aria-hidden="true">◆</span><div><b>OWUI Ink</b><small>Hub</small></div></div>
+    <h1>Anmelden</h1>
+    <p class="muted small">Mit deinem OpenWebUI-Konto. Das Passwort geht nur zur Prüfung an deine OpenWebUI und wird nicht gespeichert.</p>
+    <label class="field"><span>E-Mail</span><input class="input" id="l-email" type="email" autocomplete="username" required></label>
+    <label class="field"><span>Passwort</span><input class="input" id="l-pass" type="password" autocomplete="current-password" required></label>
+    <div class="note warn" id="l-err" hidden></div>
+    <button class="btn primary" id="l-go" type="submit">Anmelden</button>
+  </form>
+</div>
 <div class="app">
   <aside class="side" aria-label="Navigation">
     <div class="brand">
@@ -18,6 +29,7 @@
       <a href="#uebersicht" data-s="uebersicht"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Übersicht</span></a>
       <a href="#geraet" data-s="geraet"><svg viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M9.5 18.5h5"/></svg><span>Gerät</span></a>
       <a href="#inhalte" data-s="inhalte"><svg viewBox="0 0 24 24"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H11v17H5.5A1.5 1.5 0 0 1 4 18.5zM13 3h5.5A1.5 1.5 0 0 1 20 4.5v14a1.5 1.5 0 0 1-1.5 1.5H13z"/></svg><span>Inhalte</span></a>
+      <a href="#konto" data-s="konto" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Konto</span></a>
       <a href="#werkstatt" data-s="werkstatt" hidden><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.4 1.4 0 0 0 2 2l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.1-.6-.6-2.1z"/></svg><span>Werkstatt</span></a>
       <a href="#einrichtung" data-s="einrichtung"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>Einrichtung</span></a>
       <a href="#system" data-s="system"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>System</span></a>
@@ -204,6 +216,35 @@
       </div>
       <div class="section-title">Gekoppelte Geräte</div>
       <div class="card" style="padding:8px 22px"><div id="plist" class="list"></div></div>
+    </section>
+
+    <!-- Konto (nur mit OWUI_INK_ACCOUNTS) -->
+    <section id="s-konto" data-section hidden>
+      <header class="page-head"><div><h1>Konto</h1><p id="k-who">Angemeldet mit deinem OpenWebUI-Konto.</p></div>
+        <button class="btn" id="k-logout">Abmelden</button></header>
+      <div class="card"><div class="card-head"><h2>Zugang für deine Geräte <span class="pill" id="k-acc-pill">–</span></h2></div>
+        <p class="muted small" id="k-acc">Deine Geräte sprechen über den Hub mit OpenWebUI. Der Zugang dafür bleibt verschlüsselt im Hub; auf dem Gerät liegt nur ein eigener Hub-Schlüssel, den du hier jederzeit sperren kannst.</p>
+        <div class="row wrap" style="margin-top:12px;gap:8px">
+          <button class="btn primary" id="k-create">Schlüssel anlegen</button>
+          <button class="btn" id="k-token">Anmeldung nutzen</button>
+          <button class="btn" id="k-paste-show">Eigenen Schlüssel eintragen</button>
+          <button class="btn danger" id="k-drop" hidden>Zugang entfernen</button>
+        </div>
+        <div class="row" id="k-paste" hidden style="margin-top:12px;gap:8px">
+          <input class="input grow" id="k-key" type="password" placeholder="sk-…" autocomplete="off" aria-label="API-Schlüssel">
+          <button class="btn primary" id="k-paste-go">Prüfen und speichern</button></div>
+        <p class="muted tiny" style="margin-top:10px"><b>Schlüssel anlegen</b> erzeugt in OpenWebUI einen neuen API-Schlüssel für dein Konto – ein vorhandener wird dabei ersetzt.
+          <b>Anmeldung nutzen</b> geht ohne API-Schlüssel, läuft aber nach einigen Wochen ab; dann hier neu anmelden.</p></div>
+      <div class="card"><div class="card-head"><h2>Gerät hinzufügen</h2></div>
+        <p class="muted small">Am Gerät auf der Einrichtungsseite „Mit Hub koppeln“ wählen. Das Gerät zeigt dann einen Code wie <span class="num">K7QM-4XPA</span>.
+          <b>Nur Codes von deinem eigenen Gerät eingeben</b> – wer dir einen Code schickt, bekäme sonst Zugang zu deinen Chats.</p>
+        <div class="grid cols-2" style="margin-top:12px;gap:12px">
+          <label class="field"><span>Code vom Gerät</span><input class="input num" id="k-code" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
+          <label class="field"><span>Name <span class="hint">optional</span></span><input class="input" id="k-name" placeholder="z. B. Küche" maxlength="60"></label>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="k-pair">Koppeln</button><span class="muted small" id="k-pair-msg" aria-live="polite"></span></div></div>
+      <div class="section-title">Meine Geräte</div>
+      <div class="card" style="padding:8px 22px"><div id="k-devs" class="list"></div></div>
     </section>
 
     <!-- System -->

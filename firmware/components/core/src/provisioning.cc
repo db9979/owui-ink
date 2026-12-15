@@ -81,6 +81,7 @@ const char* StateName(SetupFlow::State s) {
         case SetupFlow::State::Idle: return "idle";
         case SetupFlow::State::Joining: return "joining";
         case SetupFlow::State::Pairing: return "pairing";
+        case SetupFlow::State::Approve: return "approve";
         case SetupFlow::State::Checking: return "checking";
         case SetupFlow::State::Done: return "done";
         case SetupFlow::State::Failed: return "failed";
@@ -187,8 +188,8 @@ SetupProblem ValidateSetup(SetupData& d, bool need_wifi) {
     }
     if (!d.pair_code.empty() || (d.url_primary.empty() && !d.hub_url.empty())) {
         if (d.hub_url.empty()) return SetupProblem::HubInvalid;
-        if (d.pair_code.size() != 6) return SetupProblem::CodeInvalid;
-        return SetupProblem::None;  // Adressen und Schlüssel kommen vom Hub
+        if (!d.pair_code.empty() && d.pair_code.size() != 6) return SetupProblem::CodeInvalid;
+        return SetupProblem::None;  // Adressen und Schlüssel kommen vom Hub (ohne Code: Kopplung über Konten)
     }
     if (d.url_primary.empty()) return SetupProblem::UrlMissing;
     std::string u = NormalizeUrl(d.url_primary);
@@ -309,6 +310,32 @@ bool ApplyPairResponse(std::string_view json, AppConfig& cfg) {
     return true;
 }
 
+bool ParsePairStart(std::string_view json, PairStart& out) {
+    Json j(cJSON_ParseWithLength(json.data(), json.size()));
+    out.device_code = Str(j.get(), "device_code");
+    out.user_code = Str(j.get(), "user_code");
+    const cJSON* e = cJSON_GetObjectItemCaseSensitive(j.get(), "expires_in");
+    const cJSON* i = cJSON_GetObjectItemCaseSensitive(j.get(), "interval");
+    out.expires_s = cJSON_IsNumber(e) ? static_cast<int>(e->valuedouble) : 600;
+    out.interval_s = cJSON_IsNumber(i) ? std::max(2, std::min(30, static_cast<int>(i->valuedouble))) : 3;
+    return !out.device_code.empty() && !out.user_code.empty() && out.user_code.size() <= 12;
+}
+
+std::string ApplyAccountPair(std::string_view json, const std::string& hub_url, AppConfig& cfg) {
+    Json j(cJSON_ParseWithLength(json.data(), json.size()));
+    std::string st = Str(j.get(), "status");
+    if (st != "approved") return st == "pending" || st == "slow" ? st : "";
+    std::string token = Str(j.get(), "hub_token");
+    std::string path = Str(j.get(), "owui_path");
+    if (token.empty() || path.empty() || path[0] != '/') return "";
+    cfg.hub_url = hub_url;
+    cfg.hub_auth = "Bearer " + token;
+    cfg.url_primary = hub_url + path;   // OpenWebUI über den Hub
+    cfg.url_secondary.clear();
+    cfg.api_key = token;                // gilt nur am Hub, nicht an OpenWebUI
+    return st;
+}
+
 // ---------------------------------------------------------------- SetupFlow
 
 SetupFlow::SetupFlow(Platform& p, std::string device_name, bool need_wifi)
@@ -336,6 +363,10 @@ std::string SetupFlow::StatusJson() const {
     out += StateName(state_);
     out += "\",\"message\":";
     Esc(out, Tr(message_, data_.lang));
+    if (state_ == State::Approve) {
+        out += ",\"code\":";
+        Esc(out, pair_.user_code);
+    }
     out += ",\"unreachable\":";
     out += message_ == StrId::SetupUnreachable ? "true" : "false";
     out += '}';
@@ -426,7 +457,72 @@ void SetupFlow::OnWifiResult(bool connected) {
 
 void SetupFlow::AfterWifi() {
     if (!data_.pair_code.empty()) Pair();
+    else if (!data_.hub_url.empty() && data_.url_primary.empty()) PairStartReq();
     else Check(0);
+}
+
+std::string SetupFlow::Note() const {
+    if (state_ == State::Idle) return "";
+    std::string s = Tr(message_, data_.lang);
+    if (state_ == State::Approve) s += "\n" + pair_.user_code;
+    return s;
+}
+
+void SetupFlow::PairStartReq() {
+    Set(State::Pairing, StrId::SetupPairing);
+    HttpRequest req;
+    req.method = "POST";
+    req.url = data_.hub_url + "/api/device/pair/start";
+    req.headers = {{"Content-Type", "application/json"}, {"X-OWUI-Ink", "1"}};
+    req.body = "{\"name\":";
+    Esc(req.body, name_);
+    req.body += '}';
+    buf_.clear();
+    status_ = 0;
+    req_ = p_.http.Send(std::move(req), {
+        [this](const HttpHead& h) { status_ = h.status; },
+        [this](std::string_view d) { if (buf_.size() < 4096) buf_.append(d); },
+        [this](HttpError e) {
+            req_ = 0;
+            if (e != HttpError::None) return Set(State::Failed, StrId::SetupHubUnreachable);
+            if (status_ == 404) return Set(State::Failed, StrId::SetupNeedCode);  // Hub ohne Konten
+            if (status_ != 200 || !ParsePairStart(buf_, pair_)) return Set(State::Failed, StrId::SetupHubUnreachable);
+            int64_t now = p_.system.NowMs();
+            pair_until_ = now + int64_t(pair_.expires_s) * 1000;
+            poll_at_ = now + int64_t(pair_.interval_s) * 1000;
+            account_ = true;
+            Set(State::Approve, StrId::SetupApprove);
+        }});
+}
+
+void SetupFlow::Tick() {
+    if (state_ != State::Approve || req_) return;
+    int64_t now = p_.system.NowMs();
+    if (now > pair_until_) return Set(State::Failed, StrId::SetupCodeExpired);
+    if (now >= poll_at_) PairPoll();
+}
+
+void SetupFlow::PairPoll() {
+    HttpRequest req;
+    req.method = "POST";
+    req.url = data_.hub_url + "/api/device/pair/poll";
+    req.headers = {{"Content-Type", "application/json"}, {"X-OWUI-Ink", "1"}};
+    req.body = "{\"device_code\":";
+    Esc(req.body, pair_.device_code);
+    req.body += '}';
+    buf_.clear();
+    status_ = 0;
+    poll_at_ = p_.system.NowMs() + int64_t(pair_.interval_s) * 1000;
+    req_ = p_.http.Send(std::move(req), {
+        [this](const HttpHead& h) { status_ = h.status; },
+        [this](std::string_view d) { if (buf_.size() < 4096) buf_.append(d); },
+        [this](HttpError e) {
+            req_ = 0;
+            if (e != HttpError::None) return;  // Netz kurz weg: beim nächsten Mal wieder fragen
+            if (status_ == 410) return Set(State::Failed, StrId::SetupCodeExpired);
+            if (status_ != 200) return;
+            if (ApplyAccountPair(buf_, data_.hub_url, cfg_) == "approved") Check(0);
+        }});
 }
 
 void SetupFlow::Pair() {
@@ -464,6 +560,9 @@ void SetupFlow::Check(size_t which) {
         [this, which](HttpError e) {
             req_ = 0;
             if (e == HttpError::None && status_ == 200) return Finish();
+            // Über Konten gekoppelt: fehlt im Hub noch der Zugang (401), ist die Kopplung trotzdem gültig –
+            // das Gerät sagt es nach dem Start mit Lösungsweg.
+            if (account_ && e == HttpError::None && status_ == 401) return Finish();
             if (e == HttpError::None && (status_ == 401 || status_ == 403))
                 return Set(State::Failed, StrId::SetupKeyInvalid);
             if (which == 0 && !cfg_.url_secondary.empty()) return Check(1);

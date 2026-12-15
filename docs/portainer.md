@@ -35,6 +35,8 @@ Updates: Stack öffnen → **Pull and redeploy** (Häkchen *Re-pull image* setze
 | `OWUI_URL` | ja | `http://open-webui:8080` | Adresse deiner OpenWebUI aus Sicht des Hubs. Im selben Docker-Netz: Containername + interner Port `8080`. Sonst die normale Adresse, z. B. `https://owui.example.de` |
 | `OWUI_API_KEY` | ja | `sk-…` | API-Schlüssel aus OpenWebUI → Einstellungen → Konto → API-Schlüssel. Wird nur im Hub gespeichert und nie an den Browser gegeben |
 | `OWUI_INK_HUB_PASSWORD` | dringend empfohlen | langes Passwort | Schützt die Hub-Oberfläche (Benutzername `admin`). Ohne Passwort kann jeder im Netz über den Hub mit deinem Schlüssel Anfragen stellen |
+| `OWUI_INK_ACCOUNTS` | nein | `on` | Konten: jede Person meldet sich mit ihrem OpenWebUI-Konto an und koppelt ihre Geräte selbst (siehe [konten.md](konten.md)) |
+| `OWUI_INK_SECRET_KEY` | mit Konten empfohlen | langer Zufallstext | Verschlüsselt die OpenWebUI-Zugänge im Hub. Besser als Docker-Secret über `OWUI_INK_SECRET_KEY_FILE` |
 | `PORTAINER_URL` | für den Update-Button | `https://192.168.1.10:9443` | Adresse von Portainer aus Sicht des Hubs (Server-IP, nicht `localhost`). Siehe „Update-Button“ |
 | `PORTAINER_API_TOKEN` | für den Update-Button | `ptr_…` | Zugriffstoken aus Portainer → Mein Konto → *Access tokens*. Bleibt im Hub, geht nie an den Browser |
 | `PORTAINER_STACK_NAME` | nein | `owui-ink` | Name des Stacks in Portainer, falls anders benannt (alternativ `PORTAINER_STACK_ID`) |
@@ -152,4 +154,4 @@ den Rest schützt der Hub selbst mit `OWUI_INK_HUB_PASSWORD`.
 | Virtuelles Gerät: Mikrofon geht nicht | Seite über `https://…` öffnen und Mikrofon erlauben (Schalter „Mikrofon“ rechts) |
 | Virtuelles Gerät: Antwort kommt erst am Ende auf einmal | Reverse-Proxy puffert: `proxy_buffering off;` setzen (siehe oben) |
 | Schnellstart: „Speichern fehlgeschlagen … Volume“ | Im Stack fehlt `volumes: - owui-ink-data:/data` (siehe `deploy/portainer/docker-compose.yml`) |
-| Seite fragt nach Login | Benutzer `admin`, Passwort = `OWUI_INK_HUB_PASSWORD` |
+| Seite fragt nach Login | Benutzer `admin`, Passwort = `OWUI_INK_HUB_PASSWORD` (mit Konten: eigenes OpenWebUI-Konto) |

@@ -2,6 +2,35 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.27.0] – 2026-12-15
+
+## [0.27.0] – 2026-12-15
+
+### Neu
+- **Konten: ein OpenWebUI-Konto pro Person** (`OWUI_INK_ACCOUNTS=on`, siehe `docs/konten.md`).
+  - **Anmeldung im Hub** mit E-Mail und Passwort des OpenWebUI-Kontos.
+  - **Zugang für die Geräte:** Schlüssel anlegen, eigenen Schlüssel eintragen oder die Anmeldung nutzen.
+  - **Geräte selbst koppeln:** Das Gerät zeigt einen Code, die Person gibt ihn im Hub ein.
+  - **Getrennte Daten:** Jede Person sieht nur ihre eigenen Geräte, Chats, Fotos und Bildschirmbilder.
+  - **Verwaltung nur für Admins:** Werkstatt, System, Updates, Bücher hochladen und Mitteilungen bleiben
+    OpenWebUI-Admins und dem Hub-Passwort vorbehalten.
+- **Gerät:** Bleibt bei der Einrichtung das Code-Feld leer, zeigt das Gerät einen großen Kopplungscode und wartet auf
+  die Bestätigung im Hub.
+
+### Sicherheit
+- **Zugang bleibt im Hub:** Der OpenWebUI-Zugang verlässt den Hub nie und liegt dort verschlüsselt. Das Gerät
+  bekommt nur ein eigenes Hub-Token, das sich im Hub sofort sperren lässt.
+- **Passwörter:** werden nie gespeichert. Anmelde- und Code-Versuche sind begrenzt.
+- **Sitzungen:** Cookies mit `HttpOnly` und `SameSite=Strict`. Sitzungen und Tokens liegen nur als Hash vor.
+- **Protokoll:** `settings/audit.log` hält Anmeldungen und Kopplungen fest.
+
+### Intern
+- `hub/app/accounts.py`, Endpunkte `/api/auth/*`, `/api/me`, `/api/me/access`, `/api/device/pair/start|poll`,
+  `/api/pair/approve`, `DELETE /api/devices/{id}`. Neue Abhängigkeit `cryptography`.
+- Firmware: `SetupFlow` mit Zustand `Approve`, `ParsePairStart`, `ApplyAccountPair`, `SetupFlow::Tick`.
+- Mock-OpenWebUI: Anmeldung und API-Schlüssel. Tests: `hub/tests/test_accounts.py`, `hub/tests/ui_accounts.cjs`,
+  `test_provisioning` (Kopplung über Konten), Sim-Szene `87b_einrichtung_konto_code`.
+
 ## [0.26.0] – 2026-12-15
 
 ### Neu

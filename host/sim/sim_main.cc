@@ -1157,7 +1157,7 @@ int main(int argc, char** argv) {
             st.battery = 82;
             st.setup_ssid = "OWUI-Ink-4F2A";
             st.setup_password = "fern-7193-kiesel";
-            if (flow.state() != SetupFlow::State::Idle) st.setup_note = Tr(flow.message());
+            st.setup_note = flow.Note();
             st.setup_failed = flow.state() == SetupFlow::State::Failed;
             s.ui->SetDeviceStatus(st);
         };
@@ -1184,6 +1184,17 @@ int main(int argc, char** argv) {
         Shot("87_einrichtung_fertig", "Einrichtung fertig, Neustart folgt");
         AppConfig loaded;
         expect(LoadStoredConfig(s.f.storage, loaded) && loaded.hub_auth == "Bearer t", "Verbindung gespeichert");
+        // Hub mit Konten: Code leer → Gerät zeigt einen Code fürs Hub und wartet auf Bestätigung
+        flow.Handle("POST", "/setup", "ssid=Zuhause&pass=x&hub=192.168.1.20:8810&code=");
+        flow.OnWifiResult(true);
+        if (auto* r = s.f.http.Find("/api/device/pair/start"))
+            s.f.http.Respond(r->id, 200, "application/json", {R"({"device_code":"d","user_code":"K7QM-4XPA","expires_in":600,"interval":3})"});
+        expect(flow.state() == SetupFlow::State::Approve, "wartet auf Bestätigung im Hub");
+        lv_area_t ca;
+        Pump(50);
+        expect(FindLabel(lv_screen_active(), "K7QM-4XPA", ca) || FindLabel(lv_screen_active(), flow.Note().c_str(), ca),
+               "Code am Gerät sichtbar");
+        Shot("87b_einrichtung_konto_code", "Einrichtung über Konten: Code fürs Hub");
         std::printf("Einrichtungs-Test: %s\n", ok ? "OK" : "FEHLER");
         if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }

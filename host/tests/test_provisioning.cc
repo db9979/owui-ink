@@ -149,6 +149,72 @@ static void TestFlowManual() {
     CHECK_EQ(LoadWifi(f.storage).at(0).ssid, std::string("Heim"));
 }
 
+// Kopplung über Konten: Gerät zeigt Code, Nutzer bestätigt im Hub, Gerät spricht danach über den Hub
+static void TestFlowAccounts() {
+    PairStart ps;
+    CHECK(ParsePairStart(R"({"device_code":"dc","user_code":"K7QM-4XPA","expires_in":600,"interval":99})", ps));
+    CHECK_EQ(ps.interval_s, 30);
+    CHECK(!ParsePairStart(R"({"user_code":"x"})", ps));
+    AppConfig c0;
+    CHECK_EQ(ApplyAccountPair(R"({"status":"pending"})", "http://hub.lan", c0), std::string("pending"));
+    CHECK_EQ(ApplyAccountPair(R"({"status":"approved","hub_token":"t"})", "http://hub.lan", c0), std::string(""));
+
+    FakePlatform f;
+    SetupFlow flow(f.platform, "OWUI Ink 4F2A");
+    flow.join_wifi = [](const std::string&, const std::string&) {};
+    auto ok = flow.Handle("POST", "/setup", "ssid=Heim&hub=hub.lan%3A8810&code=");
+    CHECK_EQ(ok.status, 202);
+    flow.OnWifiResult(true);
+    auto* st = f.http.Find("/api/device/pair/start");
+    CHECK(st && st->req.url == "http://hub.lan:8810/api/device/pair/start" && Contains(st->req.body, "OWUI Ink 4F2A"));
+    if (st) f.http.Respond(st->id, 200, "application/json",
+                           {R"({"device_code":"geheim","user_code":"K7QM-4XPA","expires_in":600,"interval":3})"});
+    CHECK(flow.state() == SetupFlow::State::Approve);
+    CHECK_EQ(flow.user_code(), std::string("K7QM-4XPA"));
+    CHECK(Contains(flow.Note(), "K7QM-4XPA"));
+    CHECK(Contains(flow.StatusJson(), "\"code\":\"K7QM-4XPA\""));
+    flow.Tick();
+    CHECK(f.http.Find("/api/device/pair/poll") == nullptr);  // erst nach dem Intervall
+    f.sys.now += 3000;
+    flow.Tick();
+    auto* p = f.http.Find("/api/device/pair/poll");
+    CHECK(p && Contains(p->req.body, "geheim"));
+    if (p) f.http.Respond(p->id, 200, "application/json", {R"({"status":"pending"})"});
+    CHECK(flow.state() == SetupFlow::State::Approve);
+    f.sys.now += 3000;
+    flow.Tick();
+    p = f.http.Find("/api/device/pair/poll");
+    if (p) f.http.Respond(p->id, 200, "application/json",
+                          {R"({"status":"approved","hub_token":"tok123","api_key":"tok123","owui_path":"/api/device/owui"})"});
+    CHECK(flow.state() == SetupFlow::State::Checking);
+    auto* m = f.http.Find("/api/models");
+    CHECK(m && m->req.url == "http://hub.lan:8810/api/device/owui/api/models");
+    CHECK(m && m->header("Authorization") == "Bearer tok123");
+    if (m) f.http.Respond(m->id, 401, "application/json", {"{}"});   // Zugang im Hub fehlt noch: trotzdem fertig
+    CHECK(flow.state() == SetupFlow::State::Done);
+    AppConfig l;
+    CHECK(LoadStoredConfig(f.storage, l));
+    CHECK_EQ(l.hub_url, std::string("http://hub.lan:8810"));
+    CHECK_EQ(l.hub_auth, std::string("Bearer tok123"));
+    CHECK_EQ(l.url_primary, std::string("http://hub.lan:8810/api/device/owui"));
+
+    // Hub ohne Konten: Hinweis auf den Code; abgelaufen: Hinweis
+    FakePlatform g;
+    SetupFlow f2(g.platform, "OWUI Ink");
+    f2.join_wifi = [](const std::string&, const std::string&) {};
+    f2.Handle("POST", "/setup", "ssid=Heim&hub=hub.lan");
+    f2.OnWifiResult(true);
+    if (auto* r = g.http.Find("/api/device/pair/start")) g.http.Respond(r->id, 404, "application/json", {"{}"});
+    CHECK(f2.message() == StrId::SetupNeedCode);
+    f2.Handle("POST", "/setup", "ssid=Heim&hub=hub.lan");
+    f2.OnWifiResult(true);
+    if (auto* r = g.http.Find("/api/device/pair/start"))
+        g.http.Respond(r->id, 200, "application/json", {R"({"device_code":"d","user_code":"AAAA-BBBB","expires_in":10,"interval":3})"});
+    g.sys.now += 11000;
+    f2.Tick();
+    CHECK(f2.message() == StrId::SetupCodeExpired);
+}
+
 static void TestFlowFailures() {
     FakePlatform f;
     SetupFlow flow(f.platform, "OWUI Ink");
@@ -227,6 +293,7 @@ int main() {
     TestPairing();
     TestFlowManual();
     TestFlowFailures();
+    TestFlowAccounts();
     TestFlowHub();
     TestFlowCancelOnDestroy();
     TEST_MAIN_END();

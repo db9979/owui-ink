@@ -35,7 +35,7 @@ struct SetupData {
     std::string url_secondary;  // OpenWebUI unterwegs (optional)
     std::string api_key;
     std::string hub_url;        // optional; mit pair_code Pflicht
-    std::string pair_code;      // 6 Ziffern aus dem Hub; dann kommen Adressen und Schlüssel vom Hub
+    std::string pair_code;      // 6 Ziffern aus dem Hub; leer mit Hub: Kopplung über Konten (Gerät zeigt Code)
     UiLang lang = UiLang::De;
     bool force = false;         // trotz nicht erreichbarer OpenWebUI speichern
 };
@@ -67,9 +67,21 @@ void ForgetSetup(Storage& s);          // Verbindung und WLANs löschen (Zurück
 std::string PairRequestJson(std::string_view code, std::string_view device_name);
 bool ApplyPairResponse(std::string_view json, AppConfig& cfg);
 
+// Kopplung über Konten (Hub mit OWUI_INK_ACCOUNTS): Gerät zeigt einen Code, der Nutzer bestätigt im Hub.
+//   POST {hub}/api/device/pair/start {"name":…} → {"device_code","user_code":"K7QM-4XPA","expires_in","interval"}
+//   POST {hub}/api/device/pair/poll {"device_code"} → {"status":"pending"|"slow"} | 410 | {"status":"approved",
+//        "hub_token","owui_path"}. Danach spricht das Gerät über den Hub mit OpenWebUI; der Zugang bleibt im Hub.
+struct PairStart {
+    std::string device_code, user_code;
+    int expires_s = 0, interval_s = 3;
+};
+bool ParsePairStart(std::string_view json, PairStart& out);
+// "pending" | "slow" | "approved" (cfg gefüllt) | "" (unlesbar)
+std::string ApplyAccountPair(std::string_view json, const std::string& hub_url, AppConfig& cfg);
+
 class SetupFlow {
 public:
-    enum class State { Idle, Joining, Pairing, Checking, Done, Failed };
+    enum class State { Idle, Joining, Pairing, Approve, Checking, Done, Failed };
     struct Response {
         int status = 200;
         std::string content_type = "application/json";
@@ -89,6 +101,9 @@ public:
 
     State state() const { return state_; }
     StrId message() const { return message_; }  // was gerade passiert bzw. warum es scheiterte
+    const std::string& user_code() const { return pair_.user_code; }  // im Zustand Approve: am Gerät zeigen
+    std::string Note() const;                    // Meldung für den Bildschirm (mit Code)
+    void Tick();                                  // regelmäßig aufrufen: fragt beim Hub nach der Bestätigung
     const AppConfig& config() const { return cfg_; }
     std::string StatusJson() const;
 
@@ -100,6 +115,8 @@ private:
     void Set(State s, StrId msg);
     void AfterWifi();
     void Pair();
+    void PairStartReq();
+    void PairPoll();
     void Check(size_t which);
     void Finish();
 
@@ -114,6 +131,9 @@ private:
     uint32_t req_ = 0;
     std::string buf_;
     int status_ = 0;
+    PairStart pair_;
+    bool account_ = false;      // über Konten gekoppelt: fehlender Zugang im Hub ist kein Grund zu scheitern
+    int64_t poll_at_ = 0, pair_until_ = 0;
 };
 
 const char* SetupPageHtml();

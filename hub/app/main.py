@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .accounts import SESSION_COOKIE, SESSION_TTL_S, Accounts
 from .inbox import Inbox
 from .selftest import measure_speed, run_checks
 
@@ -124,6 +125,15 @@ DEVICE_API_KEY = os.environ.get("OWUI_INK_DEVICE_API_KEY", "")  # leer = OWUI_AP
 
 app = FastAPI(title="OWUI Ink Hub", version=VERSION)
 
+# Konten (docs/konten.md): Anmeldung mit dem OpenWebUI-Konto, Geräte je Nutzer, Zugang bleibt im Hub
+ACCOUNTS_ON = os.environ.get("OWUI_INK_ACCOUNTS", "").strip().lower() in ("1", "on", "true", "ja")
+accounts = Accounts(DATA_DIR, OWUI_URL) if ACCOUNTS_ON else None
+# Ohne Anmeldung erreichbar, wenn Konten an sind (die Seiten selbst enthalten keine Daten)
+ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login")   # Kopplung: start, poll (alter Weg: 410)
+# Nur für Admins (Hub-Passwort oder OpenWebUI-Admin); Geräte nur, wenn sie einem Admin gehören
+ADMIN_PREFIXES = ("/api/status", "/api/update/", "/api/pair/code", "/api/pair/devices", "/api/selftest",
+                  "/api/werkstatt/", "/vorschau", "/api/inbox")
+
 
 def _authorized(header: str) -> bool:
     if not header.startswith("Basic "):
@@ -142,30 +152,98 @@ def _device_token_ok(header: str, path: str) -> bool:
     return any(hmac.compare_digest(digest, d.get("token_sha256", "")) for d in _devices())
 
 
+def _web_device(uid: str) -> str:
+    """Virtuelles Gerät eines angemeldeten Nutzers (eigene Ablage im Hub)."""
+    return hashlib.sha256(("web:" + uid).encode()).hexdigest()[:12]
+
+
 def _device_id(request: Request) -> str:
-    """Welches Gerät: aus dem Gerätetoken (gekoppelt), sonst ?device=<id> aus der Hub-Seite, sonst das erste."""
-    auth = request.headers.get("authorization", "")
-    if auth.startswith("Bearer "):
-        digest = hashlib.sha256(auth[7:].strip().encode()).hexdigest()
-        for d in _devices():
-            if hmac.compare_digest(digest, d.get("token_sha256", "")):
-                return _first_or(str(d.get("id", "")))
+    """Welches Gerät: aus dem Gerätetoken (gekoppelt), sonst ?device=<id> aus der Hub-Seite, sonst das erste.
+    Mit Konten sieht ein Nutzer nur seine eigenen Geräte und sein virtuelles Gerät."""
+    who = _who(request)
+    if who.get("device") is not None:
+        return _first_or(str(who["device"].get("id", "")))
     q = request.query_params.get("device", "")
-    return q if re.fullmatch(r"[0-9a-f]{12}", q) else ""
+    q = q if re.fullmatch(r"[0-9a-f]{12}", q) else ""
+    if accounts is None or who.get("admin") and not who.get("user"):
+        return q
+    uid = who.get("user") or ""
+    own = {_web_device(uid)} | {str(d.get("id")) for d in _devices() if d.get("user") == uid}
+    if not q:
+        return _web_device(uid)
+    if q in own or who.get("admin"):
+        return _first_or(q)
+    raise HTTPException(403, "Nicht dein Gerät")
 
 
 def _first_or(dev: str) -> str:
     """Das zuerst gekoppelte Gerät behält die bisherigen Dateien (keine Umstellung für bestehende Hubs)."""
-    devs = _devices()
-    return "" if devs and devs[0].get("id") == dev else dev
+    devs = _devices()   # (gilt nicht für Geräte mit Konto: die haben immer eigene Dateien)
+    return "" if devs and devs[0].get("id") == dev and not devs[0].get("user") else dev
+
+
+def _token_device(auth: str) -> dict | None:
+    if not auth.startswith("Bearer "):
+        return None
+    digest = hashlib.sha256(auth[7:].strip().encode()).hexdigest()
+    for d in _devices():
+        if hmac.compare_digest(digest, d.get("token_sha256", "")):
+            return d
+    return None
+
+
+def _identify(request: Request) -> dict:
+    """Wer fragt: {"admin": bool, "user": OpenWebUI-Nutzer-ID|None, "device": Geräteeintrag|None, "via": …}"""
+    auth = request.headers.get("authorization", "")
+    if HUB_PASSWORD and _authorized(auth):
+        return {"admin": True, "user": None, "device": None, "via": "basic"}
+    dev = _token_device(auth)
+    if dev is not None:
+        uid = dev.get("user")
+        if accounts is None or not uid:   # ohne Konten bzw. altes Gerät: wie bisher
+            return {"admin": True, "user": None, "device": dev, "via": "device"}
+        u = accounts.user(uid) or {}
+        return {"admin": u.get("role") == "admin", "user": uid, "device": dev, "via": "device", "known": bool(u)}
+    if accounts is not None:
+        sid = request.cookies.get(SESSION_COOKIE, "")
+        e = accounts.session(sid)
+        if e:
+            u = accounts.user(e["user"]) or {}
+            return {"admin": u.get("role") == "admin", "user": e["user"], "device": None, "via": "session", "sid": sid}
+        return {"admin": False, "user": None, "device": None, "via": None}
+    # ohne Konten: offen bzw. mit Hub-Passwort (dann hat die Middleware schon geprüft)
+    return {"admin": True, "user": None, "device": None, "via": "open"}
+
+
+def _who(request: Request) -> dict:
+    w = getattr(request.state, "who", None)
+    return w if w is not None else _identify(request)
 
 
 @app.middleware("http")
 async def require_login(request: Request, call_next):
-    if HUB_PASSWORD and not request.url.path.startswith(PUBLIC_PREFIXES):
-        auth = request.headers.get("authorization", "")
-        if not _authorized(auth) and not _device_token_ok(auth, request.url.path):
-            return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="OWUI Ink Hub"'})
+    path = request.url.path
+    if accounts is None:
+        if HUB_PASSWORD and not path.startswith(PUBLIC_PREFIXES):
+            auth = request.headers.get("authorization", "")
+            if not _authorized(auth) and not _device_token_ok(auth, path):
+                return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="OWUI Ink Hub"'})
+        request.state.who = _identify(request)
+        return await call_next(request)
+    # Mit Konten: Seiten frei, Daten nur angemeldet; Verwaltung nur für Admins
+    who = _identify(request)
+    request.state.who = who
+    if path.startswith(ACCOUNT_PUBLIC) or not path.startswith(("/api/", "/vorschau")):
+        return await call_next(request)
+    if who["via"] is None:
+        return JSONResponse({"detail": "Bitte anmelden."}, status_code=401)
+    if who["via"] == "device" and not path.startswith(DEVICE_TOKEN_PREFIXES):
+        return JSONResponse({"detail": "Für Geräte nicht freigegeben"}, status_code=403)
+    write = request.method not in ("GET", "HEAD")
+    admin_only = path.startswith(ADMIN_PREFIXES) or path == "/api/pair" or (
+        write and (path.startswith("/api/books") or path == "/api/device/quick"))
+    if admin_only and not who["admin"]:
+        return JSONResponse({"detail": "Nur für Admins"}, status_code=403)
     return await call_next(request)
 
 
@@ -425,6 +503,17 @@ def _owui_client() -> httpx.AsyncClient:
         _device_client = httpx.AsyncClient(timeout=httpx.Timeout(300, connect=10),
                                            limits=httpx.Limits(max_keepalive_connections=8))
     return _device_client
+
+
+def _owui_key(request: Request, fallback: str = "") -> str:
+    """OpenWebUI-Zugang für diese Anfrage: mit Konten der des Nutzers (bzw. seiner Anmeldung), sonst der des Hubs."""
+    who = _who(request)
+    if accounts is not None and who.get("user"):
+        key = accounts.credential(who["user"])
+        if not key and who.get("via") == "session":
+            key = accounts.session_jwt(who.get("sid", ""))
+        return key
+    return fallback or OWUI_API_KEY
 
 
 def _device_error(kind: str, detail: str, status: int = 502) -> JSONResponse:
@@ -710,12 +799,23 @@ def snapshot_get(request: Request):
 
 
 @app.get("/api/devices")
-def devices_overview():
-    """Hub-Seite: alle Geräte mit letztem Bericht (das erste bzw. virtuelle unter der ID "")."""
+def devices_overview(request: Request):
+    """Hub-Seite: Geräte mit letztem Bericht. Ohne Konten alle (das erste bzw. virtuelle unter der ID "").
+    Mit Konten: das eigene virtuelle Gerät und die eigenen gekoppelten; Admins zusätzlich die alten ohne Konto.
+    Geräte anderer Nutzer sieht niemand (Bildschirmbild, Chats)."""
     out = []
-    devs = _devices()
-    first_name = devs[0].get("name") if devs else "Virtuelles Gerät"
-    entries = [("", first_name)] + [(d.get("id", ""), d.get("name", "")) for d in devs[1:]]
+    who = _who(request)
+    legacy = [d for d in _devices() if not d.get("user")]
+    first_name = legacy[0].get("name") if legacy else "Virtuelles Gerät"
+    legacy_entries = [("", first_name)] + [(d.get("id", ""), d.get("name", "")) for d in legacy[1:]]
+    if accounts is not None and who.get("user"):
+        uid = who["user"]
+        entries = [(_web_device(uid), "Virtuelles Gerät")] + [
+            (d.get("id", ""), d.get("name", "")) for d in _devices() if d.get("user") == uid]
+        if who.get("admin") and legacy:
+            entries += legacy_entries
+    else:
+        entries = legacy_entries
     for dev, name in entries:
         r = _read_json(_dev_file(DEVICE_REPORT_FILE, dev), None)
         if dev and not isinstance(r, dict):
@@ -833,17 +933,22 @@ async def device_image(request: Request, url: str, w: int = 684, h: int = 1216):
 
 @app.api_route("/api/device/owui/{path:path}", methods=["GET", "POST", "DELETE"])
 async def device_proxy(path: str, request: Request):
-    """Leitet Anfragen des virtuellen Geräts an die OpenWebUI weiter und streamt die Antwort durch."""
-    if request.headers.get("x-owui-ink") != "1":
-        raise HTTPException(403, "Fehlender Header")
+    """Leitet Anfragen des Geräts an die OpenWebUI weiter und streamt die Antwort durch.
+    Virtuelles Gerät (Browser) und – mit Konten – auch das echte Gerät; der OpenWebUI-Zugang bleibt im Hub."""
+    if _who(request).get("via") != "device" and request.headers.get("x-owui-ink") != "1":
+        raise HTTPException(403, "Fehlender Header")   # Browser: Schutz gegen Cross-Site
     if not DEVICE_PATHS.match(path):
         raise HTTPException(404, "Pfad ist für das Gerät nicht freigegeben")
     if request.method == "DELETE" and not re.fullmatch(
             r"api/v1/chats/[A-Za-z0-9-]{1,64}|api/v1/notes/[A-Za-z0-9-]{1,64}/delete", path):
         raise HTTPException(405, "Löschen geht nur für einzelne Chats und Notizen")
-    if not (OWUI_URL and OWUI_API_KEY):
+    key = _owui_key(request)
+    if accounts is not None and _who(request).get("user") and not key:
+        return JSONResponse({"detail": "Für dein Konto ist im Hub noch kein OpenWebUI-Zugang hinterlegt "
+                                       "(Hub → Konto) oder er ist abgelaufen."}, status_code=401)
+    if not (OWUI_URL and key):
         return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet (OWUI_URL, OWUI_API_KEY).", 503)
-    headers = {"Authorization": f"Bearer {OWUI_API_KEY}"}
+    headers = {"Authorization": f"Bearer {key}"}
     if ct := request.headers.get("content-type"):
         headers["Content-Type"] = ct
     body = await request.body() if request.method == "POST" else None
@@ -914,7 +1019,10 @@ async def device_live(request: Request, chat: str, msg: str):
     dev_key = request.headers.get("x-owui-key", "").strip()
     if not (dev_key.startswith("sk-") or dev_key.count(".") == 2):  # API-Schlüssel oder JWT, sonst Platzhalter
         dev_key = ""
-    key = dev_key or DEVICE_API_KEY or OWUI_API_KEY
+    if accounts is not None and _who(request).get("user"):
+        key = _owui_key(request)   # mit Konten nur der Zugang des Nutzers
+    else:
+        key = dev_key or DEVICE_API_KEY or OWUI_API_KEY
     if not (OWUI_URL and key):
         return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet.", 503)
     client = _owui_client()
@@ -1330,6 +1438,12 @@ def _photo_prepare(data: bytes) -> tuple[str, str]:
             "data:image/png;base64," + base64.b64encode(pout.getvalue()).decode())
 
 
+def _photo_file(request: Request) -> Path:
+    """Foto vom Handy: mit Konten je Nutzer (Handy angemeldet, Gerät über sein Konto), sonst eines für alle."""
+    uid = _who(request).get("user") if accounts is not None else None
+    return _dev_file(PHOTO_FILE, _web_device(uid)) if uid else PHOTO_FILE
+
+
 @app.post("/api/device/photo")
 async def put_photo(request: Request):
     """Foto vom Handy (Rohdaten, image/*). Das Gerät holt es ab und schickt es mit der nächsten Frage."""
@@ -1346,13 +1460,13 @@ async def put_photo(request: Request):
     except Exception:
         raise HTTPException(415, "Bildformat wird nicht unterstützt (JPEG, PNG, WebP, HEIC nur mit Umwandlung)")
     photo_id = hashlib.sha256(bytes(data)).hexdigest()[:12] + f"-{int(time.time())}"
-    _write_json(PHOTO_FILE, {"id": photo_id, "image": image, "preview": preview, "at": int(time.time())})
+    _write_json(_photo_file(request), {"id": photo_id, "image": image, "preview": preview, "at": int(time.time())})
     return {"id": photo_id, "bytes": len(image)}
 
 
 @app.get("/api/device/photo")
-def get_photo():
-    p = _read_json(PHOTO_FILE, None)
+def get_photo(request: Request):
+    p = _read_json(_photo_file(request), None)
     if not isinstance(p, dict) or time.time() - p.get("at", 0) > PHOTO_TTL_S:
         return {"id": None}
     return {"id": p.get("id"), "image": p.get("image"), "preview": p.get("preview"), "at": p.get("at")}
@@ -1361,10 +1475,11 @@ def get_photo():
 @app.delete("/api/device/photo")
 def delete_photo(request: Request, id: str = ""):
     _require_header(request)
-    p = _read_json(PHOTO_FILE, None)
+    f = _photo_file(request)
+    p = _read_json(f, None)
     if isinstance(p, dict) and (not id or p.get("id") == id):
         try:
-            PHOTO_FILE.unlink()
+            f.unlink()
         except OSError:
             pass
     return {"deleted": True}
@@ -1438,6 +1553,9 @@ async def pair_code(request: Request):
 
 @app.post("/api/device/pair")
 async def device_pair(request: Request):
+    if accounts is not None:
+        raise HTTPException(410, "Dieser Hub koppelt Geräte über Konten: am Gerät den Code anzeigen lassen und im Hub "
+                                 "unter „Konto“ eingeben.")
     body = await _json_body(request)
     code = str(body.get("code", "")) if isinstance(body, dict) else ""
     if not _pair["code"] or time.time() >= _pair["expires"]:
@@ -1466,6 +1584,152 @@ def unpair(device_id: str, request: Request):
     if len(rest) == len(devices):
         raise HTTPException(404, "Gerät nicht gefunden")
     _write_json(DEVICES_FILE, rest)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ Konten: Anmeldung, Zugang, Geräte koppeln
+
+def _accounts_on() -> Accounts:
+    if accounts is None:
+        raise HTTPException(404, "Konten sind in diesem Hub nicht eingeschaltet (OWUI_INK_ACCOUNTS).")
+    return accounts
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def _secure(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "") == "https"
+
+
+@app.post("/api/auth/login")
+async def auth_login(request: Request):
+    acc = _accounts_on()
+    _require_header(request)
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Kein gültiges JSON")
+    status, data = await acc.login(_owui_client(), str(body.get("email") or ""), str(body.get("password") or ""),
+                                   _client_ip(request))
+    if status != 200:
+        return JSONResponse(data, status_code=status)
+    acc.refresh_token_access(data["user"]["id"], data["session"])
+    resp = JSONResponse({"user": acc.public_user(data["user"]["id"])})
+    resp.set_cookie(SESSION_COOKIE, data["session"], max_age=SESSION_TTL_S, httponly=True, samesite="strict",
+                    secure=_secure(request), path="/")
+    return resp
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request):
+    _require_header(request)
+    if accounts is not None:
+        accounts.logout(request.cookies.get(SESSION_COOKIE, ""))
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(SESSION_COOKIE, path="/")
+    return resp
+
+
+@app.get("/api/me")
+def me(request: Request):
+    who = _who(request)
+    if accounts is None or not who.get("user"):
+        return {"accounts": accounts is not None, "admin": bool(who.get("admin")), "user": None}
+    uid = who["user"]
+    devs = [{"id": d.get("id"), "name": d.get("name"), "created": d.get("created")}
+            for d in _devices() if d.get("user") == uid]
+    return {"accounts": True, "admin": bool(who.get("admin")), "user": accounts.public_user(uid), "devices": devs,
+            "web_device": _web_device(uid)}
+
+
+@app.post("/api/me/access")
+async def me_access(request: Request):
+    acc = _accounts_on()
+    _require_header(request)
+    who = _who(request)
+    if who.get("via") != "session":
+        raise HTTPException(403, "Nur aus der angemeldeten Hub-Seite")
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Kein gültiges JSON")
+    status, data = await acc.set_access(_owui_client(), who["user"], who["sid"], str(body.get("mode") or ""),
+                                        str(body.get("api_key") or ""))
+    return JSONResponse(data, status_code=status)
+
+
+@app.delete("/api/me/access")
+def me_access_drop(request: Request):
+    acc = _accounts_on()
+    _require_header(request)
+    who = _who(request)
+    if who.get("via") != "session":
+        raise HTTPException(403, "Nur aus der angemeldeten Hub-Seite")
+    acc.drop_access(who["user"])
+    return {"user": acc.public_user(who["user"])}
+
+
+@app.post("/api/device/pair/start")
+async def pair_start(request: Request):
+    """Gerät beginnt die Kopplung: bekommt einen Code zum Anzeigen und ein Geheimnis zum Nachfragen."""
+    acc = _accounts_on()
+    body = await _json_body(request)
+    name = str((body or {}).get("name") or "").strip() if isinstance(body, dict) else ""
+    try:
+        return acc.pair_start(name, _client_ip(request))
+    except PermissionError as e:
+        raise HTTPException(429, str(e))
+
+
+@app.post("/api/device/pair/poll")
+async def pair_poll(request: Request):
+    acc = _accounts_on()
+    body = await _json_body(request)
+    code = str((body or {}).get("device_code") or "") if isinstance(body, dict) else ""
+    state, info = acc.pair_poll(code)
+    if state != "approved":
+        return JSONResponse({"status": state}, status_code=410 if state == "expired" else 200)
+    token = secrets.token_urlsafe(32)
+    dev_id = secrets.token_hex(6)
+    devices = list(_devices())
+    devices.append({"id": dev_id, "name": info["name"], "created": int(time.time()), "user": info["user"],
+                    "token_sha256": hashlib.sha256(token.encode()).hexdigest()})
+    _write_json(DEVICES_FILE, devices)
+    acc.audit("paired", user=info["user"], device=dev_id, name=info["name"])
+    # Das Gerät spricht über den Hub mit OpenWebUI; sein „API-Schlüssel“ ist das eigene Hub-Token.
+    return {"status": "approved", "hub_token": token, "api_key": token, "owui_path": "/api/device/owui",
+            "name": info["name"]}
+
+
+@app.post("/api/pair/approve")
+async def pair_approve(request: Request):
+    acc = _accounts_on()
+    _require_header(request)
+    who = _who(request)
+    if who.get("via") != "session":
+        raise HTTPException(403, "Bitte im Hub anmelden")
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Kein gültiges JSON")
+    status, data = acc.pair_approve(who["sid"], who["user"], str(body.get("code") or ""), str(body.get("name") or ""))
+    return JSONResponse(data, status_code=status)
+
+
+@app.delete("/api/devices/{device_id}")
+def device_remove(device_id: str, request: Request):
+    """Eigenes Gerät entfernen (Admins: auch alte ohne Konto). Sein Token gilt sofort nicht mehr."""
+    _require_header(request)
+    who = _who(request)
+    devices = _devices()
+    target = next((d for d in devices if d.get("id") == device_id), None)
+    if target is None:
+        raise HTTPException(404, "Gerät nicht gefunden")
+    mine = accounts is not None and who.get("user") and target.get("user") == who["user"]
+    if not mine and not (who.get("admin") and not target.get("user")) and not (accounts is None and who.get("admin")):
+        raise HTTPException(403, "Nicht dein Gerät")
+    _write_json(DEVICES_FILE, [d for d in devices if d.get("id") != device_id])
+    if accounts is not None:
+        accounts.audit("unpaired", user=who.get("user"), device=device_id)
     return {"ok": True}
 
 
@@ -1602,7 +1866,11 @@ def device_inbox(request: Request, since: int | None = None):
     """Mitteilungen für das Gerät; 304 ohne Änderung seit `since` (rev)."""
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
-    _remember_device_key(request)
+    if accounts is not None and _who(request).get("user") and not _who(request).get("admin"):
+        # Mitteilungen laufen bisher über den Zugang des Hubs (Admin) – andere Konten bekommen sie nicht
+        return {"rev": 0, "unread": 0, "quiet": False, "items": []}
+    if accounts is None:
+        _remember_device_key(request)
     v = INBOX.view(since)
     if v is None:
         return Response(status_code=304)
@@ -1613,6 +1881,8 @@ def device_inbox(request: Request, since: int | None = None):
 async def device_inbox_read(request: Request, item_id: str):
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
+    if accounts is not None and _who(request).get("user") and not _who(request).get("admin"):
+        raise HTTPException(403, "Mitteilungen sind nur für Admins eingerichtet")
     item = INBOX.mark_read(item_id)
     if item is None:
         raise HTTPException(404, "Mitteilung nicht gefunden")
@@ -1629,6 +1899,8 @@ async def device_inbox_read(request: Request, item_id: str):
 async def device_inbox_reply(request: Request, item_id: str):
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
+    if accounts is not None and _who(request).get("user") and not _who(request).get("admin"):
+        raise HTTPException(403, "Mitteilungen sind nur für Admins eingerichtet")
     body = await _json_body(request)
     text = str((body or {}).get("text") or "").strip()
     if not text or len(text) > 8000:
