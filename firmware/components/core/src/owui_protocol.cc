@@ -762,6 +762,7 @@ std::vector<BookInfo> ParseBookList(std::string_view json) {
         i.title = Str(b, "title");
         i.author = Str(b, "author");
         i.folder = Str(b, "folder");
+        if (std::string m = Str(b, "mode"); m == "seiten" || m == "quer") i.mode = m;
         const cJSON* c;
         cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(b, "chapters")) {
             i.chapters.emplace_back(cJSON_IsString(c) && c->valuestring ? c->valuestring : "");

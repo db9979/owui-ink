@@ -1057,18 +1057,27 @@ void AppController::PumpImages() {
 
 void AppController::StartImage(const std::string& url) {
     ImageSlot& slot = images_[url];
-    std::string base = urls_.Current(link_);
-    std::string abs = ResolveUrl(base, url);
-    if (abs.empty()) {
-        slot.state = ImageSlot::State::Failed;
-        slot.error = ImageError::Unsupported;
-        return;
-    }
     HttpRequest r;
-    r.method = "GET";
-    r.url = abs;
+    if (url.rfind("hub:/", 0) == 0) {  // Bild vom Hub (Buchseiten, Abbildungen): Hub-Adresse und -Anmeldung
+        if (cfg_.hub_url.empty()) {
+            slot.state = ImageSlot::State::Failed;
+            slot.error = ImageError::Unsupported;
+            return;
+        }
+        r = HubRequest("GET", url.substr(4));
+    } else {
+        std::string base = urls_.Current(link_);
+        std::string abs = ResolveUrl(base, url);
+        if (abs.empty()) {
+            slot.state = ImageSlot::State::Failed;
+            slot.error = ImageError::Unsupported;
+            return;
+        }
+        r.method = "GET";
+        r.url = abs;
+        if (IsSameOrigin(base, abs)) r.headers.emplace_back("Authorization", "Bearer " + cfg_.api_key);  // nie an fremde Hosts
+    }
     r.headers.emplace_back("Accept", "image/png,image/jpeg,image/gif,image/*;q=0.8");
-    if (IsSameOrigin(base, abs)) r.headers.emplace_back("Authorization", "Bearer " + cfg_.api_key);  // nie an fremde Hosts
     slot.state = ImageSlot::State::Loading;
     ++images_loading_;
     auto head = std::make_shared<HttpHead>();
@@ -1534,7 +1543,16 @@ void AppController::LoadBooks() {
             Notify(kDirtyBooks);
             return;
         }
-        books_ = ParseBookList(resp);
+        std::vector<BookInfo> fresh = ParseBookList(resp);
+        // Darstellung im Hub umgestellt (Text ↔ Seiten): das gemerkte Kapitel passt nicht mehr
+        for (const BookInfo& o : books_)
+            for (const BookInfo& n : fresh)
+                if (o.id == n.id && o.id == chapter_.book_id && (o.mode != n.mode || o.chapters.size() != n.chapters.size())) {
+                    if (chapter_req_) p_.http.Cancel(chapter_req_);
+                    chapter_req_ = 0;
+                    chapter_ = Chapter{};
+                }
+        books_ = std::move(fresh);
         book_folders_ = ParseBookFolders(resp);
         Notify(kDirtyBooks);
     }, &books_req_);

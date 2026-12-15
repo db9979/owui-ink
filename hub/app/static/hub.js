@@ -278,6 +278,22 @@ async function bmove(id, folder) {
   catch (e) { toast(e.message, true); }
   bload();
 }
+// PDF-Darstellung: Text mit Bildern, ganze Seiten oder halbe Seiten quer (größere Schrift)
+const BMODES = [['text', 'Text mit Bildern'], ['seiten', 'Ganze Seiten'], ['quer', 'Seiten quer (größer)']];
+function bmodeSelect(b) {
+  const sel = h('select', {class: 'input bmode', 'aria-label': 'Darstellung am Gerät',
+    title: !b.pages_view ? 'Für die Seitenansicht das PDF neu hochladen (ältere Uploads ohne Originaldatei)'
+      : !b.has_text ? 'Gescanntes PDF ohne Text – nur als Seiten lesbar' : 'Darstellung am Gerät'},
+    BMODES.map(([v, label]) => h('option', {value: v, text: label,
+      disabled: (v !== 'text' && !b.pages_view) || (v === 'text' && !b.has_text)})));
+  sel.value = b.mode || 'text';
+  sel.onchange = async () => {
+    try { await api('/api/books/' + b.id, {method: 'PATCH', body: {mode: sel.value}}); toast('Darstellung geändert. Am Gerät beim nächsten Öffnen des Buchs.'); }
+    catch (e) { toast(e.message, true); }
+    bload();
+  };
+  return sel;
+}
 function brender() {
   const d = bdata, q = $('bsearch').value.trim().toLowerCase();
   // Brotkrumen
@@ -331,6 +347,7 @@ function brender() {
       h('div', {class: 'main'}, h('div', {class: 'title', text: b.title || b.file || b.id}),
         h('div', {class: 'meta', text: [b.author, b.chapters.length + ' Kapitel', q && b.folder ? '› ' + b.folder.replaceAll('/', ' › ') : ''].filter(Boolean).join(' · ')})),
       h('span', {class: 'badge', text: (b.format || 'epub').toUpperCase()}),
+      b.format === 'pdf' ? bmodeSelect(b) : null,
       h('button', {class: 'btn sm ghost', text: 'Verschieben', onclick: async () => {
         const to = await ask({title: 'Verschieben nach …', text: 'Ordner wählen oder neuen Namen eingeben. Leer = „Alle Bücher“.', ok: 'Verschieben',
           line: {value: b.folder || '', placeholder: 'z. B. Romane/Krimis', list: d.folders}});

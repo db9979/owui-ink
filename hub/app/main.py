@@ -858,16 +858,44 @@ def _all_folders(books: list[dict]) -> list[str]:
     return sorted(out, key=lambda x: x.lower())
 
 
+BOOK_MODES = ("text", "seiten", "quer")
+PAGE_BOX = (684, 1160)          # Lesefläche am Gerät unter der Titelzeile (ui_reader.cc: kW × kH − kTopH)
+FIG_BOX = (620, 900)            # Abbildung im Textmodus: Textbreite am Gerät
+
+
+def _book_mode(meta: dict, d: Path) -> str:
+    """Darstellung: „text“ (Kapitel als Text), „seiten“ (Seitenbilder) oder „quer“ (halbe Seiten, gedreht)."""
+    if meta.get("format") != "pdf":
+        return "text"
+    mode = meta.get("mode") or "text"
+    if mode != "text" and not (d / "source.pdf").is_file():
+        return "text"
+    if mode == "text" and meta.get("has_text") is False:
+        return "seiten"
+    return mode if mode in BOOK_MODES else "text"
+
+
+def _book_chapters(meta: dict, d: Path) -> list[str]:
+    if _book_mode(meta, d) == "text":
+        return meta.get("chapters", [])
+    from .pdf import view_chapters
+    return [t for t, _, _ in view_chapters(int(meta.get("pages") or 0), [tuple(m) for m in meta.get("marks", [])])]
+
+
 def _book_list() -> list[dict]:
     out = []
     if BOOKS_DIR.is_dir():
         for d in BOOKS_DIR.iterdir():
             meta = _read_json(d / "book.json", None)
             if isinstance(meta, dict) and BOOK_ID.fullmatch(d.name):
+                pdf = meta.get("format") == "pdf"
                 out.append({"id": d.name, "title": meta.get("title", ""), "author": meta.get("author", ""),
-                            "chapters": meta.get("chapters", []), "added": meta.get("added", 0),
+                            "chapters": _book_chapters(meta, d), "added": meta.get("added", 0),
                             "file": meta.get("file", ""), "folder": meta.get("folder", ""),
-                            "format": meta.get("format", "epub")})
+                            "format": meta.get("format", "epub"), "mode": _book_mode(meta, d),
+                            # PDF: Seitenansicht nur mit gespeicherter Originaldatei (ältere Uploads: neu hochladen)
+                            "pages_view": pdf and (d / "source.pdf").is_file(),
+                            "has_text": meta.get("has_text", True) is not False})
     out.sort(key=lambda b: b["added"], reverse=True)
     return out
 
@@ -895,10 +923,12 @@ async def upload_book(request: Request):
             raise HTTPException(413, f"Datei ist größer als {MAX_EPUB_BYTES // (1024 * 1024)} MB")
     is_pdf = bytes(data[:5]) == b"%PDF-"
     kind = "PDF" if is_pdf else "EPUB"
+    pdf_info = None
     try:
         if is_pdf:
             stem = re.sub(r"\.pdf$", "", name, flags=re.I).replace("_", " ").strip()
-            book = await asyncio.to_thread(parse_pdf, bytes(data), stem)
+            pdf_info = await asyncio.to_thread(parse_pdf, bytes(data), stem)
+            book = pdf_info.book
         else:
             book = await asyncio.to_thread(parse_epub, bytes(data))
     except EpubError as e:
@@ -907,19 +937,29 @@ async def upload_book(request: Request):
         raise HTTPException(400, f"{kind} nicht lesbar ({type(e).__name__})")
     book_id = hashlib.sha256(bytes(data)).hexdigest()[:12]
     d = BOOKS_DIR / book_id
+    old = _read_json(d / "book.json", {}) if (d / "book.json").is_file() else {}
     try:
-        if (d / "chapters").is_dir():
-            shutil.rmtree(d / "chapters")
+        for sub in ("chapters", "cache"):
+            if (d / sub).is_dir():
+                shutil.rmtree(d / sub)
         (d / "chapters").mkdir(parents=True, exist_ok=True)
         for i, (_, md) in enumerate(book.chapters):
-            (d / "chapters" / f"{i:04d}.md").write_text(md)
+            (d / "chapters" / f"{i:04d}.md").write_text(md.replace("@ID@", book_id))
+        if pdf_info:
+            (d / "source.pdf").write_bytes(bytes(data))   # für Seitenansicht und Abbildungen
     except OSError as e:
         raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
-    _write_json(d / "book.json", {"title": book.title[:200], "author": book.author[:200],
-                                  "chapters": [t for t, _ in book.chapters], "added": int(time.time()), "file": name,
-                                  "folder": folder, "format": "pdf" if is_pdf else "epub"})
-    return {"id": book_id, "title": book.title, "author": book.author, "chapters": len(book.chapters),
+    meta = {"title": book.title[:200], "author": book.author[:200],
+            "chapters": [t for t, _ in book.chapters], "added": int(time.time()), "file": name,
             "folder": folder, "format": "pdf" if is_pdf else "epub"}
+    if pdf_info:
+        # erneutes Hochladen: gewählte Darstellung bleibt; Scans gehen nur als Seiten
+        mode = old.get("mode") if old.get("mode") in BOOK_MODES else "text"
+        meta.update(pages=pdf_info.pages, marks=[list(m) for m in pdf_info.marks], has_text=pdf_info.has_text,
+                    mode=mode if pdf_info.has_text or mode != "text" else "seiten")
+    _write_json(d / "book.json", meta)
+    return {"id": book_id, "title": book.title, "author": book.author, "chapters": len(_book_chapters(meta, d)),
+            "folder": folder, "format": meta["format"], "mode": _book_mode(meta, d)}
 
 
 @app.patch("/api/books/{book_id}")
@@ -938,8 +978,20 @@ async def update_book(book_id: str, request: Request):
         if not t:
             raise HTTPException(400, "Titel fehlt")
         meta["title"] = t
+    if "mode" in body:
+        mode = body.get("mode")
+        if mode not in BOOK_MODES:
+            raise HTTPException(400, "Darstellung: text, seiten oder quer")
+        if meta.get("format") != "pdf" and mode != "text":
+            raise HTTPException(400, "Seitenansicht gibt es nur für PDFs")
+        if mode != "text" and not (d / "source.pdf").is_file():
+            raise HTTPException(409, "Für die Seitenansicht das PDF bitte neu hochladen (ältere Uploads ohne Originaldatei)")
+        if mode == "text" and meta.get("has_text") is False:
+            raise HTTPException(409, "Das PDF enthält keinen Text (gescannt) – nur Seitenansicht möglich")
+        meta["mode"] = mode
     _write_json(d / "book.json", meta)
-    return {"id": book_id, "folder": meta.get("folder", ""), "title": meta.get("title", "")}
+    return {"id": book_id, "folder": meta.get("folder", ""), "title": meta.get("title", ""),
+            "mode": _book_mode(meta, d), "chapters": _book_chapters(meta, d)}
 
 
 @app.post("/api/books/folders")
@@ -1004,10 +1056,74 @@ async def move_folder(request: Request):
 @app.get("/api/books/{book_id}/chapter/{n}")
 def get_chapter(book_id: str, n: int):
     d = _book_dir(book_id)
+    meta = _read_json(d / "book.json", {})
+    mode = _book_mode(meta, d)
+    if mode != "text":
+        from .pdf import view_chapters, view_markdown
+        parts = view_chapters(int(meta.get("pages") or 0), [tuple(m) for m in meta.get("marks", [])])
+        if not 0 <= n < len(parts):
+            raise HTTPException(404, "Kapitel gibt es nicht")
+        _, start, end = parts[n]
+        return Response(view_markdown(book_id, start, end, mode == "quer"), media_type="text/markdown; charset=utf-8")
     f = d / "chapters" / f"{n:04d}.md"
     if n < 0 or not f.is_file():
         raise HTTPException(404, "Kapitel gibt es nicht")
     return Response(f.read_text(), media_type="text/markdown; charset=utf-8")
+
+
+def _book_png(d: Path, key: str, make) -> Response:
+    """Gerendertes Bild aus dem Zwischenspeicher des Buchs oder neu erzeugen."""
+    cache = d / "cache" / f"{key}.png"
+    if cache.is_file():
+        return Response(cache.read_bytes(), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+    from .pdf import PdfError
+    try:
+        png = make(str(d / "source.pdf"))
+    except PdfError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:  # kaputte Seite: keine Details aus Bibliotheken nach außen
+        raise HTTPException(500, f"Seite nicht darstellbar ({type(e).__name__})")
+    try:
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_bytes(png)
+    except OSError:
+        pass
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+def _pdf_source(book_id: str) -> Path:
+    d = _book_dir(book_id)
+    if not (d / "source.pdf").is_file():
+        raise HTTPException(404, "Keine Originaldatei – PDF bitte neu hochladen")
+    return d
+
+
+@app.get("/api/books/{book_id}/page/{n}")
+async def book_page(book_id: str, n: int, half: int | None = None, w: int = PAGE_BOX[0], h: int = PAGE_BOX[1]):
+    """PDF-Seite n (ab 1) als Graustufen-PNG für die Seitenansicht; half=0/1: obere/untere Hälfte, gedreht."""
+    from .pdf import render_page
+    d = _pdf_source(book_id)
+    if half not in (None, 0, 1):
+        raise HTTPException(400, "half: 0 oder 1")
+    w, h = max(64, min(w, 1216)), max(64, min(h, 1216))
+    key = f"p{n}-{'' if half is None else half}-{w}x{h}"
+    return await asyncio.to_thread(_book_png, d, key, lambda src: render_page(src, n, w, h, half))
+
+
+@app.get("/api/books/{book_id}/fig/{n}")
+async def book_figure(book_id: str, n: int, r: str, w: int = FIG_BOX[0], h: int = FIG_BOX[1]):
+    """Abbildung im Textmodus: Ausschnitt r=l,b,r,t (PDF-Punkte) der Seite n als Graustufen-PNG."""
+    from .pdf import render_region
+    d = _pdf_source(book_id)
+    try:
+        box = tuple(float(v) for v in r.split(","))
+    except ValueError:
+        raise HTTPException(400, "r: vier Zahlen")
+    if len(box) != 4 or not all(0 <= v <= 20000 for v in box):
+        raise HTTPException(400, "r: vier Zahlen")
+    w, h = max(64, min(w, 1216)), max(64, min(h, 1216))
+    key = f"f{n}-" + "_".join(f"{v:.0f}" for v in box) + f"-{w}x{h}"
+    return await asyncio.to_thread(_book_png, d, key, lambda src: render_region(src, n, box, w, h))
 
 
 @app.delete("/api/books/{book_id}")

@@ -51,7 +51,8 @@ def bump(root: pathlib.Path, how: str, notes: str = "", date: str = "") -> str:
         entry += f"### Geändert\n- {notes}\n\n"
     out["CHANGELOG.md"] = cl[:i] + entry + cl[i:]
     for n, text in out.items():
-        if not text.strip() or (n != "VERSION" and len(text) < len(old[n])):
+        # kürzer nur um das, was die kürzere Versionsnummer spart (0.18.17 → 0.19.0)
+        if not text.strip() or (n != "VERSION" and len(text) < len(old[n]) - max(0, len(cur) - len(new))):
             sys.exit(f"Abbruch: {n} wäre leer oder kürzer – nichts geändert")
     for n, text in out.items():
         files[n].write_text(text, encoding="utf-8")

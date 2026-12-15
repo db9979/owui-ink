@@ -172,8 +172,14 @@ void Ui::Tick(int64_t now_ms) {
     }
 }
 
-int Ui::page() const { return impl_->content ? impl_->pager.Page() : (impl_->list.obj ? impl_->list.Page() : 1); }
-int Ui::page_count() const { return impl_->content ? impl_->pager.Count() : (impl_->list.obj ? impl_->list.Count() : 1); }
+int Ui::page() const {
+    if (impl_->screen == Screen::Reader && impl_->ReaderPageView() && !impl_->reader_pages.empty())
+        return impl_->reader_page + 1;  // Seitenansicht: Seitenbild im Kapitel
+    return impl_->content ? impl_->pager.Page() : (impl_->list.obj ? impl_->list.Page() : 1); }
+int Ui::page_count() const {
+    if (impl_->screen == Screen::Reader && impl_->ReaderPageView() && !impl_->reader_pages.empty())
+        return static_cast<int>(impl_->reader_pages.size());
+    return impl_->content ? impl_->pager.Count() : (impl_->list.obj ? impl_->list.Count() : 1); }
 
 void Ui::SetKeyboardText(const std::string& text) {
     impl_->kb_draft = text;
@@ -482,6 +488,8 @@ void Ui::Impl::Apply(uint32_t dirty) {
         std::string n = app.TakeNotice();
         if (!n.empty()) ShowToast(n);
     }
+    // Bilder außerhalb des Gesprächs (Reader: Abbildungen, Seitenbilder) nachzeichnen, sobald sie geladen sind
+    if (screen != Screen::Conversation && (dirty & kDirtyImages) && !img_views.empty()) RefreshImages();
     if (screen == Screen::Reader && (dirty & (kDirtyNotes | kDirtyBooks))) {
         // Text kam an (Kapitel geladen, Notiz vollständig): neu aufbauen, Seite halten
         if (!reader_col || reader_kind == ReaderKind::Note) {

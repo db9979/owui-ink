@@ -348,6 +348,48 @@ function check(cond, what) {
   s = await waitFor((s) => s.chapter === 1 && s.chapter_chars > 100, 'am Kapitelende ins zweite Kapitel');
   await fetch(hubBase + 'api/books/' + book.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
 
+  // PDF als ganze Seiten: Seitenbilder kommen über hub:-Adressen vom Hub, Tippen rechts blättert
+  const pdf = require('child_process').execFileSync('python3', ['-c',
+    'import sys; sys.path.insert(0, sys.argv[1]); from pdf_sample import magazine_pdf; sys.stdout.buffer.write(magazine_pdf())',
+    require('path').join(__dirname, '../../../hub/tests')]);
+  up = await fetch(hubBase + 'api/books', {method: 'POST', headers: {'Content-Type': 'application/pdf', 'X-Filename': 'journal.pdf', 'X-OWUI-Ink': '1'}, body: pdf});
+  const pbook = await up.json();
+  check(up.ok, `PDF hochgeladen (${JSON.stringify(pbook)})`);
+  up = await fetch(hubBase + 'api/books/' + pbook.id, {method: 'PATCH', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({mode: 'seiten'})});
+  check(up.ok, 'Darstellung „Seiten“ gesetzt');
+  await page.evaluate(() => window.owuiDevice.show(17));
+  s = await waitFor((s) => s.screen === 'library' && s.books >= 1, 'PDF in den Büchern');
+  await tap(200, 56 + 96 + 50);
+  s = await waitFor((s) => s.screen === 'reader' && s.chapter_chars > 0 && s.pages === 3 && s.page === 1, 'Seitenansicht: Seite 1 von 3');
+  await page.waitForTimeout(1500);
+  await shot('e2e_21_pdf_seite');
+  const dark = await page.locator('#screen').evaluate((el) => {
+    const c = el.tagName === 'CANVAS' ? el : el.querySelector('canvas');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++;
+    return n / (d.length / 4);
+  });
+  check(dark > 0.01, `Seitenbild gezeichnet (${(dark * 100).toFixed(1)} % dunkel)`);
+  await tap(600, 600);
+  s = await waitFor((s) => s.screen === 'reader' && s.page === 2, 'Tippen rechts: Seite 2');
+  const reopen = async (mode) => {
+    await fetch(hubBase + 'api/books/' + pbook.id, {method: 'PATCH', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({mode})});
+    await page.evaluate(() => window.owuiDevice.show(17));
+    await waitFor((s) => s.screen === 'library' && s.books >= 1, 'Bücher für ' + mode);
+    await page.waitForTimeout(800);  // neue Bücherliste (mit der neuen Darstellung) abwarten
+    await tap(200, 56 + 96 + 50);
+  };
+  await reopen('quer');
+  s = await waitFor((s) => s.screen === 'reader' && s.chapter_chars > 0 && s.pages === 6, 'Quer: zwei Hälften je Seite');
+  await page.waitForTimeout(1500);
+  await shot('e2e_22_pdf_quer');
+  await reopen('text');
+  s = await waitFor((s) => s.screen === 'reader' && s.chapter_chars > 500 && s.images >= 1, 'Text mit Abbildung');
+  await page.waitForTimeout(1500);
+  await shot('e2e_23_pdf_text');
+  await fetch(hubBase + 'api/books/' + pbook.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
+
   // Werkstatt: Auftrag an den (nachgebauten) Coding-Agenten, live mitlesen, Vorschau, Übernehmen
   s = await waitFor((s) => s.workshop && s.workshop.available, 'Hub meldet die Werkstatt');
   await page.evaluate(() => window.owuiDevice.show(18));

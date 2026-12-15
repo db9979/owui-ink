@@ -2,6 +2,29 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.19.0] – 2026-12-15
+
+### Neu
+- **PDFs mit Bildern, Darstellung je Buch wählbar** (Hub → Inhalte → Bücher, Auswahl neben dem PDF):
+  - **Text mit Bildern:** Mehrspaltige Seiten werden Spalte für Spalte gelesen. Kopf- und Fußzeilen samt Seitenzahlen fallen weg. Absätze laufen über Seitengrenzen weiter. Ein Absatz beginnt auch bei Einzug neu. Abbildungen (Fotos und Vektordiagramme) stehen an ihrer Stelle im Text, als Ausschnitt der gerenderten Seite.
+  - **Ganze Seiten:** jede Seite als Bild, weiße Ränder abgeschnitten.
+  - **Seiten quer (größer):** obere und untere Seitenhälfte gedreht, Gerät nach links drehen.
+- Gescannte PDFs werden angenommen und als Seiten gezeigt (keine Texterkennung).
+- Hub: `GET /api/books/{id}/page/{n}` (mit `half=0|1`) und `/fig/{n}` liefern Graustufen-PNGs in 16 Stufen, zwischengespeichert. `PATCH /api/books/{id}` nimmt `mode` an (`text`, `seiten`, `quer`). Die Original-PDF wird dafür aufbewahrt.
+- Gerät: Bildadressen `hub:/…` lädt das Gerät vom eigenen Hub, mit Hub-Kennung und nie mit dem OpenWebUI-Schlüssel. Die Seitenansicht im Reader zeigt ein Seitenbild bildschirmfüllend und lädt die nächste Seite vor. Antippen oder Wischen blättert, auch über Kapitelgrenzen. Der Lesestand wird je Seite gemerkt.
+- Neue Abhängigkeit im Hub: pypdfium2 (PDFium) zum Rendern (siehe docs/lizenzen.md).
+
+### Geändert
+- Die Bildansicht kehrt zum Reader an dieselbe Stelle zurück, wenn sie von dort geöffnet wurde (vorher immer ins Gespräch).
+- Wird die Darstellung eines Buchs im Hub umgestellt, lädt das Gerät das Kapitel beim nächsten Öffnen neu.
+- `tools/bump_version.py` erlaubt, dass die Versionsnummer kürzer wird (0.18.17 → 0.19.0).
+
+### Behoben
+- Bilder im Reader (z. B. in langen Antworten) blieben bei „Bild lädt …“ stehen, weil fertig geladene Bilder nur im Gespräch nachgezeichnet wurden.
+
+### Hinweis
+- PDFs von vor 0.19 kennen nur den Text. Für Bilder und Seiten einmal neu hochladen; ID, Ordner und Lesestand bleiben.
+
 ## [0.18.17] – 2026-12-15
 
 ### Neu

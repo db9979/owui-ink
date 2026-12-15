@@ -125,8 +125,18 @@ Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und s
 1. Im Hub unter **Inhalte → Bücher** EPUB- oder PDF-Dateien hochladen (ohne Kopierschutz, bis 500 MB). Der Hub wandelt
    sie in Kapitel aus einfachem Text um.
    - **PDF:** Kapitel kommen aus den Lesezeichen der PDF, sonst aus großen Überschriften, sonst je bis zu 12 Seiten
-     („Seiten 1–12“). Zeilenumbrüche und Silbentrennung werden zusammengeführt. Gescannte PDFs ohne Textebene lassen
-     sich nicht lesen (keine Texterkennung), passwortgeschützte auch nicht.
+     („Seiten 1–12“). Passwortgeschützte PDFs lassen sich nicht lesen.
+   - **Darstellung je PDF** (Auswahl neben dem Buch im Hub, wirkt am Gerät beim nächsten Öffnen):
+     - **Text mit Bildern** (Standard): fließender Text in Geräteschrift. Mehrspaltige Seiten werden Spalte für Spalte
+       gelesen. Kopf- und Fußzeilen samt Seitenzahlen fallen weg. Absätze laufen über Seitengrenzen weiter.
+       Abbildungen (Fotos und Diagramme) stehen an ihrer Stelle im Text; antippen öffnet sie groß.
+     - **Ganze Seiten:** jede Seite als Bild, weiße Ränder abgeschnitten. Gut für Zeitschriften, Formeln und Tabellen,
+       also alles, wo das Layout zählt. Antippen rechts/links blättert.
+     - **Seiten quer (größer):** jede Seite als obere und untere Hälfte, gedreht. Das Gerät **nach links drehen**
+       (gegen den Uhrzeigersinn). Die Schrift ist dann etwa 1,8× so groß, gut für A4.
+   - **Gescannte PDFs** (ohne Textebene) gehen nur als Seiten; Texterkennung gibt es nicht.
+   - PDFs, die vor Version 0.19 hochgeladen wurden, kennen nur den Text. Für Bilder und Seiten **einmal neu hochladen**;
+     Lesestand und Ordner bleiben.
 2. **Ordner:** Mit **Neuer Ordner** anlegen (mit „/“ verschachteln, z. B. „Romane/Krimis“, bis 4 Ebenen). Bücher per
    **Verschieben** oder durch Ziehen auf einen Ordner einsortieren; Hochladen landet im gerade geöffneten Ordner.
    **Umbenennen** nimmt Bücher und Unterordner mit, **Auflösen** schiebt den Inhalt eine Ebene nach oben (gelöscht wird
@@ -138,7 +148,7 @@ Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und s
    Vorlesen und **Inhalt** gibt es über die Leiste (Mitte antippen). Der Lesestand (Kapitel und Seite) bleibt je Buch
    am Gerät gespeichert.
 
-Bilder, Tabellen und Fußnoten werden nicht dargestellt (Bildbeschreibungen erscheinen als Text). Die Umwandlung steht in
+Bei EPUBs werden Bilder, Tabellen und Fußnoten nicht dargestellt (Bildbeschreibungen erscheinen als Text). Die Umwandlung steht in
 `hub/app/epub.py` und `hub/app/pdf.py`.
 
 ## Fragen zu Fotos

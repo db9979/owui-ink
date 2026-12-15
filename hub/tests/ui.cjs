@@ -102,6 +102,13 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   check(await toast(/Physik-Skript.*hinzugefügt \(2 Kapitel\)/), 'PDF in den Ordner hochgeladen, Kapitel aus Überschriften');
   await page.waitForSelector('#blist .item.book .badge:has-text("PDF")');
   check((await page.$$('#blist .item.book')).length === 2, 'Ordner zeigt EPUB und PDF');
+  // PDF-Darstellung umschalten (Seitenansicht)
+  const pdfRow = '#blist .item.book:has(.badge:has-text("PDF"))';
+  check(await page.$eval(pdfRow + ' select.bmode', (s) => s.value) === 'text', 'PDF startet als Text mit Bildern');
+  await page.selectOption(pdfRow + ' select.bmode', 'seiten');
+  check(await toast(/Darstellung geändert/), 'Darstellung auf Seiten umgestellt');
+  await page.locator(pdfRow + ' select.bmode').filter({ has: page.locator('option[value="seiten"]:checked') }).waitFor();
+  check(/1 Kapitel/.test(await page.textContent(pdfRow + ' .meta')), 'Seitenansicht: Kapitel aus Seiten');
   await page.fill('#bsearch', 'physik');
   check((await page.$$('#blist .item.book')).length === 1, 'Suche filtert');
   await page.fill('#bsearch', '');

@@ -78,13 +78,22 @@ void Ui::Impl::OpenBook(const std::string& book_id, int chapter) {
         reader_toast = reader_jump > 1;
     }
     reader_chapter = chapter < 0 ? 0 : chapter;
+    reader_page = 0;
+    reader_pages.clear();
     app.OpenChapter(book_id, reader_chapter);
     screen = Screen::Reader;
     Build();
 }
 
+bool Ui::Impl::ReaderPageView() const {
+    if (reader_kind != ReaderKind::Book) return false;
+    for (const auto& b : app.books()) if (b.id == reader_msg) return b.PageView();
+    return false;
+}
+
 // Nach dem Aufbau: gemerkte Seite (oder letzte) anspringen, sobald der Text da ist
 void Ui::Impl::ApplyReaderJump() {
+    if (ReaderPageView()) return;  // Seitenansicht: springt schon beim Aufbau (BuildReader)
     if (!reader_jump || !list.obj || !reader_col) return;
     lv_obj_update_layout(list.obj);
     int page = reader_jump < 0 ? list.Count() : reader_jump;
@@ -134,7 +143,7 @@ std::string Ui::Impl::ReaderTitle() const {
 void Ui::Impl::SaveBookmark() {
     if (reader_msg.empty() || !list.obj || !reader_col) return;
     Storage& st = app.platform().storage;
-    int page = list.Page();
+    int page = ReaderPageView() ? reader_page + 1 : list.Page();
     if (reader_kind == ReaderKind::Book) {  // Lesestand je Buch: Kapitel und Seite
         st.Set("book:" + reader_msg, std::to_string(reader_chapter) + ":" + std::to_string(page));
         return;
@@ -181,19 +190,35 @@ void Ui::Impl::CloseReader() {
 
 void Ui::Impl::ReaderTurn(bool fwd) {
     if (!list.obj) return;
+    bool pages = ReaderPageView();
+    if (pages && reader_col) {  // Seitenansicht: nächstes Seitenbild im Kapitel
+        int n = static_cast<int>(reader_pages.size());
+        int next = reader_page + (fwd ? 1 : -1);
+        if (next >= 0 && next < n) {
+            reader_page = next;
+            reader_jump = 0;
+            Build();
+            RequestFull();
+            return;
+        }
+    }
     if (reader_kind == ReaderKind::Book && reader_col) {  // am Kapitelende ins nächste bzw. vorige Kapitel
         int chapters = 0;
         for (const auto& b : app.books()) if (b.id == reader_msg) chapters = int(b.chapters.size());
-        bool at_end = list.Page() >= list.Count(), at_start = list.Page() <= 1;
+        bool at_end = pages ? reader_page + 1 >= static_cast<int>(reader_pages.size()) : list.Page() >= list.Count();
+        bool at_start = pages ? reader_page <= 0 : list.Page() <= 1;
         if ((fwd && at_end && reader_chapter + 1 < chapters) || (!fwd && at_start && reader_chapter > 0)) {
             int next = reader_chapter + (fwd ? 1 : -1);
             app.platform().storage.Set("book:" + reader_msg, std::to_string(next) + ":" + (fwd ? "1" : "0"));
             reader_chapter = next;
             reader_jump = fwd ? 0 : -1;
+            reader_page = 0;
+            reader_pages.clear();
             app.OpenChapter(reader_msg, next);
             Build();
             return;
         }
+        if (pages) return;  // erste bzw. letzte Seite des Buchs
     }
     int before = list.Page();
     fwd ? list.Next() : list.Prev();
@@ -289,6 +314,33 @@ void Ui::Impl::BuildReader() {
         lv_obj_t* l = Label(list.obj, Tr(reader_kind == ReaderKind::Book ? StrId::BookLoading : StrId::Loading),
                             F().body, Muted());
         lv_obj_set_style_pad_top(l, 40, 0);
+    } else if (!text.empty() && ReaderPageView()) {
+        // Seitenansicht: das Kapitel ist eine Liste von Seitenbildern, eines füllt die Fläche
+        reader_pages.clear();
+        for (const MdBlock& b : ParseMarkdownBlocks(text))
+            if (b.type == MdBlockType::Image && !b.code.empty()) reader_pages.push_back(b.code);
+        int n = static_cast<int>(reader_pages.size());
+        if (reader_jump) {  // gemerkte Seite bzw. letzte (beim Zurückblättern ins vorige Kapitel)
+            if (reader_toast && reader_jump > 1 && reader_jump <= n) {
+                char buf[64];
+                std::snprintf(buf, sizeof buf, Tr(StrId::ReaderResumed), reader_jump);
+                ShowToast(buf);
+            }
+            reader_page = reader_jump < 0 ? n - 1 : reader_jump - 1;
+            reader_jump = 0;
+            reader_toast = false;
+        }
+        if (reader_page >= n) reader_page = n - 1;
+        if (reader_page < 0) reader_page = 0;
+        lv_obj_set_style_pad_all(list.obj, 0, 0);
+        reader_col = Box(list.obj);
+        lv_obj_set_size(reader_col, kW, kH - kTopH);
+        if (n > 0) {
+            const std::string& url = reader_pages[reader_page];
+            app.LoadImageNow(url);  // auch im Datensparmodus: ohne Bild keine Seite
+            AddImage(reader_col, url, "", kW, kH - kTopH, false, false);
+            if (reader_page + 1 < n) app.RequestImage(reader_pages[reader_page + 1]);  // nächste Seite vorladen
+        }
     } else if (!text.empty()) {
         reader_col = RenderMarkdown(list.obj, text,
                                     [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
@@ -347,12 +399,16 @@ void Ui::Impl::BuildReader() {
             if (reader_bar) lv_obj_remove_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
         });
     };
-    font_btn("A−", -1);
-    font_btn("A+", +1);
-    lv_obj_t* speak = Button(reader_bar, Tr(app.reading_aloud() ? StrId::StopReading : StrId::ReadFromHere),
-                             app.reading_aloud(), 290, 72);
-    reader_speak = speak;
-    OnClick(speak, [this] { ReaderReadAloud(); });
+    if (!ReaderPageView()) {  // Seitenbilder: keine Schriftgröße, nichts vorzulesen
+        font_btn("A−", -1);
+        font_btn("A+", +1);
+        lv_obj_t* speak = Button(reader_bar, Tr(app.reading_aloud() ? StrId::StopReading : StrId::ReadFromHere),
+                                 app.reading_aloud(), 290, 72);
+        reader_speak = speak;
+        OnClick(speak, [this] { ReaderReadAloud(); });
+    } else {
+        reader_speak = nullptr;
+    }
     lv_obj_t* close = Button(reader_bar, Tr(StrId::Close), true, 160, 72);
     OnClick(close, [this] { CloseReader(); });
     lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);

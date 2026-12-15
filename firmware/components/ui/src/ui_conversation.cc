@@ -561,9 +561,9 @@ void Ui::Impl::RenderError() {
 // ---------------------------------------------------------------- Bilder
 
 void Ui::Impl::AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt, int max_w, int max_h,
-                        bool caption) {
+                        bool caption, bool open) {
     img_views.push_back({holder, url, alt, -1, max_w > 0 ? max_w : kW - 2 * kPadX, max_h > 0 ? max_h : kContentH - 220,
-                         caption});
+                         caption, open});
     // eigener Callback: OnEvent() belegt LV_EVENT_DELETE schon für die Freigabe seines Handlers
     lv_obj_add_event_cb(holder, [](lv_event_t* e) {
         auto* self = static_cast<Impl*>(lv_event_get_user_data(e));
@@ -602,7 +602,22 @@ lv_obj_t* Ui::Impl::ShowGray(lv_obj_t* parent, const std::string& url, const Gra
     return im;
 }
 
+namespace {
+// Seitenbilder im Reader: Tippen soll beim Reader ankommen (blättern), nicht am Bild hängen bleiben
+void PassImageClicks(lv_obj_t* o) {
+    if (lv_obj_get_event_count(o) == 0) lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) PassImageClicks(lv_obj_get_child(o, i));
+}
+}  // namespace
+
 void Ui::Impl::FillImage(ImgView& v) {
+    FillImageContent(v);
+    if (v.open) return;
+    PassImageClicks(v.holder);
+    lv_obj_remove_flag(v.holder, LV_OBJ_FLAG_CLICKABLE);  // hat nur den Lösch-Callback, keinen Klick
+}
+
+void Ui::Impl::FillImageContent(ImgView& v) {
     const ImageSlot* s = app.RequestImage(v.url);
     int st = s ? static_cast<int>(s->state) : static_cast<int>(ImageSlot::State::Failed);
     if (st == v.shown) return;
@@ -626,8 +641,10 @@ void Ui::Impl::FillImage(ImgView& v) {
             lv_label_set_long_mode(cap, LV_LABEL_LONG_MODE_WRAP);
             lv_obj_set_pos(cap, 0, lv_obj_get_height(im) + 6);
         }
-        lv_obj_add_flag(in, LV_OBJ_FLAG_CLICKABLE);
-        OnClick(in, [this, url] { OpenImage(url); });
+        if (v.open) {
+            lv_obj_add_flag(in, LV_OBJ_FLAG_CLICKABLE);
+            OnClick(in, [this, url] { OpenImage(url); });
+        }
         RequestFull();  // Bilder brauchen den sauberen 16-Stufen-Refresh
         return;
     }
@@ -692,6 +709,12 @@ void Ui::Impl::RefreshImages() {
 }
 
 void Ui::Impl::OpenImage(const std::string& url) {
+    viewer_back = screen == Screen::Reader ? Screen::Reader : Screen::Conversation;
+    if (viewer_back == Screen::Reader) {
+        // Lesestelle merken: nach dem Schließen dieselbe Seite
+        reader_jump = ReaderPageView() ? reader_page + 1 : (list.obj ? list.Page() : 0);
+        reader_toast = false;
+    }
     viewer_return_scroll = content ? lv_obj_get_scroll_y(content) : -1;
     viewer_url = url;
     screen = Screen::Image;
@@ -712,8 +735,9 @@ void Ui::Impl::BuildImageViewer() {
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -16);
     OnClick(area, [this] {
         int y = viewer_return_scroll;
-        screen = Screen::Conversation;
+        screen = viewer_back;
         Build();
+        if (screen == Screen::Reader) return;
         if (content && y >= 0) {
             follow_anchor = false;
             lv_obj_update_layout(content);
@@ -725,6 +749,12 @@ void Ui::Impl::BuildImageViewer() {
 
 void Ui::Impl::UpdatePage() {
     if (!page_label) return;
+    if (screen == Screen::Reader && ReaderPageView()) {  // Seitenansicht: Seite im Kapitel
+        int n = static_cast<int>(reader_pages.size());
+        std::string s = n > 1 ? std::to_string(reader_page + 1) + " / " + std::to_string(n) : "";
+        lv_label_set_text(page_label, s.c_str());
+        return;
+    }
     Pager* p = content ? &pager : (list.obj ? &list : nullptr);
     if (!p) return;
     int n = p->Count();

@@ -57,14 +57,17 @@ struct Ui::Impl {
         int shown = -1;  // zuletzt gezeigter Zustand
         int max_w = 0, max_h = 0;
         bool caption = false;  // Bildunterschrift zeigen (Galerie)
+        bool open = true;      // Antippen öffnet die Bildansicht (Seitenansicht im Reader: nein, Tippen blättert)
     };
     std::vector<ImgView> img_views;
     std::map<std::string, std::weak_ptr<struct ImgBuf>> img_bufs;
     std::string viewer_url;
     int viewer_return_scroll = -1;
+    Screen viewer_back = Screen::Conversation;  // Bildansicht kehrt hierhin zurück (Gespräch oder Reader)
     void AddImage(lv_obj_t* holder, const std::string& url, const std::string& alt, int max_w = 0, int max_h = 0,
-                  bool caption = false);
+                  bool caption = false, bool open = true);
     void FillImage(ImgView& v);
+    void FillImageContent(ImgView& v);
     void RefreshImages();
     lv_obj_t* ShowGray(lv_obj_t* parent, const std::string& url, const GrayImage& src, int max_w, int max_h);
     void OpenImage(const std::string& url);
@@ -117,6 +120,10 @@ struct Ui::Impl {
     lv_obj_t* reader_speak = nullptr;  // Knopf Vorlesen/Stoppen
     int reader_jump = 0;             // nach dem Aufbau auf diese Seite springen (-1 = letzte)
     bool reader_toast = false;       // „Weiter auf Seite …“ zeigen
+    // Seitenansicht (PDF als Seitenbilder): ein Bild je Bildschirmseite statt umbrochenem Text
+    std::vector<std::string> reader_pages;  // Bild-Adressen des Kapitels
+    int reader_page = 0;                    // aktuelle Seite im Kapitel (0-basiert)
+    bool ReaderPageView() const;
     void OpenReader(const std::string& msg_id);
     void OpenNoteReader(const std::string& note_id);
     void OpenBook(const std::string& book_id, int chapter = -1);  // -1 = Lesestand

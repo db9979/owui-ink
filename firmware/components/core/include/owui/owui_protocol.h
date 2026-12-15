@@ -172,6 +172,8 @@ struct BookInfo {
     std::string id, title, author;
     std::string folder;                 // „Romane/Krimis“, leer = oberste Ebene
     std::vector<std::string> chapters;  // Kapitelüberschriften
+    std::string mode = "text";          // PDF: „text“, „seiten“ (Seitenbilder) oder „quer“ (halbe Seiten, gedreht)
+    bool PageView() const { return mode == "seiten" || mode == "quer"; }
 };
 std::vector<BookInfo> ParseBookList(std::string_view json);
 std::vector<std::string> ParseBookFolders(std::string_view json);  // auch leere, im Hub angelegte Ordner

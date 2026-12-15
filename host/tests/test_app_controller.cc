@@ -807,6 +807,34 @@ static void TestPhotoAndBooks() {
     CHECK(ch != nullptr);
     if (ch) f.http.Respond(ch->id, 200, "text/markdown", {"# Zweites Kapitel\n\nText."});
     CHECK(!app.chapter().loading && app.chapter().text == "# Zweites Kapitel\n\nText.");
+    CHECK(!app.books()[0].PageView());
+
+    // PDF in Seitenansicht: Seitenbilder kommen vom Hub („hub:“-Adressen), nie mit dem OpenWebUI-Schlüssel
+    app.LoadBooks();
+    bl = f.http.Find("/api/books");
+    if (bl) f.http.Respond(bl->id, 200, "application/json",
+                           {R"({"books":[{"id":"p1","title":"Heft","mode":"quer","chapters":["Seiten 1–3"]}]})"});
+    CHECK(app.books().size() == 1 && app.books()[0].PageView() && app.books()[0].mode == "quer");
+    const ImageSlot* slot = app.RequestImage("hub:/api/books/p1/page/2?half=1");
+    CHECK(slot != nullptr);
+    auto* img = f.http.Find("/api/books/p1/page/2?half=1");
+    CHECK(img && img->req.url == "http://hub.lan:8800/api/books/p1/page/2?half=1");
+    if (img) {
+        bool hub_header = false;
+        for (auto& h : img->req.headers) {
+            CHECK(!(h.first == "Authorization" && Contains(h.second, "sk-test")));
+            hub_header |= h.first == "X-OWUI-Ink";
+        }
+        CHECK(hub_header);
+    }
+    // ohne Hub: kein Abruf, sauberer Fehler
+    AppConfig nohub = NativeCfg();
+    FakePlatform f2;
+    AppController app2(f2.platform, nohub);
+    const ImageSlot* s2 = app2.RequestImage("hub:/api/books/p1/page/1");
+    app2.Tick(f2.sys.NowMs());
+    CHECK(s2 != nullptr && f2.http.Find("/api/books/p1/page/1") == nullptr);
+    CHECK(app2.RequestImage("hub:/api/books/p1/page/1")->state == ImageSlot::State::Failed);
 }
 
 static void TestChatSearchPinDelete() {

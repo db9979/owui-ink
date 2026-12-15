@@ -13,6 +13,7 @@
 - **Monocypher** 4.0.2 (BSD-2-Clause oder CC0, Loup Vaillant u. a.): unverändert in `firmware/components/core/third_party/monocypher/` (Lizenz in `LICENCE.md`). Prüft die Ed25519-Signatur von Firmware-Updates.
 - **Pillow** (MIT-CMU, im Hub-Container): wandelt Bilder fremder Seiten in Graustufen-PNG um.
 - **pypdf** 7.3.1 (BSD-3-Clause, Mathieu Fenniak u. a., im Hub-Container): liest Text, Lesezeichen und Metadaten aus PDF-Büchern.
+- **pypdfium2** 5.15.2 mit **PDFium** (pypdfium2: Apache-2.0 oder BSD-3-Clause; PDFium: BSD-3-Clause, The PDFium Authors, mit eigenen Fremdbibliotheken unter freien Lizenzen; im Hub-Container): rendert PDF-Seiten und Abbildungen und liefert die Lage von Text und Bildern.
 - **cJSON** 1.7.18 (MIT, Dave Gamble): unverändert in `firmware/components/core/third_party/cjson/` mit Lizenzdatei. Mitgeliefert statt über den Komponenten-Manager, damit Host-Tests, Firmware und WebAssembly-Build dieselbe Version nutzen.
 - **LVGL** 9.5.0 (MIT): wird beim Bauen von GitHub geholt (`firmware/cmake/lvgl.cmake`), nicht im Repo abgelegt.
 - **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern. Dieselben Dateien liefert der Hub für seine Weboberfläche aus (`hub/app/static/fonts/`, mit `OFL.txt`).

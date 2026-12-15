@@ -166,3 +166,4 @@ dialog.dlg::backdrop{background:rgba(17,17,17,.35)}
 .dlg .row{margin-top:22px;justify-content:flex-end}
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.item select.bmode{width:auto;height:32px;font-size:13px;flex:none}
