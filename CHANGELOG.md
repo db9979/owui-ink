@@ -2,6 +2,18 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.29.1] – 2026-12-15
+
+## [0.29.1] – 2026-12-15
+
+### Behoben
+- **`OWUI_INK_ACCOUNTS` großzügiger gelesen:** Der Hub erkennt jetzt auch `"on"` mit Anführungszeichen, Leerzeichen,
+  `yes` und `an`.
+- **Fehlersuche:** Unter **System** zeigt die Zeile „Konten:“, ob die Variable im Container ankommt, leer ist oder
+  einen unbekannten Wert hat.
+- **Doku:** neuer Eintrag in `docs/portainer.md` unter *Häufige Probleme*. Ursache ist meist, dass die Variable im
+  Compose unter `environment:` fehlt.
+
 ## [0.29.0] – 2026-12-15
 
 ## [0.29.0] – 2026-12-15

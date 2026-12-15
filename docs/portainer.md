@@ -177,5 +177,6 @@ Fehlanmeldung zählen ein falsches Hub-Passwort, eine falsche OpenWebUI-Anmeldun
 | Virtuelles Gerät: Antwort kommt erst am Ende auf einmal | Reverse-Proxy puffert: `proxy_buffering off;` setzen (siehe oben) |
 | Schnellstart: „Speichern fehlgeschlagen … Volume“ | Im Stack fehlt `volumes: - owui-ink-data:/data` (siehe `deploy/portainer/docker-compose.yml`) |
 | Seite fragt nach Login | Benutzer `admin`, Passwort = `OWUI_INK_HUB_PASSWORD` (mit Konten: eigenes OpenWebUI-Konto) |
+| `OWUI_INK_ACCOUNTS=on` gesetzt, aber keine Konten | Die Variable steht nur unten bei *Environment variables*, nicht im Compose unter `environment:`. Die Zeile `OWUI_INK_ACCOUNTS: ${OWUI_INK_ACCOUNTS:-}` ergänzen, dann *Update the stack*. Unter **System** zeigt „Konten:“, was im Container ankommt |
 | „Zu viele Fehlanmeldungen von dieser Adresse“ | Adresse ist gesperrt (siehe *IP-Sperre*). Ein Admin gibt sie unter **System → Gesperrte Adressen** frei, oder abwarten |
 | Nach einer Sperre kommt niemand mehr hinein | Der Hub sieht nur die Adresse des Proxys. Unter **System** „Deine Adresse“ prüfen und `OWUI_INK_TRUSTED_PROXIES` setzen |

@@ -72,6 +72,14 @@ class ClientIpTest(unittest.TestCase):
         self.assertEqual(IpBlock(d).blocked("198.51.100.8"), 0)
 
 
+class FlagTest(unittest.TestCase):
+    def test_accounts_flag(self):
+        for v in ("on", " on ", '"on"', "'ON'", "true", "1", "ja"):
+            self.assertTrue(main._flag_on(v), v)
+        for v in (None, "", "off", "0", "nein"):
+            self.assertFalse(main._flag_on(v), v)
+
+
 class HubPasswordBlockTest(unittest.TestCase):
     def setUp(self):
         self.saved = (main.HUB_PASSWORD, main.accounts, main.ipblock)

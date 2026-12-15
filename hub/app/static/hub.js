@@ -103,6 +103,10 @@ async function check() {
     $('cur').textContent = upd.current; $('hubver').textContent = 'Hub ' + upd.current; $('o-hub').textContent = 'Version ' + upd.current;
     $('usrc').textContent = 'Update-Quelle: ' + (upd.source || '?') + (upd.source_default
       ? ' (Standard – OWUI_INK_UPDATE_REPO ist im Hub-Container nicht gesetzt)' : ' · ' + (upd.source_url || ''));
+    const acc = upd.accounts || {};
+    $('uacc').textContent = 'Konten: ' + (acc.on ? 'an' : acc.env == null
+      ? 'aus – OWUI_INK_ACCOUNTS kommt im Hub-Container nicht an (fehlt im Compose unter environment:)'
+      : acc.env === '' ? 'aus – OWUI_INK_ACCOUNTS ist im Container leer' : 'aus – OWUI_INK_ACCOUNTS hat den Wert „' + acc.env + '“, erwartet wird on');
     if (upd.error) { $('ustate').textContent = upd.error; setPill($('o-hub-pill'), 'warn', 'unbekannt'); $('o-hub-sub').textContent = upd.error; return; }
     if (upd.ahead) {
       $('ustate').textContent = 'Neuer als die Update-Quelle – dort ist ' + upd.latest + ' die neueste (' + upd.source + '). Die Quelle hängt hinterher oder ist die falsche.';

@@ -127,7 +127,15 @@ DEVICE_API_KEY = os.environ.get("OWUI_INK_DEVICE_API_KEY", "")  # leer = OWUI_AP
 app = FastAPI(title="OWUI Ink Hub", version=VERSION)
 
 # Konten (docs/konten.md): Anmeldung mit dem OpenWebUI-Konto, Geräte je Nutzer, Zugang bleibt im Hub
-ACCOUNTS_ON = os.environ.get("OWUI_INK_ACCOUNTS", "").strip().lower() in ("1", "on", "true", "ja")
+ACCOUNTS_RAW = os.environ.get("OWUI_INK_ACCOUNTS")   # None = kommt im Container nicht an
+
+
+def _flag_on(v: str | None) -> bool:
+    # großzügig lesen: Portainer übernimmt Anführungszeichen und Leerzeichen mit in den Wert
+    return (v or "").strip().strip("\"'").strip().lower() in ("1", "on", "true", "ja", "yes", "an")
+
+
+ACCOUNTS_ON = _flag_on(ACCOUNTS_RAW)
 accounts = Accounts(DATA_DIR, OWUI_URL) if ACCOUNTS_ON else None
 # Ohne Anmeldung erreichbar, wenn Konten an sind (die Seiten selbst enthalten keine Daten)
 ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login")   # Kopplung: start, poll (alter Weg: 410)
@@ -332,7 +340,10 @@ async def update_check():
               "can_apply": _update_method() is not None, "notes": "", "url": None, "source": src["name"],
               # Woher die Prüfung kommt – damit im Hub sichtbar ist, ob OWUI_INK_UPDATE_REPO ankommt
               "source_url": UPDATE_REPO, "source_default": not os.environ.get("OWUI_INK_UPDATE_REPO", "").strip(),
-              "ahead": False}
+              "ahead": False,
+              # Ob OWUI_INK_ACCOUNTS im Container ankommt (wie bei der Update-Quelle, zur Fehlersuche)
+              "accounts": {"on": accounts is not None,
+                           "env": None if ACCOUNTS_RAW is None else ACCOUNTS_RAW.strip()[:24]}}
     headers = {"Accept": "application/vnd.github+json" if src["name"] == "GitHub" else "application/json"}
     token = _update_token()
     if token:   # nur an die Quelle selbst, nie an fremde Adressen
