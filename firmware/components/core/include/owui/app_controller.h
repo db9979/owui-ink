@@ -171,9 +171,17 @@ public:
     void SwitchBranch(const std::string& msg_id, int dir);
     bool refreshing() const { return refresh_req_ != 0; }
     bool remote_running() const { return remote_running_; }
-    const std::string& queued_question() const { return queued_q_; }  // ohne Netz gestellt, wartet aufs Netz
-    void DropQueuedQuestion();
-    static constexpr const char* kQueuedId = "queued";  // letzte Antwort entsteht noch in OpenWebUI
+    // Ohne Netz gestellte Fragen (höchstens kMaxQueued); gehen der Reihe nach ab, sobald das Netz da ist
+    struct QueuedQuestion {
+        std::string text;
+        bool web = false;
+    };
+    const std::vector<QueuedQuestion>& queued_questions() const { return queue_; }
+    std::string queued_question() const { return queue_.empty() ? std::string() : queue_.front().text; }
+    void DropQueuedQuestion();  // alle verwerfen
+    static constexpr const char* kQueuedId = "queued";  // Platzhalter im Gespräch („queued“, „queued1“ …)
+    static constexpr size_t kMaxQueued = 5;
+    static bool IsQueuedId(const std::string& id) { return id.rfind(kQueuedId, 0) == 0; }
     // Notizen in OpenWebUI (/api/v1/notes). Ohne Netz gespeicherte Notizen warten in der Warteschlange.
     void LoadNotes();
     void SearchNotes(std::string query);
@@ -201,6 +209,9 @@ public:
     const std::vector<std::string>& book_folders() const { return book_folders_; }
     bool books_loading() const { return books_req_ != 0; }
     bool has_hub() const { return !cfg_.hub_url.empty(); }
+    // Einfache Hub-Anfrage für den Abgleich (Ui: TickHubSync). status 0 = keine Verbindung.
+    void HubCall(const char* method, const std::string& path, std::string body,
+                 std::function<void(int status, std::string& resp)> done);
     struct Chapter { std::string book_id; int index = -1; std::string text; bool loading = false, failed = false; };
     const Chapter& chapter() const { return chapter_; }
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
@@ -426,8 +437,8 @@ private:
     uint32_t chats_req_ = 0, pinned_req_ = 0, open_req_ = 0, refresh_req_ = 0;
     bool remote_running_ = false;
     std::string branch_chosen_;
-    std::string queued_q_;
-    bool queued_web_ = false;  // am Gerät gewählter Zweig (Nachladen bleibt darauf)
+    std::vector<QueuedQuestion> queue_;
+    void DropQueuedPlaceholders();
     void MergeChats();
     int chats_page_ = 0;
     bool chats_more_ = false;

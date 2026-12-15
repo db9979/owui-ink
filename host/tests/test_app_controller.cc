@@ -312,15 +312,29 @@ static void TestNoSpeechAndNetwork() {
     CHECK_EQ(app.queued_question(), std::string("Hallo?"));
     CHECK(app.messages().back().id == AppController::kQueuedId && app.messages().back().text == "Hallo?");
     CHECK_EQ(f.http.reqs.size(), reqs);
-    app.SubmitText("Doch lieber so?");  // neuere Frage ersetzt die gemerkte
-    CHECK_EQ(app.queued_question(), std::string("Doch lieber so?"));
+    app.SubmitText("Und noch was?");  // zweite Frage reiht sich ein
+    CHECK_EQ(app.queued_questions().size(), size_t(2));
+    CHECK(AppController::IsQueuedId(app.messages().back().id) && app.messages().back().text == "Und noch was?");
     size_t n = app.messages().size();
-    app.SetLinkState(s);  // wieder online
-    CHECK(app.queued_question().empty());
+    app.SetLinkState(s);  // wieder online: die erste geht ab, die zweite wartet
+    CHECK_EQ(app.queued_questions().size(), size_t(1));
     auto* cq = f.http.Find("/api/chat/completions");
-    CHECK(cq && Contains(cq->req.body, "Doch lieber so?") && !Contains(cq->req.body, "Hallo?"));
-    CHECK_EQ(app.messages().size(), n + 1);  // Platzhalter durch Frage + Antwort ersetzt
-    CHECK(app.messages()[n - 1].id != AppController::kQueuedId);
+    CHECK(cq && Contains(cq->req.body, "Hallo?") && !Contains(cq->req.body, "Und noch was?"));
+    CHECK_EQ(app.messages().size(), n);  // zwei Platzhalter durch Frage + Antwort ersetzt
+    for (const auto& m : app.messages()) CHECK(!AppController::IsQueuedId(m.id));
+    f.http.Respond(cq->id, 200, "text/event-stream", {Sse("Hallo."), kSseEnd});
+    for (int i = 0; i < 5 && app.queued_questions().size(); ++i) app.Tick(100000 + i * 100);
+    CHECK(app.queued_questions().empty());
+    auto* cq2 = f.http.Find("/api/chat/completions");
+    CHECK(cq2 && cq2 != cq && Contains(cq2->req.body, "Und noch was?"));
+    // höchstens kMaxQueued; die älteste fällt weg
+    f.http.Respond(cq2->id, 200, "text/event-stream", {Sse("Ja."), kSseEnd});
+    app.SetLinkState(LinkState{false, false, true});
+    for (int i = 0; i < 7; ++i) app.SubmitText("Q" + std::to_string(i));
+    CHECK_EQ(app.queued_questions().size(), AppController::kMaxQueued);
+    CHECK_EQ(app.queued_question(), std::string("Q2"));
+    app.DropQueuedQuestion();
+    for (const auto& m : app.messages()) CHECK(!AppController::IsQueuedId(m.id));
 }
 
 static void TestNewChatAndModelSwitch() {

@@ -33,15 +33,24 @@ Ui::Ui(AppController& app, lv_display_t* disp, RefreshPlanner* planner)
 const DeviceSettings& Ui::settings() const { return impl_->ds; }
 bool Ui::quick_open() const { return impl_->quick != nullptr; }
 
-void Ui::SetSettings(const DeviceSettings& s) {
-    Impl& m = *impl_;
-    bool font = s.font != m.ds.font;
-    bool start = s.start_tiles != m.ds.start_tiles || s.start_recent != m.ds.start_recent;
-    m.ds = s;
-    SetFontScale(m.ds.font);
-    m.SaveSettings();
-    if ((font || (start && m.screen == Screen::Conversation)) && m.screen != Screen::Sleep) m.Build();
+void Ui::EnableHubSync(bool on) {
+    impl_->hub_sync_on = on;
+    impl_->hub_sync_due = -1;
 }
+ReportStatus Ui::report_status() const { return impl_->CurrentStatus(); }
+void Ui::Impl::SetSettingsFromHub(const DeviceSettings& s) {
+    bool font = s.font != ds.font;
+    bool start = s.start_tiles != ds.start_tiles || s.start_recent != ds.start_recent;
+    bool inbox = s.inbox != ds.inbox || s.inbox_min != ds.inbox_min;
+    ds = s;
+    SetFontScale(ds.font);
+    SaveSettings();
+    ApplyHardware();  // Licht und Lautstärke gleich übernehmen
+    if (inbox) ApplyInboxSchedule();
+    if ((font || (start && screen == Screen::Conversation)) && screen != Screen::Sleep) Build();
+}
+
+void Ui::SetSettings(const DeviceSettings& s) { impl_->SetSettingsFromHub(s); }
 
 // Jede Berührung zählt als Bedienung (Licht an, Standby-Uhr neu)
 static void TouchActivity(lv_event_t* e) {
@@ -114,6 +123,7 @@ void Ui::OnAppChange(uint32_t dirty) {
 void Ui::Tick(int64_t now_ms) {
     Impl& m = *impl_;
     m.now = now_ms;
+    m.TickHubSync();
     if (!m.ticked) {  // Leerlauf zählt ab dem ersten Takt, nicht ab Uhrzeit 0
         m.ticked = true;
         m.power.Activity(now_ms);

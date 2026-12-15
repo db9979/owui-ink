@@ -8,6 +8,7 @@ set(OWUI_UI_SRCS
     src/ui_reader.cc
     src/ui_notes.cc
     src/ui_inbox.cc
+    src/ui_hubsync.cc
     src/ui_start.cc
     src/ui_workshop.cc
     src/ui_screens.cc
@@ -23,7 +24,7 @@ if(ESP_PLATFORM)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC LV_CONF_INCLUDE_SIMPLE=1)
     set_source_files_properties(${_lv_src} PROPERTIES COMPILE_OPTIONS "-w")
     # Version wie die Firmware (PROJECT_VER aus firmware/CMakeLists.txt)
-    set_source_files_properties(src/ui_settings.cc PROPERTIES COMPILE_DEFINITIONS "OWUI_VERSION=\"${PROJECT_VER}\"")
+    set_source_files_properties(src/ui_settings.cc src/ui_hubsync.cc PROPERTIES COMPILE_DEFINITIONS "OWUI_VERSION=\"${PROJECT_VER}\"")
 else()
     # Schriften als C-Arrays einbetten (auf dem Gerät übernimmt das EMBED_FILES)
     set(_gen "${CMAKE_CURRENT_BINARY_DIR}/fonts_embed_gen.c")
@@ -62,6 +63,6 @@ else()
     if(EXISTS "${_ver_file}")
         file(STRINGS "${_ver_file}" _ver LIMIT_COUNT 1)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_ver_file}")
-        set_source_files_properties(src/ui_settings.cc PROPERTIES COMPILE_DEFINITIONS "OWUI_VERSION=\"${_ver}\"")
+        set_source_files_properties(src/ui_settings.cc src/ui_hubsync.cc PROPERTIES COMPILE_DEFINITIONS "OWUI_VERSION=\"${_ver}\"")
     endif()
 endif()

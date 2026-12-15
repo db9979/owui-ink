@@ -886,9 +886,27 @@ int main(int argc, char** argv) {
         expect(s.f.http.Find("/api/v1/chats/c1") != nullptr, "HOME zweimal öffnet den letzten Chat");
         if (auto* r = s.f.http.Find("/api/v1/chats/c1")) s.f.http.Respond(r->id, 200, "application/json", {R"({"id":"c1","title":"Frauenkirche Dresden","chat":{"history":{"currentId":"a1","messages":{"u1":{"id":"u1","parentId":null,"role":"user","content":"Wann?"},"a1":{"id":"a1","parentId":"u1","role":"assistant","content":"2005.","done":true}}}}})"});
         expect(s.app->messages().size() == 2, "letzter Chat geladen");
+        Pump(100);
+        {
+            size_t before = s.f.http.CountPath("/audio/speech");
+            expect(TapText(Tr(StrId::SpeakAnswer)), "„Vorlesen“ unter der Antwort im wieder geöffneten Chat");
+            Pump(50);
+            expect(s.f.http.CountPath("/audio/speech") > before, "Vorlesen fordert Sprache an");
+            s.app->Cancel();
+            Pump(50);
+        }
+        Shot("81w_chat_vorlesen", "Wieder geöffneter Chat: Vorlesen unter der Antwort");
         s.ui->OnKey(ui::Key::Home, true);
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.app->messages().empty() && s.ui->screen() == ui::Screen::Conversation, "HOME aus dem Chat führt zum Start");
+        // Suchen direkt vom Start: Tastatur für die Chat-Suche
+        if (s.app->chats().size() > 1) {
+            expect(TapText(Tr(StrId::StartSearchChats)), "„Suchen …“ unter den letzten Chats");
+            expect(s.ui->screen() == ui::Screen::Keyboard, "öffnet die Tastatur für die Suche");
+            s.ui->OnKey(ui::Key::Home, true);
+            s.ui->OnKey(ui::Key::Home, false);
+            Pump(50);
+        }
         // Startbildschirm aus dem Hub eingestellt: nur Chats und Notizen, keine letzten Chats
         {
             DeviceSettings keep = s.ui->settings(), red = keep;
@@ -904,6 +922,48 @@ int main(int argc, char** argv) {
             s.ui->SetSettings(keep);
             Pump(100);
             expect(FindLabel(lv_screen_active(), Tr(StrId::Meeting), a), "Kacheln wieder alle da");
+        }
+        // Abgleich mit dem Hub wie am echten Gerät: Kacheln, Einstellungen (rev), Bericht mit Zustand
+        {
+            s.f.storage.Set("hub_rev", "0");
+            s.ui->EnableHubSync(true);
+            Pump(30);
+            auto* q = s.f.http.Find("/api/device/quick");
+            expect(q != nullptr, "Abgleich holt die Schnellstart-Kacheln");
+            if (q) s.f.http.Respond(q->id, 200, "application/json", {R"({"actions":[{"label":"Hub-Kachel","prompt":"Hallo","web":false,"edit":false}]})"});
+            auto* st = s.f.http.Find("/api/device/settings");
+            expect(st != nullptr, "danach die Einstellungen");
+            if (st) s.f.http.Respond(st->id, 200, "application/json", {R"({"rev":7,"settings":{"light":70,"start_recent":1}})"});
+            expect(s.ui->settings().light == 70 && s.ui->settings().start_recent == 1, "Einstellungen aus dem Hub übernommen");
+            auto* rp = s.f.http.Find("/api/device/report");
+            expect(rp && rp->req.method == "POST" && rp->req.body.find("\"status\":{") != std::string::npos &&
+                       rp->req.body.find("\"screen\":\"conversation\"") != std::string::npos,
+                   "Bericht mit Zustand an den Hub");
+            if (rp) s.f.http.Respond(rp->id, 200, "application/json", {R"({"forget":[],"forget_all":false})"});
+            Pump(100);
+            lv_area_t a;
+            expect(FindLabel(lv_screen_active(), "Hub-Kachel", a), "Kachel aus dem Hub auf dem Start");
+            size_t n = s.f.http.CountPath("/api/device/quick");
+            Pump(2000);
+            expect(s.f.http.CountPath("/api/device/quick") == n, "kein zweiter Abgleich sofort danach");
+            // derselbe rev noch einmal: am Gerät Geändertes bleibt
+            DeviceSettings mine = s.ui->settings();
+            mine.light = 20;
+            s.ui->SetSettings(mine);
+            s.ui->EnableHubSync(true);  // neu anstoßen
+            Pump(30);
+            if (auto* q2 = s.f.http.Find("/api/device/quick")) s.f.http.Respond(q2->id, 200, "application/json", {"{}"});
+            if (auto* s2 = s.f.http.Find("/api/device/settings")) s.f.http.Respond(s2->id, 200, "application/json", {R"({"rev":7,"settings":{"light":70}})"});
+            expect(s.ui->settings().light == 20, "alter rev überschreibt nichts");
+            if (auto* r2 = s.f.http.Find("/api/device/report")) s.f.http.Respond(r2->id, 200, "application/json", {"{}"});
+            s.ui->EnableHubSync(false);
+            DeviceSettings back = s.ui->settings();
+            back.light = 30;
+            back.start_recent = 3;
+            s.ui->SetSettings(back);
+            s.app->SetQuickActions("");
+            Pump(100);
+            std::printf("Hub-Abgleich-Test: %s\n", "OK");
         }
         // Ordner: oben Ordner, darunter lose Bücher; Ordner öffnen, „Schließen“ geht eine Ebene hoch
         s.ui->Show(ui::Screen::Library);
@@ -1190,6 +1250,7 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Inbox, "HOME zurück zur Liste");
         if ((r = inbox_req())) s.f.http.Respond(r->id, 304, "application/json", {});
+        Pump(100);  // Liste ist neu aufgebaut, bevor getippt wird
         Tap(W / 2, 56 + 96 + 200);  // zweite Zeile: Morgen-Briefing
         expect(s.ui->screen() == ui::Screen::Reader && s.app->inbox_unread() == 1, "Briefing öffnet, gelesen");
         Shot("97d_briefing_lesen", "Morgen-Briefing im Lesemodus");

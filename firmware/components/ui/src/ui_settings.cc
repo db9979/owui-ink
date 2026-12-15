@@ -457,6 +457,7 @@ void Ui::Impl::Wake() {
     app.platform().system.Standby(false);
     app.SetStandby(false);  // gleich nach Neuem sehen
     power.Activity(now);
+    if (hub_sync_due > now + 3000) hub_sync_due = now + 3000;  // nach dem Aufwachen bald mit dem Hub abgleichen
     screen = sleep_return == Screen::Sleep ? HomeScreen() : sleep_return;
     Build();
     ApplyHardware();

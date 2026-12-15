@@ -308,6 +308,8 @@ enum class StrId : unsigned {
     QuestionQueued,
     QuestionWaiting,
     QuestionSending,
+    SpeakAnswer,
+    StartSearchChats,
     Count  // muss letzter Eintrag bleiben
 };
 

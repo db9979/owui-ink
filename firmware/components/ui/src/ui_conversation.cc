@@ -393,11 +393,26 @@ void Ui::Impl::RenderMessages() {
             if (!m.text.empty()) RenderMarkdown(box, m.text, [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
             if (m.interrupted) Label(box, std::string("(") + Tr(StrId::Interrupted) + ")", F().small, Muted());
             if (m.siblings.size() > 1) BranchBar(box, m);
-            if (!m.streaming && m.text.size() >= kReaderMinChars) {
-                // lange Antwort: im Lesemodus seitenweise lesen
-                lv_obj_t* rd = Button(box, Tr(StrId::ReadMode), false, 200, 60);
+            if (!m.streaming && !m.text.empty()) {
+                // Knöpfe unter fertigen Antworten: vorlesen (auch in wieder geöffneten Chats), lange im Lesemodus
+                lv_obj_t* acts = Box(box);
+                lv_obj_set_size(acts, lv_pct(100), LV_SIZE_CONTENT);
+                lv_obj_set_flex_flow(acts, LV_FLEX_FLOW_ROW);
+                lv_obj_set_style_pad_column(acts, 12, 0);
                 std::string id = m.id;
-                OnClick(rd, [this, id] { OpenReader(id); });
+                lv_obj_t* sp = Button(acts, Tr(StrId::SpeakAnswer), false, 200, 60);
+                std::string text = m.text;
+                OnClick(sp, [this, text] {
+                    if (app.reading_aloud()) app.Cancel();
+                    else {
+                        std::string t = SpeakableText(text);
+                        if (!t.empty()) app.ReadAloud(t);
+                    }
+                });
+                if (m.text.size() >= kReaderMinChars) {
+                    lv_obj_t* rd = Button(acts, Tr(StrId::ReadMode), false, 200, 60);
+                    OnClick(rd, [this, id] { OpenReader(id); });
+                }
             }
             if (!m.sources.empty()) {
                 // Kurzliste; antippen öffnet die Quellen-Seite mit allen Einträgen und Adressen

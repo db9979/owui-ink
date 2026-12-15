@@ -249,7 +249,7 @@ void AppController::SubmitText(std::string text) {
         return;
     }
     if (!CheckNetwork()) return;
-    DropQueuedQuestion();
+    DropQueuedPlaceholders();  // Warteschlange bleibt; sie geht nach dieser Frage weiter
     error_.reset();
     turn_start_ = p_.system.NowMs();
     latency_ = {};
@@ -258,28 +258,37 @@ void AppController::SubmitText(std::string text) {
 }
 
 void AppController::QueueQuestion(std::string text) {
-    DropQueuedQuestion();
-    queued_q_ = text;
-    queued_web_ = force_web_;
-    messages_.push_back({kQueuedId, "user", std::move(text), {}, false, false, {}, {}, {}, 0});
+    if (queue_.size() >= kMaxQueued) queue_.erase(queue_.begin());  // voll: die älteste fällt weg
+    DropQueuedPlaceholders();
+    queue_.push_back({text, force_web_});
+    for (size_t i = 0; i < queue_.size(); ++i)
+        messages_.push_back({i ? kQueuedId + std::to_string(i) : std::string(kQueuedId), "user", queue_[i].text,
+                             {}, false, false, {}, {}, {}, 0});
     SetNotice(Tr(StrId::QuestionQueued));
     Notify(kDirtyMessages | kDirtyState);
 }
 
+void AppController::DropQueuedPlaceholders() {
+    size_t before = messages_.size();
+    while (!messages_.empty() && IsQueuedId(messages_.back().id)) messages_.pop_back();
+    if (messages_.size() != before) Notify(kDirtyMessages);
+}
+
 void AppController::DropQueuedQuestion() {
-    if (queued_q_.empty()) return;
-    queued_q_.clear();
-    if (!messages_.empty() && messages_.back().id == kQueuedId) messages_.pop_back();
+    if (queue_.empty()) return;
+    queue_.clear();
+    DropQueuedPlaceholders();
     Notify(kDirtyMessages | kDirtyState);
 }
 
 void AppController::SendQueuedQuestion() {
-    if (queued_q_.empty() || link_ == NetLink::None || fsm_.state() != ConvState::Idle) return;
-    std::string q = queued_q_;
-    bool web = queued_web_;
-    DropQueuedQuestion();
+    if (queue_.empty() || link_ == NetLink::None || fsm_.state() != ConvState::Idle) return;
+    QueuedQuestion q = queue_.front();
+    queue_.erase(queue_.begin());
+    DropQueuedPlaceholders();  // die übrigen stehen bis zu ihrer Reihe nur in der Leiste
     SetNotice(Tr(StrId::QuestionSending));
-    Ask(std::move(q), web);  // still, wie getippt (Vorlesen nach Einstellung)
+    Ask(std::move(q.text), q.web);  // still, wie getippt (Vorlesen nach Einstellung)
+    Notify(kDirtyState);
 }
 
 void AppController::Ask(std::string text, bool force_web) {
@@ -562,7 +571,7 @@ void AppController::NewChat() {
     native_parent_.clear();
     remote_running_ = false;
     branch_chosen_.clear();
-    queued_q_.clear();
+    queue_.clear();
     if (refresh_req_) { p_.http.Cancel(refresh_req_); refresh_req_ = 0; }
     StopNative(false);
     save_pending_ = false;
@@ -833,6 +842,9 @@ void AppController::Tick(int64_t now_ms) {
     if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
     if (hf_active_) TickHandsFree();
     TickWorkshop(now_ms);
+    // Warteschlange: nächste Frage, sobald die vorige beantwortet ist (nicht während Vorlesen oder Aufnahme)
+    if (!queue_.empty() && link_ != NetLink::None && fsm_.state() == ConvState::Idle && !p_.audio_out.Busy())
+        SendQueuedQuestion();
     TickInbox(now_ms);
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
@@ -1320,6 +1332,18 @@ HttpRequest AppController::HubRequest(const char* method, const std::string& pat
     r.headers.emplace_back("X-OWUI-Ink", "1");  // der Hub verlangt ihn bei Änderungen (Schutz gegen Cross-Site)
     if (!cfg_.hub_auth.empty()) r.headers.emplace_back("Authorization", cfg_.hub_auth);
     return r;
+}
+
+void AppController::HubCall(const char* method, const std::string& path, std::string body,
+                            std::function<void(int, std::string&)> done) {
+    HttpRequest r = HubRequest(method, path);
+    if (!body.empty()) {
+        r.headers.emplace_back("Content-Type", "application/json");
+        r.body = std::move(body);
+    }
+    FetchReq(std::move(r), 256 * 1024, [done](const HttpHead& h, HttpError e, std::string& resp) {
+        if (done) done(e == HttpError::None ? h.status : 0, resp);
+    });
 }
 
 void AppController::FetchReq(HttpRequest req, size_t max,

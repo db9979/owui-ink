@@ -12,12 +12,14 @@
 #include "owui/device_settings.h"
 #include "owui/eink_refresh.h"
 #include "owui/hid_keyboard.h"
+#include "owui/hub_sync.h"
 
 namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
 enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources, Reader, Notes, NoteEdit, Library, Workshop, Inbox };
+const char* ScreenName(Screen s);  // z. B. "reader" (Bericht an den Hub, Tests)
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
 struct DeviceStatus {
@@ -57,6 +59,10 @@ public:
     const DeviceSettings& settings() const;
     bool quick_open() const;
     void SetSettings(const DeviceSettings& s);  // z. B. aus dem Hub; speichert und zeichnet neu
+    // Abgleich mit dem Hub (Einstellungen, Schnellstart, Bericht mit Zustand, Wörter vergessen): wach alle
+    // 5 Minuten und kurz nach dem Aufwachen. Das virtuelle Gerät gleicht selbst in device.js ab.
+    void EnableHubSync(bool on);
+    ReportStatus report_status() const;  // Zustand für den Bericht an den Hub
 
     // Für Simulator und Tests
     int page() const;

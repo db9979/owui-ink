@@ -239,6 +239,23 @@ void Ui::Impl::ReaderTurn(bool fwd) {
     UpdatePage();
 }
 
+// Markdown → Vorlesetext: ohne Code, Bilder und Linien; Überschriften und Listenpunkte enden mit Punkt
+std::string SpeakableText(const std::vector<MdBlock>& blocks, size_t first) {
+    std::string text;
+    for (size_t i = first; i < blocks.size(); ++i) {
+        const MdBlock& b = blocks[i];
+        if (b.type == MdBlockType::Code || b.type == MdBlockType::Image || b.type == MdBlockType::Rule) continue;
+        std::string t;
+        for (const auto& sp : b.spans) t += sp.text;
+        if (t.empty()) continue;
+        char last = t.back();
+        if (last != '.' && last != '!' && last != '?' && last != ':') t += '.';
+        text += t + "\n\n";
+    }
+    return text;
+}
+std::string SpeakableText(const std::string& md) { return SpeakableText(ParseMarkdownBlocks(md), 0); }
+
 void Ui::Impl::ReaderReadAloud() {
     std::string src = ReaderText();
     if (src.empty() || !reader_col || !list.obj) return;
@@ -259,17 +276,7 @@ void Ui::Impl::ReaderReadAloud() {
             if (c.y1 >= area.y1 - 2 && c.y1 < area.y2) { first = i; overlap_found = true; break; }
             if (c.y2 > area.y1 && !overlap_found) { first = i; overlap_found = true; }
         }
-        std::string text;
-        for (size_t i = first; i < blocks.size(); ++i) {
-            const MdBlock& b = blocks[i];
-            if (b.type == MdBlockType::Code || b.type == MdBlockType::Image || b.type == MdBlockType::Rule) continue;
-            std::string t;
-            for (const auto& sp : b.spans) t += sp.text;
-            if (t.empty()) continue;
-            char last = t.back();
-            if (last != '.' && last != '!' && last != '?' && last != ':') t += '.';  // Überschriften, Listen: Satzende
-            text += t + "\n\n";
-        }
+        std::string text = SpeakableText(blocks, first);
         if (!text.empty()) app.ReadAloud(text);
     }
     if (reader_bar) lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);

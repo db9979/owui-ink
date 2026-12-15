@@ -152,6 +152,7 @@ extern "C" void app_main(void) {
             }
         };
         wifi.Connect(owui::LoadWifi(storage));
+        ui.EnableHubSync(true);  // Einstellungen, Schnellstart und Bericht mit dem Hub abgleichen
         ui.SetDeviceStatus(status);
         ui.Show(owui::ui::Screen::Conversation);
     } else {

@@ -308,6 +308,8 @@ constexpr const char* kDe[kN] = {
     "Kein Netz – Frage wird gesendet, sobald Netz da ist",
     "Wartet auf Netz …",
     "Netz da – Frage wird gesendet",
+    "Vorlesen",
+    "Suchen …",
 };
 
 constexpr const char* kEn[kN] = {
@@ -610,6 +612,8 @@ constexpr const char* kEn[kN] = {
     "No network – question will be sent once online",
     "Waiting for network …",
     "Online – sending question",
+    "Read aloud",
+    "Search …",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

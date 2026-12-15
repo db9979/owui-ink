@@ -392,9 +392,23 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
         }
         lv_obj_t* all = Box(lst);
         lv_obj_set_size(all, lv_pct(100), 52);
-        lv_obj_t* al = Label(all, Tr(StrId::StartAllChats), F().small_b, Ink());
+        // links: gleich suchen (Tastatur, Ergebnisse in der Chat-Liste); rechts: ganze Liste
+        lv_obj_t* fb = Box(all);
+        lv_obj_set_size(fb, 200, 52);
+        lv_obj_align(fb, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_t* fl = Label(fb, Tr(StrId::StartSearchChats), F().small_b, Ink());
+        lv_obj_align(fl, LV_ALIGN_LEFT_MID, 0, 0);
+        OnClick(fb, [this] {
+            kb_search = true;
+            screen = Screen::Keyboard;
+            Build();
+        });
+        lv_obj_t* ab = Box(all);
+        lv_obj_set_size(ab, 260, 52);
+        lv_obj_align(ab, LV_ALIGN_RIGHT_MID, 0, 0);
+        lv_obj_t* al = Label(ab, Tr(StrId::StartAllChats), F().small_b, Ink());
         lv_obj_align(al, LV_ALIGN_RIGHT_MID, 0, 0);
-        OnClick(all, [this] { OpenChats(); });
+        OnClick(ab, [this] { OpenChats(); });
     }
 }
 

@@ -249,31 +249,6 @@ void Esc(std::string& out, const std::string& s) {
     out += '"';
 }
 
-const char* ScreenName(ui::Screen s) {
-    switch (s) {
-        case ui::Screen::Conversation: return "conversation";
-        case ui::Screen::Keyboard: return "keyboard";
-        case ui::Screen::Assistants: return "assistants";
-        case ui::Screen::Network: return "network";
-        case ui::Screen::Dock: return "dock";
-        case ui::Screen::Setup: return "setup";
-        case ui::Screen::Chats: return "chats";
-        case ui::Screen::Image: return "image";
-        case ui::Screen::Meeting: return "meeting";
-        case ui::Screen::Settings: return "settings";
-        case ui::Screen::Keys: return "keys";
-        case ui::Screen::Sleep: return "sleep";
-        case ui::Screen::PowerMenu: return "power";
-        case ui::Screen::Sources: return "sources";
-        case ui::Screen::Reader: return "reader";
-        case ui::Screen::Notes: return "notes";
-        case ui::Screen::NoteEdit: return "note_edit";
-        case ui::Screen::Library: return "library";
-        case ui::Screen::Workshop: return "workshop";
-        case ui::Screen::Inbox: return "inbox";
-    }
-    return "?";
-}
 
 }  // namespace
 
@@ -383,19 +358,7 @@ EMSCRIPTEN_KEEPALIVE int owui_hub_settings(const char* json) {
 EMSCRIPTEN_KEEPALIVE const char* owui_device_report() {
     static std::string out;
     if (!g_app || !g_ui) return "{}";
-    ReportStatus st;
-    st.battery = g_status.battery;
-    st.charging = g_status.charging;
-    st.docked = g_status.docked;
-    st.wifi_bars = g_status.wifi_bars;
-    st.online = g_app->link() != NetLink::None;
-    st.screen = ScreenName(g_ui->screen());
-    for (const auto& c : g_app->chats())
-        if (!g_app->chat_id().empty() && c.id == g_app->chat_id()) st.chat = c.title;
-    std::string lb = g_storage.Get("last_book", "");
-    size_t a = lb.find('\n');
-    if (a != std::string::npos) st.book = lb.substr(a + 1, lb.find('\n', a + 1) - a - 1);
-    st.queued = !g_app->queued_question().empty();
+    ReportStatus st = g_ui->report_status();
     out = DeviceReportJson(OWUI_VERSION, g_ui->settings(), g_app->words(), g_app->config().model, &st);
     return out.c_str();
 }
@@ -444,7 +407,7 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += "{\"state\":";
     Esc(out, ToString(g_app->state()));
     out += ",\"screen\":";
-    Esc(out, ScreenName(g_ui->screen()));
+    Esc(out, ui::ScreenName(g_ui->screen()));
     out += ",\"page\":" + std::to_string(g_ui->page()) + ",\"pages\":" + std::to_string(g_ui->page_count());
     out += ",\"link\":" + std::to_string(static_cast<int>(g_app->link()));
     out += ",\"model\":";

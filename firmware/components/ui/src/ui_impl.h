@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "owui/markdown_blocks.h"
 #include "ui_internal.h"
 
 namespace owui::ui {
@@ -222,6 +223,13 @@ struct Ui::Impl {
     void FillQuick();
     void GoToSleep();
     void Wake();
+    // Abgleich mit dem Hub (ui_hubsync.cc)
+    static constexpr int64_t kHubSyncEveryMs = 5 * 60 * 1000, kHubSyncRetryMs = 60 * 1000;
+    bool hub_sync_on = false, hub_sync_busy = false;
+    int64_t hub_sync_due = -1;  // -1 = beim nächsten Takt
+    void TickHubSync();
+    ReportStatus CurrentStatus() const;
+    void SetSettingsFromHub(const DeviceSettings& s);
     void KeyShort(Key k);
     void KeyLong(Key k);
     void Rebuild();  // gleiche Seite neu, Blätterstand bleibt
@@ -277,5 +285,8 @@ struct ImgBuf {
 
 using ImageHook = std::function<void(lv_obj_t* holder, const std::string& url, const std::string& alt)>;
 lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md, const ImageHook& image = {});
+// Vorlesetext aus Markdown (ui_reader.cc): ohne Code, Bilder, Linien
+std::string SpeakableText(const std::vector<MdBlock>& blocks, size_t first);
+std::string SpeakableText(const std::string& md);
 
 }  // namespace owui::ui
