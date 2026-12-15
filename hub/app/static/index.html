@@ -89,8 +89,8 @@
 
       <div data-tab="woerter" hidden>
         <div class="card"><div class="card-head"><div><h2>Eigene Wörter</h2><p class="muted small">Wörter, die das Gerät aus deinen Fragen gelernt hat und bei den Wortvorschlägen zuerst anbietet. Mit ✕ vergisst es ein Wort samt seinen Wortfolgen.</p></div><span class="badge num" id="wcount">0</span></div>
-          <div class="row" style="margin-bottom:14px"><input class="input" id="wfilter" type="search" placeholder="Wort suchen" style="max-width:320px"><span class="spacer"></span><button class="btn danger sm" id="wall">Alle vergessen</button></div>
-          <div id="wlist" class="chips"></div>
+          <div class="row" style="margin-bottom:14px"><input class="input" id="wfilter" type="search" placeholder="Wort suchen" style="max-width:320px"><div class="seg" id="wsort" role="group" aria-label="Sortierung"><button type="button" data-s="n" class="on">Häufigkeit</button><button type="button" data-s="az">A–Z</button></div><span class="spacer"></span><button class="btn danger sm" id="wall">Alle vergessen</button></div>
+          <div id="wlist" class="wgroups"></div>
         </div>
       </div>
     </section>
@@ -152,6 +152,7 @@
         <div class="werk-list">
           <div class="card">
             <label class="field"><span>Neuer Auftrag</span><textarea class="input" id="wtext" rows="3" placeholder="z. B.: Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“"></textarea></label>
+            <label class="check" style="margin-top:10px" title="Der Agent liest sich ein und schlägt einen Plan vor. Geändert wird erst nach „Plan umsetzen“."><input type="checkbox" id="wplan"> Erst planen <span class="muted tiny">– Agent schlägt vor, ändert noch nichts</span></label>
             <div class="row" style="margin-top:10px"><span class="muted tiny"><kbd>Strg</kbd> + <kbd>Enter</kbd> sendet</span><span class="spacer"></span><button class="btn primary" id="wgo">Auftrag geben</button></div>
           </div>
           <div class="card" style="padding:8px 20px"><div id="wtasks" class="list"></div></div>

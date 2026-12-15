@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "owui/sentence_splitter.h"
+#include "owui/glyphs.h"
 
 #include <array>
 #include <cctype>
@@ -66,6 +67,7 @@ std::string StripMarkdownForSpeech(std::string_view in) {
         if (c == '*' || c == '_' || c == '`' || c == '~' || c == '|') continue;
         out.push_back(c);
     }
+    out = StripEmoji(out);  // Emojis und Symbole nicht vorlesen
     // Mehrfache Leerzeichen zusammenfassen
     std::string compact;
     compact.reserve(out.size());

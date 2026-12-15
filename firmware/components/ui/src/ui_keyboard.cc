@@ -206,7 +206,7 @@ void Ui::Impl::SubmitKeyboard() {
     if (kb_workshop) {  // Werkstatt: Auftrag oder Nachbesserung
         int mode = kb_workshop;
         kb_workshop = 0;
-        if (mode == 1) app.WorkshopSubmit(t);
+        if (mode == 1 || mode == 4) app.WorkshopSubmit(t, mode == 4);
         else app.WorkshopReply(t);
         ws_detail = true;
         ws_accept_armed = false;
@@ -313,7 +313,9 @@ void Ui::Impl::BuildKeyboard() {
     lv_obj_set_style_anim_duration(ta, 0, LV_PART_CURSOR);  // kein Blinken (E-Ink)
     lv_obj_set_style_text_color(ta, Muted(), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
-    StrId ph_txt = kb_workshop ? (kb_workshop == 1 ? StrId::WsTaskHint : StrId::WsReplyHint)
+    const auto& wst = app.workshop_task();
+    StrId ph_txt = kb_workshop ? (kb_workshop == 1 ? StrId::WsTaskHint : kb_workshop == 4 ? StrId::WsPlanTaskHint
+                                  : wst && wst->state == "geplant" ? StrId::WsPlanChangeHint : StrId::WsReplyHint)
                  : note_edit ? StrId::NotePlaceholder : kb_note_search ? StrId::NoteSearchHint
                  : kb_search ? StrId::SearchChats : StrId::TypeMessage;
     lv_textarea_set_placeholder_text(ta, Tr(ph_txt));

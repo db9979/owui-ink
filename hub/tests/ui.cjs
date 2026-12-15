@@ -182,6 +182,30 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.evaluate(() => wshow({id: 98, title: 'Umgebung', text: 'Umgebung', state: 'fehlgeschlagen', env_error: true,
     detail: 'Umgebungsfehler: Prüfung wasm scheitert auch auf main – liegt an der Werkstatt, nicht am Auftrag', log: [], actions: ['message', 'discard'], files: [], checks: [{stage: 'wasm', ok: false, secs: 2}], summary: ''}));
   check(/liegt nicht am Auftrag/.test(await page.textContent('#wdetail .env-error').catch(() => '')), 'Umgebungsfehler wird als solcher erklärt');
+  // Planmodus: erst Plan, nichts geändert; Plan ändern; dann umsetzen bis „bereit“
+  const firstTask = await page.evaluate(() => wsel);
+  await page.check('#wplan');
+  await page.fill('#wtext', 'Ändere den Hinweis Halten zum Sprechen');
+  await page.click('#wgo');
+  check(await toast(/erst kommt ein Plan/), 'Auftrag mit „Erst planen“ angenommen');
+  await page.waitForFunction(() => /Plan bereit/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
+  check(/Plan bereit/.test(await page.textContent('#wdetail .wd-head .pill')), 'Planmodus: Zustand „Plan bereit“');
+  check(/noch nichts geändert/i.test(await page.textContent('#wdetail .bubble.agent.plan').catch(() => '')), 'Plan als eigene Blase');
+  check(await page.isVisible('#wdetail button:has-text("Plan umsetzen")'), 'Knopf „Plan umsetzen“');
+  check(!(await page.isVisible('#wdetail button:has-text("Übernehmen")')), 'Im Planmodus noch kein „Übernehmen“');
+  await page.fill('#wdetail .composer textarea', 'Bitte mit Test');
+  await page.click('#wdetail .composer button:has-text("Senden")');
+  await page.waitForFunction(() => /Zusätzlich: Bitte mit Test/.test(document.querySelector('#wdetail .bubble.agent.plan')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
+  check(/Zusätzlich: Bitte mit Test/.test(await page.textContent('#wdetail .bubble.agent.plan').catch(() => '')), 'Plan ändern ergibt neuen Plan');
+  check(await page.$$eval('#wdetail .bubble.me', (l) => l.some((b) => /Planänderung/i.test(b.textContent))), 'Planänderung als eigene Blase');
+  await shot('ui_werkstatt_plan');
+  await page.click('#wdetail button:has-text("Plan umsetzen")');
+  await page.waitForFunction(() => /bereit/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || '') && !/Plan/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), null, {timeout: 30000}).catch(() => {});
+  check(/^bereit$/.test((await page.textContent('#wdetail .wd-head .pill')).trim()), 'Nach „Plan umsetzen“ bis „bereit“');
+  check(await page.isVisible('#wdetail details.bubble.plan'), 'Freigegebener Plan bleibt im Gespräch');
+  await page.uncheck('#wplan');
+  await page.evaluate((id) => wopen(id), firstTask);
+  await page.waitForFunction((id) => wsel === id && /bereit/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), firstTask, {timeout: 8000}).catch(() => {});
   // Breiter Bildschirm: Werkstatt nutzt die ganze Breite
   await page.setViewportSize({width: 1920, height: 1080});
   await page.waitForTimeout(300);
@@ -208,6 +232,23 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.click('#ib_poll');
   check(await toast(/Mitteilung|Nichts Neues/), 'Mitteilungen: „Jetzt abrufen“');
   await shot('ui_mitteilungen');
+
+  // Eigene Wörter: gruppiert nach Häufigkeit bzw. Buchstaben, Zähler bleibt in seiner Box
+  await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
+    data: {version: '0.20.1', pairs: 40, words: [['die', 8], ['wichtigsten', 8], ['heute', 5], ['mit', 3], ['Ärger', 2],
+                                                ['Wetter', 1], ['besteigen', 1], ['zur', 1]]}});
+  await page.goto(base + '#geraet/woerter'); await page.reload(); await page.waitForTimeout(800);
+  let heads = await page.locator('#wlist .wgroup h3').allInnerTexts();
+  check(heads.length === 3 && /oft/i.test(heads[0]) && /einmal/i.test(heads[2]), `Wörter nach Häufigkeit gruppiert (${heads.join(' | ')})`);
+  const bb = await page.locator('#wcount').boundingBox();
+  const fits = await page.locator('#wcount').evaluate((e) => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1);
+  check(bb && bb.height <= 24 && fits, 'Zähler passt in seine Box');
+  await shot('ui_woerter');
+  await page.click('#wsort button[data-s="az"]');
+  heads = await page.locator('#wlist .wgroup h3').allInnerTexts();
+  const first = await page.locator('#wlist .chip').first().innerText();
+  check(/^A/.test(heads[0]) && /^Ärger/.test(first), `A–Z mit Buchstaben (${heads.join(' | ')})`);
+  await shot('ui_woerter_az');
 
   // Handy: Leiste unten, Werkstatt-Detail als eigene Ansicht
   await page.setViewportSize({width: 390, height: 844});

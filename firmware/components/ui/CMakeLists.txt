@@ -19,7 +19,7 @@ if(ESP_PLATFORM)
         SRCS ${OWUI_UI_SRCS} src/fonts_embed_idf.c ${_lv_src}
         INCLUDE_DIRS include config "${OWUI_LVGL_DIR}"
         REQUIRES core
-        EMBED_FILES assets/fonts/Inter-Regular.ttf assets/fonts/Inter-SemiBold.ttf)
+        EMBED_FILES assets/fonts/Inter-Regular.ttf assets/fonts/Inter-SemiBold.ttf assets/fonts/NotoEmoji-Subset.ttf)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC LV_CONF_INCLUDE_SIMPLE=1)
     set_source_files_properties(${_lv_src} PROPERTIES COMPILE_OPTIONS "-w")
     # Version wie die Firmware (PROJECT_VER aus firmware/CMakeLists.txt)
@@ -28,12 +28,14 @@ else()
     # Schriften als C-Arrays einbetten (auf dem Gerät übernimmt das EMBED_FILES)
     set(_gen "${CMAKE_CURRENT_BINARY_DIR}/fonts_embed_gen.c")
     set(_gen_body "#include <stddef.h>\n")
-    foreach(_f Regular SemiBold)
-        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-${_f}.ttf" _hex HEX)
+    foreach(_pair "Inter-Regular:regular" "Inter-SemiBold:semibold" "NotoEmoji-Subset:emoji")
+        string(REPLACE ":" ";" _pair "${_pair}")
+        list(GET _pair 0 _f)
+        list(GET _pair 1 _lf)
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/${_f}.ttf" _hex HEX)
         string(LENGTH "${_hex}" _len)
         math(EXPR _bytes "${_len} / 2")
         string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _arr "${_hex}")
-        string(TOLOWER "${_f}" _lf)
         string(APPEND _gen_body "static const unsigned char k_${_lf}[] = {${_arr}};\n"
             "const unsigned char* owui_font_${_lf}(size_t* len) { *len = ${_bytes}; return k_${_lf}; }\n")
     endforeach()
@@ -48,7 +50,8 @@ else()
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf"
-        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-SemiBold.ttf")
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/Inter-SemiBold.ttf"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/NotoEmoji-Subset.ttf")
 
     add_library(owui_ui STATIC ${OWUI_UI_SRCS} "${_gen}")
     target_include_directories(owui_ui PUBLIC include)

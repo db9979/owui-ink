@@ -2,6 +2,31 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.21.0] – 2026-12-15
+
+### Neu
+- **Werkstatt: Planmodus.** Auf Wunsch setzt der Agent einen Auftrag nicht sofort um, sondern schlägt erst einen Plan vor.
+  - **Starten:** am Gerät über **? Erst planen**, im Hub mit dem Haken **Erst planen**.
+  - **Wie geplant wird:** Der Agent läuft dabei als opencode-Agent `plan`. Er darf nichts bearbeiten und in der Shell nur lesen. Versehentliche Änderungen verwirft der Dienst.
+  - **Plan bereit:** Mit **Umsetzen** gibst du den Plan frei, dann geht es weiter wie gewohnt bis zu den Prüfungen. Mit **Plan ändern** plant der Agent in derselben Sitzung neu. Mit **Verwerfen** endet der Auftrag ohne Änderung.
+  - **Schnittstelle:** neu sind `POST /tasks` mit `"plan": true` und `POST /tasks/{id}/approve`. Der Zustand heißt `geplant`, dazu kommen die Felder `plan` und `phase`.
+- **Emojis am Gerät:** Noto Emoji (einfarbig, OFL) ist Rückfallschrift für alle Zeichen, die Inter nicht hat. Wetter, Kalender, ✅, ⚠️, ⏱ usw. erscheinen als Symbole statt als leere Kästchen.
+  - **Aufgeräumt werden:** Variantenzeichen, Verbinder und Hauttöne. Unbekannte Emojis fallen weg (`CleanGlyphs`).
+  - **Vorlesen:** Emojis und Pfeile werden nicht vorgelesen.
+  - **Schrift erzeugen:** `tools/make_emoji_font.py` erzeugt die Schrift und die Zeichenliste.
+- **Tabellen am Gerät:**
+  - Bis 3 Spalten erscheinen sie als echte Tabelle mit fetter Kopfzeile und Linien, die Spaltenbreiten richten sich nach dem Inhalt.
+  - Ab 4 Spalten bekommt jede Zeile einen eigenen Block: die erste Zelle fett, darunter „Kopf: Wert“. Leere Zellen und „–“ entfallen.
+
+### Geändert
+- **Hub → Eigene Wörter:**
+  - Die Wörter sind gruppiert (Oft genutzt / Manchmal / Einmal) und alternativ von A–Z nach Anfangsbuchstaben sortierbar.
+  - Der Zähler bleibt in seiner Box.
+- Das Mock-Briefing für Tests enthält jetzt Emojis und eine Tabelle, wie echte Briefings.
+
+### Hinweise
+- Die Firmware und das virtuelle Gerät werden durch die Emoji-Schrift um rund 750 KB größer.
+
 ## [0.20.0] – 2026-12-15
 
 ### Neu

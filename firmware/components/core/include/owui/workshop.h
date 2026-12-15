@@ -30,6 +30,7 @@ struct WorkshopCheck {
 
 struct WorkshopDetail : WorkshopTask {
     std::string text, summary, version, firmware, check_log;
+    std::string plan, phase;  // Planmodus: phase "plan" bis „Plan umsetzen“, dann "build"
     std::vector<WorkshopFile> files;
     int files_total = 0, add = 0, del = 0;
     std::vector<WorkshopCheck> checks;
@@ -48,8 +49,8 @@ struct WorkshopList {
 
 std::optional<WorkshopList> ParseWorkshopList(std::string_view json);
 std::optional<WorkshopDetail> ParseWorkshopDetail(std::string_view json);
-// {"text": "…"} für neue Aufträge und Nachbesserungen
-std::string WorkshopTextBody(std::string_view text);
+// {"text": "…"} für neue Aufträge und Nachbesserungen; plan: erst planen ({"plan": true})
+std::string WorkshopTextBody(std::string_view text, bool plan = false);
 // Symbol für den Zustand in Listen (✓ ✗ …), passt zur Geräteschrift
 const char* WorkshopStateMark(std::string_view state);
 

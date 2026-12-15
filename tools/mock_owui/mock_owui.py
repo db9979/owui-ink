@@ -178,9 +178,13 @@ MOCK_CHANNELS = [{"id": "ch-familie", "name": "familie", "type": None, "last_mes
 MOCK_CHANNEL_MSGS: dict = {"ch-familie": [], "ch-arbeit": []}
 MOCK_INBOX: list = []
 MOCK_POSTS: list = []
-BRIEFING = ("## Guten Morgen!\n\nHeute in Freiburg: **14 °C**, vormittags Nebel, ab Mittag sonnig.\n\n"
-            "**Termine:** 10:00 Zahnarzt, 15:30 Abholung Kita.\n\n"
-            "**Nachrichten:** Der Gemeinderat hat den neuen Radweg an der Dreisam beschlossen.")
+# wie echte Briefings: Emojis (mit Variantenzeichen) und eine Tabelle mit 4 Spalten
+BRIEFING = ("## ☀️ Guten Morgen!\n\n🌤️ Heute in Freiburg: **14 °C**, vormittags Nebel, ab Mittag sonnig.\n\n"
+            "### 📅 Termine heute\n\n"
+            "| Zeit | Termin | Ort | Hinweis |\n|---|---|---|---|\n"
+            "| 10:00 | Zahnarzt | Torstraße 4 | Karte mitnehmen |\n"
+            "| 15:30 | Abholung Kita | – | ⏱ pünktlich |\n\n"
+            "✅ **Nachrichten:** Der Gemeinderat hat den neuen Radweg an der Dreisam beschlossen.")
 
 
 def _mock_briefing() -> dict:

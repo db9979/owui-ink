@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <memory>
 
+#include "owui/glyphs.h"
 #include "ui_internal.h"
 
 namespace owui::ui {
@@ -22,7 +23,7 @@ lv_obj_t* Box(lv_obj_t* parent) {
 
 lv_obj_t* Label(lv_obj_t* parent, const std::string& text, const lv_font_t* font, lv_color_t color) {
     lv_obj_t* l = lv_label_create(parent);
-    lv_label_set_text(l, text.c_str());
+    lv_label_set_text(l, CleanGlyphs(text).c_str());  // unbekannte Emojis weg statt leerer Kästchen
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, color, 0);
     return l;

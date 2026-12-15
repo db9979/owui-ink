@@ -82,6 +82,20 @@ Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
 
 **Im Hub** (Karte *Werkstatt*) geht dasselbe. Zusätzlich gibt es dort den **ganzen Diff** zum Lesen.
 
+### Planmodus: erst planen, dann umsetzen
+Willst du vorher sehen, was der Agent vorhat, wähle am Gerät **? Erst planen** statt *+ Neuer Auftrag*.
+Im Hub setzt du dafür vor dem Absenden den Haken **Erst planen**.
+1. Der Agent liest sich ein und schreibt einen kurzen Plan auf Deutsch: welche Dateien, was dort, wie geprüft wird.
+   - Er läuft dabei als opencode-Agent `plan`. Der darf nichts bearbeiten und in der Shell nur lesen (`git status/diff/log`, `ls`, `cat`, `grep` …).
+   - Ändert er trotzdem etwas, verwirft die Werkstatt das vor dem Anzeigen. Am Ende ist garantiert nichts geändert.
+2. Der Auftrag steht auf **Plan bereit**.
+   - **Plan ändern**: Schreib, was anders sein soll. Der Agent plant in derselben Sitzung neu.
+   - **Umsetzen**: Der Plan ist freigegeben. Der Agent setzt ihn um, danach laufen die Prüfungen wie gewohnt bis **bereit**.
+   - **Verwerfen**: Der Auftrag endet, ohne dass etwas passiert ist.
+3. Bis **Übernehmen** gilt alles wie oben. Der freigegebene Plan bleibt im Hub im Gespräch sichtbar.
+
+Der Planmodus lohnt sich bei größeren oder unklaren Aufträgen. Für kleine Textänderungen reicht ein direkter Auftrag.
+
 ### Gute Aufträge
 - Klein und klar umrissen: ein Text, ein Knopf, eine Einstellung, ein Fehler mit Beschreibung.
 - Nenne, wo es sichtbar ist („im Einstellungsbildschirm“, „im Hub auf der Karte Bücher“).

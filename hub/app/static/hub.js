@@ -206,17 +206,39 @@ async function rload() {
     words = r.words || []; wrender();
   } catch (e) { $('devinfo').textContent = 'Konnte den Gerätestand nicht laden.'; }
 }
+let wsort = 'n';
 function wrender() {
   const f = $('wfilter').value.trim().toLocaleLowerCase('de-DE');
   const box = $('wlist'); box.textContent = '';
-  const shown = words.filter(([w]) => !f || w.toLocaleLowerCase('de-DE').includes(f));
-  for (const [w, n] of shown)
-    box.append(h('span', {class: 'chip'}, w, h('small', {text: '×' + n}),
-      h('button', {title: w + ' vergessen', 'aria-label': w + ' vergessen', text: '✕', onclick: () => wforget({words: [w]}, '„' + w + '“ wird vergessen.')})));
+  const coll = new Intl.Collator('de-DE', {sensitivity: 'base'});
+  const shown = words.filter(([w]) => !f || w.toLocaleLowerCase('de-DE').includes(f))
+    .sort(wsort === 'az' ? (a, b) => coll.compare(a[0], b[0]) : (a, b) => b[1] - a[1] || coll.compare(a[0], b[0]));
+  // Gruppen: nach Häufigkeit (oft, manchmal, einmal) bzw. nach Anfangsbuchstaben
+  const groups = new Map();
+  for (const e of shown) {
+    const [w, n] = e;
+    const key = wsort === 'az' ? (w[0] || '#').toLocaleUpperCase('de-DE').normalize('NFD')[0]
+                               : n >= 4 ? 'Oft genutzt' : n >= 2 ? 'Manchmal' : 'Einmal';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  }
+  for (const [key, list] of groups) {
+    const chips = h('div', {class: 'chips'});
+    for (const [w, n] of list)
+      chips.append(h('span', {class: 'chip'}, w, h('small', {text: '×' + n}),
+        h('button', {title: w + ' vergessen', 'aria-label': w + ' vergessen', text: '✕', onclick: () => wforget({words: [w]}, '„' + w + '“ wird vergessen.')})));
+    box.append(h('section', {class: 'wgroup'}, h('h3', {}, key, h('small', {text: String(list.length)})), chips));
+  }
   if (!shown.length) box.append(h('div', {class: 'empty', style: 'width:100%'}, f ? 'Kein Wort passt zur Suche.' : report && report.seen ? 'Noch keine eigenen Wörter.' : 'Das Gerät hat noch nichts gemeldet.'));
   $('wall').disabled = !words.length;
   $('wcount').textContent = words.length + ' Wörter' + (report && report.seen ? ' · ' + (report.pairs || 0) + ' Wortfolgen' : '') + (report && report.pending ? ' · Löschung wartet' : '');
 }
+for (const b of document.querySelectorAll('#wsort button'))
+  b.onclick = () => {
+    wsort = b.dataset.s;
+    for (const x of document.querySelectorAll('#wsort button')) x.classList.toggle('on', x === b);
+    wrender();
+  };
 $('wfilter').oninput = wrender;
 async function wforget(body, msg) {
   try { await api('/api/device/words/forget', {method: 'POST', body}); await rload(); toast(msg + ' Das Gerät setzt es beim nächsten Abgleich um.'); }
@@ -509,7 +531,7 @@ $('spgo').onclick = async () => {
 
 // ---------------------------------------------------------------- Werkstatt
 const WS = {wartet: ['', 'wartet'], arbeitet: ['busy ink', 'arbeitet'], 'prüft': ['busy ink', 'prüft'], bereit: ['ok', 'bereit'],
-  fehlgeschlagen: ['err', 'fehlgeschlagen'], 'übernimmt': ['busy ink', 'übernimmt'], 'übernommen': ['ok', 'übernommen'], verworfen: ['', 'verworfen']};
+  fehlgeschlagen: ['err', 'fehlgeschlagen'], 'übernimmt': ['busy ink', 'übernimmt'], 'übernommen': ['ok', 'übernommen'], verworfen: ['', 'verworfen'], geplant: ['warn', 'Plan bereit']};
 const wpill = (s) => h('span', {class: 'pill ' + (WS[s] || [''])[0], text: (WS[s] || ['', s])[1]});
 let wsel = null, wes = null, wlast = null, wdiff = null, wtimer = null;
 async function wstatus() {
@@ -537,9 +559,10 @@ async function wload() {
   try { d = await api('/api/werkstatt/tasks'); } catch (e) { if (e.status === 404) { wstatus(); return; } toast('Werkstatt: ' + e.message, true); return; }
   const running = d.tasks.filter((t) => ['wartet', 'arbeitet', 'prüft', 'übernimmt'].includes(t.state));
   const ready = d.tasks.filter((t) => t.state === 'bereit');
+  const planned = d.tasks.filter((t) => t.state === 'geplant');
   setPill($('o-werk-pill'), running.length ? 'busy ink' : ready.length ? 'ok' : '', running.length ? 'arbeitet' : ready.length ? 'bereit' : 'ruhig');
   $('o-werk').textContent = running.length ? '#' + running[0].id + ' ' + running[0].title : ready.length ? ready.length + ' zum Übernehmen' : d.tasks.length + ' Aufträge';
-  $('o-werk-sub').textContent = running.length ? running[0].detail || '' : ready.length ? 'Geprüft, wartet auf „Übernehmen“.' : 'Neuen Auftrag geben.';
+  $('o-werk-sub').textContent = running.length ? running[0].detail || '' : ready.length ? 'Geprüft, wartet auf „Übernehmen“.' : planned.length ? planned.length + ' Plan wartet auf „Plan umsetzen“.' : 'Neuen Auftrag geben.';
   const dot = document.querySelector('#nav a[data-s="werkstatt"] .dot');
   if (ready.length && !dot) document.querySelector('#nav a[data-s="werkstatt"]').append(h('span', {class: 'dot', title: 'Auftrag bereit'}));
   if (!ready.length && dot) dot.remove();
@@ -588,6 +611,7 @@ function renderDiff(text) {
 const WSTEPS = ['Auftrag', 'Agent', 'Prüfungen', 'Bereit', 'Übernommen'];
 function wstep(t) {
   const failedCheck = (t.checks || []).some((x) => !x.ok);
+  if (t.phase === 'plan') return t.state === 'geplant' ? [1, 'now'] : t.state === 'fehlgeschlagen' ? [1, 'err'] : t.state === 'verworfen' ? [-1, ''] : [t.state === 'wartet' ? 0 : 1, ''];
   return {wartet: [0, ''], arbeitet: [1, ''], 'prüft': [2, ''], bereit: [3, 'done'], 'übernimmt': [4, ''], 'übernommen': [4, 'done'],
     fehlgeschlagen: [failedCheck ? 2 : 1, 'err'], verworfen: [-1, '']}[t.state] || [0, ''];
 }
@@ -599,12 +623,14 @@ function wthread(t) {
   const flush = () => { if (steps.length) items.push({who: 'steps', steps}); steps = []; };
   for (const raw of t.log || []) {
     const line = typeof raw === 'string' ? raw : raw.text;
-    if (line === 'Aufgabe angelegt') continue;
+    if (line === 'Aufgabe angelegt' || line === 'Aufgabe angelegt (erst planen)') continue;
+    if (line.startsWith('Planänderung: ')) { flush(); items.push({who: 'me', label: 'Planänderung', text: line.slice(14)}); continue; }
+    if (line === 'Plan freigegeben' && t.plan) { flush(); items.push({who: 'plan', text: t.plan}); continue; }
     if (line.startsWith('Nachbessern: ')) { flush(); items.push({who: 'me', text: line.slice(13)}); continue; }
     steps.push(line);
   }
   flush();
-  if (t.summary) items.push({who: 'agent', text: t.summary});
+  if (t.summary) items.push({who: 'agent', label: t.phase === 'plan' ? 'Agent · Plan – noch nichts geändert' : 'Agent · Zusammenfassung', text: t.summary});
   return items;
 }
 let wtab = 'gespraech', wdraft = '';
@@ -619,6 +645,7 @@ function wshow(t) {
   const act = (path, body, msg) => async () => { try { await api('/api/werkstatt/' + path, {method: 'POST', body: body || {}}); if (msg) toast(msg); wload(); return true; } catch (e) { toast(e.message, true); return false; } };
   const a = t.actions || [];
   const actions = h('div', {class: 'wd-actions'});
+  if (a.includes('approve')) actions.append(h('button', {class: 'btn primary', text: 'Plan umsetzen', onclick: act(`tasks/${t.id}/approve`, null, 'Plan freigegeben – der Agent setzt ihn um.')}));
   if (a.includes('accept')) actions.append(h('button', {class: 'btn primary', text: 'Übernehmen', onclick: async () => {
     if (await ask({title: 'Änderung übernehmen?', text: 'Die Änderung geht nach main, bekommt eine neue Version und wird als signiertes Update fürs Gerät gebaut.', ok: 'Übernehmen'}))
       act(`tasks/${t.id}/accept`, null, 'Wird übernommen – Update folgt per OTA.')();
@@ -664,8 +691,9 @@ function wshow(t) {
     const thread = h('div', {class: 'thread'});
     const items = wthread(t);
     items.forEach((it, i) => {
-      if (it.who === 'me') thread.append(h('div', {class: 'bubble me'}, h('span', {class: 'who', text: i ? 'Nachbesserung' : 'Auftrag'}), h('p', {text: it.text})));
-      else if (it.who === 'agent') thread.append(h('div', {class: 'bubble agent'}, h('span', {class: 'who', text: 'Agent · Zusammenfassung'}), h('p', {text: it.text})));
+      if (it.who === 'me') thread.append(h('div', {class: 'bubble me'}, h('span', {class: 'who', text: it.label || (i ? 'Nachbesserung' : 'Auftrag')}), h('p', {text: it.text})));
+      else if (it.who === 'agent') thread.append(h('div', {class: 'bubble agent' + (t.phase === 'plan' ? ' plan' : '')}, h('span', {class: 'who', text: it.label}), h('p', {text: it.text})));
+      else if (it.who === 'plan') thread.append(h('details', {class: 'bubble agent plan'}, h('summary', {class: 'who', text: 'Freigegebener Plan'}), h('p', {text: it.text})));
       else {
         const last = i === items.length - 1 || (i === items.length - 2 && items[i + 1].who === 'agent');
         const live = last && RUNNING.includes(t.state);
@@ -681,14 +709,16 @@ function wshow(t) {
       thread.append(h('div', {class: 'steps-box live'}, h('div', {class: 'summary-like'}, h('span', {class: 'spin'}), h('b', {text: t.state === 'wartet' ? 'Wartet auf den Agenten …' : 'Agent liest sich ein …'}))));
     pane.append(thread);
     if (a.includes('message')) {
-      const input = h('textarea', {class: 'input', rows: 2, placeholder: 'Antworten oder nachbessern …', value: wdraft,
+      const input = h('textarea', {class: 'input', rows: 2, placeholder: t.state === 'geplant' ? 'Plan ändern: was soll anders sein? …' : 'Antworten oder nachbessern …', value: wdraft,
         oninput: (e) => { wdraft = e.target.value; },
         onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }});
       const send = async () => {
         const x = input.value.trim(); if (!x) { input.focus(); return; }
-        if (await act(`tasks/${t.id}/message`, {text: x}, 'Nachbesserung gesendet.')()) { wdraft = ''; input.value = ''; }
+        if (await act(`tasks/${t.id}/message`, {text: x}, t.state === 'geplant' ? 'Änderungswunsch gesendet – neuer Plan folgt.' : 'Nachbesserung gesendet.')()) { wdraft = ''; input.value = ''; }
       };
-      const quick = t.state === 'fehlgeschlagen'
+      const quick = t.state === 'geplant'
+        ? ['Kleiner anfangen, nur das Nötigste', 'Ohne neue Abhängigkeiten', 'Mit Test']
+        : t.state === 'fehlgeschlagen'
         ? ['mach weiter', 'Behebe die fehlgeschlagene Prüfung', 'Fasse den Auftrag kleiner und mach nur das Nötigste']
         : ['Kürzer und einfacher', 'Füge einen Test hinzu', 'Erkläre, was du geändert hast'];
       pane.append(h('div', {class: 'composer'},
@@ -729,7 +759,7 @@ function wshow(t) {
 async function wsubmit() {
   const text = $('wtext').value.trim(); if (!text) { $('wtext').focus(); return; }
   $('wgo').disabled = true;
-  try { const t = await api('/api/werkstatt/tasks', {method: 'POST', body: {text}}); $('wtext').value = ''; toast('Auftrag angenommen.'); wopen(t.id); }
+  try { const t = await api('/api/werkstatt/tasks', {method: 'POST', body: $('wplan').checked ? {text, plan: true} : {text}}); $('wtext').value = ''; toast($('wplan').checked ? 'Auftrag angenommen – erst kommt ein Plan.' : 'Auftrag angenommen.'); wopen(t.id); }
   catch (e) { toast(e.message, true); }
   $('wgo').disabled = false;
 }

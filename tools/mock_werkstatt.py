@@ -6,6 +6,7 @@
 
 Ablauf je Aufgabe: arbeitet (Statuszeilen) → prüft → bereit. Enthält der Auftrag „kaputt“, schlägt die Prüfung fehl.
 Übernehmen → übernommen mit Version 0.99.<id>.
+Mit "plan": true erst arbeitet → geplant (Plan, nichts geändert); approve → normaler Ablauf.
 """
 import argparse
 import json
@@ -28,13 +29,14 @@ def short(t):
 def full(t):
     d = short(t)
     d.update({k: t[k] for k in ("text", "branch", "summary", "files", "checks", "tests_changed", "preview",
-                                "version", "firmware", "log", "check_log")})
+                                "version", "firmware", "log", "check_log", "plan", "phase")})
     d["files_total"] = len(t["files"])
     d["add"] = sum(f["add"] for f in t["files"])
     d["del"] = sum(f["del"] for f in t["files"])
     s = t["state"]
     d["actions"] = (["abort"] if s in ("wartet", "arbeitet", "prüft") else
                     ["accept", "message", "discard"] if s == "bereit" else
+                    ["approve", "message", "discard"] if s == "geplant" else
                     ["message", "discard"] if s == "fehlgeschlagen" else
                     ["revert"] if s == "übernommen" else [])
     return d
@@ -82,6 +84,26 @@ def run(t, fix=""):
     touch(t, "bereit", "Prüfungen bestanden", "Vorschau im virtuellen Gerät bereit")
 
 
+PLAN = ("1. firmware/components/core/src/i18n.cc: Text von StrId::HoldToTalk ändern\n"
+        "2. host/tests/test_i18n.cc: Test für den neuen Text ergänzen\n"
+        "3. Prüfen mit werkstatt/quick-check.sh")
+
+
+def plan(t, wish=""):
+    touch(t, "arbeitet", "Agent plant (ändert nichts)")
+    for line in ("liest firmware/components/core/src/i18n.cc", "sucht HoldToTalk"):
+        time.sleep(STEP)
+        touch(t, line=line)
+    t["plan"] = t["summary"] = PLAN + (f"\n4. Zusätzlich: {wish}" if wish else "")
+    touch(t, "geplant", "Umsetzen oder Plan ändern")
+
+
+def build(t):
+    t["phase"] = "build"
+    touch(t, line="Plan freigegeben")
+    run(t)
+
+
 def accept(t):
     touch(t, "übernimmt", "Übernehmen nach main")
     time.sleep(STEP * 2)
@@ -89,15 +111,17 @@ def accept(t):
     touch(t, "übernommen", f"Version {t['version']}", f"Firmware {t['version']} signiert – das Gerät findet sie als Update")
 
 
-def new_task(text, kind="task"):
+def new_task(text, kind="task", planned=False):
     tid = str(len(TASKS) + 1)
     title = text.splitlines()[0][:80]
     t = {"id": tid, "title": title, "text": text, "branch": f"werkstatt/{tid}", "kind": kind, "state": "wartet",
          "detail": "startet", "updated": int(time.time()), "seq": 1, "summary": "", "files": [], "checks": [],
          "tests_changed": False, "preview": False, "version": "", "firmware": "", "log": ["Aufgabe angelegt"],
-         "check_log": ""}
+         "check_log": "", "plan": "", "phase": "plan" if planned else "build"}
+    if planned:
+        t["log"] = ["Aufgabe angelegt (erst planen)"]
     TASKS[tid] = t
-    threading.Thread(target=run, args=(t,), daemon=True).start()
+    threading.Thread(target=plan if planned else run, args=(t,), daemon=True).start()
     return t
 
 
@@ -180,18 +204,23 @@ class H(BaseHTTPRequestHandler):
             text = str(body.get("text", "")).strip()
             if len(text) < 3:
                 return self.send({"detail": "Auftrag fehlt"}, 400)
-            return self.send(full(new_task(text)))
-        if m := re.fullmatch(r"tasks/(\d+)/(message|accept|discard|abort)", path):
+            return self.send(full(new_task(text, planned=body.get("plan") is True)))
+        if m := re.fullmatch(r"tasks/(\d+)/(message|approve|accept|discard|abort)", path):
             t = self.task(m[1])
             if not t:
                 return
             action, state = m[2], t["state"]
             if action == "accept" and state == "bereit":
                 threading.Thread(target=accept, args=(t,), daemon=True).start()
+            elif action == "approve" and state == "geplant":
+                threading.Thread(target=build, args=(t,), daemon=True).start()
+            elif action == "message" and state == "geplant":
+                t["log"].append("Planänderung: " + str(body.get("text", ""))[:200])
+                threading.Thread(target=plan, args=(t, str(body.get("text", ""))), daemon=True).start()
             elif action == "message" and state in ("bereit", "fehlgeschlagen"):
                 t["log"].append("Nachbessern: " + str(body.get("text", ""))[:200])
                 threading.Thread(target=run, args=(t, str(body.get("text", ""))), daemon=True).start()
-            elif action == "discard" and state in ("bereit", "fehlgeschlagen"):
+            elif action == "discard" and state in ("bereit", "fehlgeschlagen", "geplant"):
                 touch(t, "verworfen", "")
             elif action == "abort" and state in ("wartet", "arbeitet", "prüft"):
                 touch(t, "fehlgeschlagen", "Abgebrochen")

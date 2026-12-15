@@ -169,7 +169,7 @@ struct Ui::Impl {
     void BuildStart(lv_obj_t* parent);          // leeres Gespräch: Begrüßung, Für dich, Schnellstart, Funktionen
 
     // Werkstatt (lokaler Coding-Agent über den Hub)
-    int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern, 3 Antwort auf eine Mitteilung
+    int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern, 3 Antwort auf eine Mitteilung, 4 Auftrag erst planen
     bool ws_detail = false;          // offene Aufgabe statt Liste
     bool ws_accept_armed = false;    // „Übernehmen“ einmal getippt: zweiter Tipp übernimmt
     bool ws_qr = false;              // QR-Code zur Vorschau zeigen

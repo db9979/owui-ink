@@ -155,10 +155,10 @@ void AppController::WorkshopPost(const std::string& path, std::string body) {
     Notify(kDirtyWorkshop);
 }
 
-void AppController::WorkshopSubmit(std::string text) {
+void AppController::WorkshopSubmit(std::string text, bool plan) {
     while (!text.empty() && (text.back() == ' ' || text.back() == '\n')) text.pop_back();
     if (text.size() < 3) return;
-    WorkshopPost("/api/werkstatt/tasks", WorkshopTextBody(text));
+    WorkshopPost("/api/werkstatt/tasks", WorkshopTextBody(text, plan));
 }
 
 void AppController::WorkshopReply(std::string text) {
@@ -172,9 +172,10 @@ void AppController::WorkshopAction(const std::string& action) {
         WorkshopPost("/api/werkstatt/revert/" + UrlEncode(ws_open_id_), "{}");
         return;
     }
-    if (action != "accept" && action != "discard" && action != "abort") return;
+    if (action != "accept" && action != "approve" && action != "discard" && action != "abort") return;
     WorkshopPost("/api/werkstatt/tasks/" + UrlEncode(ws_open_id_) + "/" + action, "{}");
     if (action == "accept") SetNotice(Tr(StrId::WsAccepting));
+    if (action == "approve") SetNotice(Tr(StrId::WsApproving));
 }
 
 std::string AppController::WorkshopPreviewUrl() const {

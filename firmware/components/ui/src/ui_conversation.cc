@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "owui/markdown_blocks.h"
+#include <algorithm>
 #include <cstdio>
 
 #include "ui_impl.h"
@@ -9,7 +10,7 @@ namespace {
 
 // Feste Span-Stile (Spangroups übernehmen die Werte)
 struct SpanStyles {
-    lv_style_t body, bold, code, muted, heading1, heading2;
+    lv_style_t body, bold, code, muted, heading1, heading2, small, small_b, small_muted;
     SpanStyles() {
         auto init = [](lv_style_t& s, const lv_font_t* f, lv_color_t c) {
             lv_style_init(&s);
@@ -22,6 +23,9 @@ struct SpanStyles {
         init(muted, F().body, Muted());
         init(heading1, F().h1, Ink());
         init(heading2, F().h2, Ink());
+        init(small, F().small, Text());
+        init(small_b, F().small_b, Ink());
+        init(small_muted, F().small, Muted());
     }
 };
 const SpanStyles& S() {
@@ -41,6 +45,8 @@ lv_obj_t* Spans(lv_obj_t* parent, const std::vector<MdSpan>& spans, const lv_sty
         if (base == &S().body) {
             if (sp.code) st = &S().code;
             else if (sp.bold) st = &S().bold;
+        } else if (base == &S().small && (sp.code || sp.bold)) {
+            st = &S().small_b;
         }
         lv_spangroup_set_span_style(sg, s, st);
     }
@@ -57,18 +63,119 @@ std::string Host(const std::string& url) {
     return h;
 }
 
+size_t Chars(const std::vector<MdSpan>& spans) {
+    size_t n = 0;
+    for (const auto& sp : spans)
+        for (unsigned char c : sp.text) n += (c & 0xC0) != 0x80;
+    return n;
+}
+
+bool EmptyCell(const std::vector<MdSpan>& cell) {
+    std::string t;
+    for (const auto& sp : cell) t += sp.text;
+    return t.empty() || t == "-" || t == "–" || t == "—";
+}
+
+// Tabelle aus aufeinanderfolgenden TableRow-Blöcken. Je Block genau ein Kind in col (der Lesemodus ordnet
+// Kinder und Blöcke einander zu). Bis 3 Spalten ein Raster, ab 4 Spalten je Zeile ein Block „Kopf: Wert“.
+void RenderTable(lv_obj_t* col, const std::vector<MdBlock>& blocks, size_t from, size_t to) {
+    size_t ncols = 0;
+    for (size_t i = from; i < to; ++i) ncols = std::max(ncols, blocks[i].cells.size());
+    const MdBlock* head = blocks[from].table_head ? &blocks[from] : nullptr;
+    if (ncols <= 3) {
+        // Spaltenbreiten im Verhältnis zur längsten Zelle, jede mindestens 22 %
+        std::vector<double> w(ncols, 1.0);
+        for (size_t i = from; i < to; ++i)
+            for (size_t k = 0; k < blocks[i].cells.size(); ++k)
+                w[k] = std::max(w[k], static_cast<double>(std::min<size_t>(Chars(blocks[i].cells[k]), 60)));
+        double sum = 0;
+        for (double x : w) sum += x;
+        for (double& x : w) x = std::max(x / sum, 0.22);
+        sum = 0;
+        for (double x : w) sum += x;
+        const lv_style_t* base = ncols >= 3 ? &S().small : &S().body;
+        const lv_style_t* base_b = ncols >= 3 ? &S().small_b : &S().bold;
+        for (size_t i = from; i < to; ++i) {
+            const MdBlock& b = blocks[i];
+            bool is_head = &b == head;
+            lv_obj_t* row = Box(col);
+            lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+            lv_obj_set_style_pad_column(row, 16, 0);
+            lv_obj_set_style_pad_bottom(row, 10, 0);
+            lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+            lv_obj_set_style_border_width(row, is_head ? 2 : 1, 0);
+            lv_obj_set_style_border_color(row, is_head ? Ink() : Line(), 0);
+            for (size_t k = 0; k < ncols; ++k) {
+                static const std::vector<MdSpan> kNone;
+                const auto& cell = k < b.cells.size() ? b.cells[k] : kNone;
+                lv_obj_t* sg = Spans(row, cell, is_head ? base_b : base);
+                lv_obj_set_width(sg, 1);
+                lv_obj_set_flex_grow(sg, static_cast<uint8_t>(std::max(1.0, 100.0 * w[k] / sum)));
+            }
+        }
+        return;
+    }
+    for (size_t i = from; i < to; ++i) {
+        const MdBlock& b = blocks[i];
+        lv_obj_t* box = Box(col);
+        lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
+        if (&b == head) {  // Kopfzeile steckt in „Kopf: Wert“; eigenes (verborgenes) Kind für die Zuordnung
+            lv_obj_add_flag(box, LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        SetFlexCol(box, 4);
+        lv_obj_set_style_pad_bottom(box, 10, 0);
+        lv_obj_set_style_border_side(box, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(box, 1, 0);
+        lv_obj_set_style_border_color(box, Line(), 0);
+        if (!b.cells.empty()) Spans(box, b.cells[0], &S().bold);
+        std::vector<MdSpan> rest;
+        for (size_t k = 1; k < b.cells.size(); ++k) {
+            if (EmptyCell(b.cells[k])) continue;
+            if (!rest.empty()) rest.push_back({"  ·  ", false, false, false});
+            if (head && k < head->cells.size() && !EmptyCell(head->cells[k])) {
+                std::string h;
+                for (const auto& sp : head->cells[k]) h += sp.text;
+                rest.push_back({h + ": ", false, false, true});  // code-Markierung = Kopf (grau)
+            }
+            for (const auto& sp : b.cells[k]) rest.push_back(sp);
+        }
+        if (!rest.empty()) {
+            lv_obj_t* sg = lv_spangroup_create(box);
+            lv_obj_set_width(sg, lv_pct(100));
+            lv_obj_set_height(sg, LV_SIZE_CONTENT);
+            lv_obj_set_style_text_line_space(sg, 6, 0);
+            for (const auto& sp : rest) {
+                lv_span_t* s = lv_spangroup_add_span(sg);
+                lv_span_set_text(s, sp.text.c_str());
+                lv_spangroup_set_span_style(sg, s, sp.code ? &S().small_muted : sp.bold ? &S().small_b : &S().small);
+            }
+            lv_spangroup_refresh(sg);
+        }
+    }
+}
+
 }  // namespace
 
 lv_obj_t* RenderMarkdown(lv_obj_t* parent, const std::string& md, const ImageHook& image) {
     lv_obj_t* col = Box(parent);
     lv_obj_set_size(col, lv_pct(100), LV_SIZE_CONTENT);
     SetFlexCol(col, 14);
-    for (const MdBlock& b : ParseMarkdownBlocks(md)) {
+    const std::vector<MdBlock> blocks = ParseMarkdownBlocks(md);
+    for (size_t bi = 0; bi < blocks.size(); ++bi) {
+        const MdBlock& b = blocks[bi];
         switch (b.type) {
             case MdBlockType::Paragraph:
-            case MdBlockType::TableRow:
                 Spans(col, b.spans, &S().body);
                 break;
+            case MdBlockType::TableRow: {
+                size_t end = bi + 1;
+                while (end < blocks.size() && blocks[end].type == MdBlockType::TableRow && !blocks[end].table_head) ++end;
+                RenderTable(col, blocks, bi, end);
+                bi = end - 1;
+                break;
+            }
             case MdBlockType::Heading: {
                 lv_obj_t* h = Spans(col, b.spans, b.level <= 1 ? &S().heading1 : b.level == 2 ? &S().heading2 : &S().bold);
                 lv_obj_set_style_pad_top(h, 6, 0);

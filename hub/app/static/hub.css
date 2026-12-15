@@ -107,6 +107,9 @@ main.wide{max-width:none}  /* Werkstatt: ganze Fensterbreite */
 .bubble p{margin:0;white-space:pre-wrap}
 .bubble.me{align-self:flex-end;background:var(--ink);color:#fff;border-bottom-right-radius:4px}
 .bubble.agent{align-self:flex-start;background:var(--paper);border:1px solid var(--line-strong);border-bottom-left-radius:4px}
+.bubble.agent.plan{border-left:3px solid var(--warn);background:var(--warn-bg)}
+.bubble.plan summary.who{cursor:pointer;margin:0}
+.bubble.plan[open] summary.who{margin-bottom:3px}
 .steps-box{align-self:stretch;border:1px dashed var(--line-strong);border-radius:12px;font-size:13.5px}
 .steps-box summary,.steps-box .summary-like{display:flex;gap:4px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none;min-width:0}
 .steps-box summary::-webkit-details-marker{display:none}

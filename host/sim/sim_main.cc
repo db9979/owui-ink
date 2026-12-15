@@ -74,6 +74,24 @@ void Tap(int x, int y) {
     Pump(60);
 }
 
+// Tippt auf die Mitte des ersten sichtbaren Labels mit genau diesem Text; false = keins
+bool FindLabel(lv_obj_t* o, const char* text, lv_area_t& out) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return false;
+    if (lv_obj_check_type(o, &lv_label_class) && std::strcmp(lv_label_get_text(o), text) == 0) {
+        lv_obj_get_coords(o, &out);
+        return true;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i)
+        if (FindLabel(lv_obj_get_child(o, i), text, out)) return true;
+    return false;
+}
+bool TapText(const char* text) {
+    lv_area_t a;
+    if (!FindLabel(lv_screen_active(), text, a)) return false;
+    Tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+    return true;
+}
+
 std::string g_out;
 std::vector<std::pair<std::string, std::string>> g_shots;
 
@@ -977,6 +995,29 @@ int main(int argc, char** argv) {
         Pump(4000);  // Hinweis „Wird übernommen“ ausblenden lassen
         Tap(32 + 150, 56 + 96 + 40 + 60);  // „Vorschau“ steht jetzt vorn
         Shot("96_werkstatt_vorschau", "Vorschau: QR-Code zum virtuellen Gerät im Hub");
+
+        // Planmodus: erst ein Plan, geändert wird erst nach „Umsetzen“
+        s.ui->Show(ui::Screen::Settings);
+        s.ui->Show(ui::Screen::Workshop);
+        if (auto* l2 = s.f.http.Find("/api/werkstatt/tasks?limit=30")) s.f.http.Respond(l2->id, 200, "application/json", {R"J({"tasks":[
+            {"id":"4","title":"Ändere den Hinweis „Halten zum Sprechen“","state":"übernommen","detail":"Version 0.14.4"}],"preview":"4"})J"});
+        Pump(200);
+        expect(TapText("?  Erst planen"), "Eintrag „Erst planen“");
+        expect(s.ui->screen() == ui::Screen::Keyboard, "Erst planen öffnet die Tastatur");
+        s.ui->SetKeyboardText("Akku-Anzeige zusätzlich in Prozent");
+        s.ui->KeyboardSubmit();
+        auto* pp = s.f.http.Find("/api/werkstatt/tasks");
+        expect(pp && pp->req.body.find("\"plan\":true") != std::string::npos, "Auftrag mit plan:true");
+        if (pp) s.f.http.Respond(pp->id, 200, "application/json", {R"J({"id":"5","title":"Akku-Anzeige zusätzlich in Prozent",
+            "state":"geplant","phase":"plan","detail":"Umsetzen oder Plan ändern",
+            "plan":"1. ui_statusbar.cc: neben dem Akku-Symbol die Prozentzahl (small)\n2. Einstellung „Akku in Prozent“ (aus/an) in config\n3. Test in test_app_controller für die Einstellung\n4. Simulator-Bild der Statusleiste",
+            "summary":"","log":["Aufgabe angelegt (erst planen)","liest firmware/components/ui/src/ui_statusbar.cc",
+            "Änderungen aus dem Planen verworfen (im Planmodus wird nichts geändert)"],"actions":["approve","message","discard"]})J"});
+        expect(s.app->workshop_task() && s.app->workshop_task()->state == "geplant", "Plan bereit");
+        Shot("96b_werkstatt_plan", "Planmodus: Plan lesen, umsetzen oder ändern");
+        expect(TapText("Umsetzen"), "Knopf „Umsetzen“");
+        expect(s.f.http.Find("/api/werkstatt/tasks/5/approve") != nullptr, "Umsetzen gibt den Plan frei");
+        if (auto* a = s.f.http.Find("/api/werkstatt/tasks/5/approve")) s.f.http.Respond(a->id, 409, "application/json", {R"J({"detail":"x"})J"});
         std::printf("Werkstatt-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
@@ -998,7 +1039,7 @@ int main(int argc, char** argv) {
                                 std::to_string(t0 - 90000) + R"(,"read":true,"channel_id":"ch1"})";
             if (fresh)
                 items = R"({"id":"a:r1","kind":"automation","title":"Morgen-Briefing","from":"","at":)" + std::to_string(t0 - 600) +
-                        R"(,"read":false,"chat_id":"b1","text":"## Guten Morgen!\n\n- **Wetter:** 3 °C, ab Mittag Regen – Schirm mitnehmen.\n- **Termine:** 09:30 Zahnarzt, 14:00 Projekt-Call mit dem Team.\n- **Nachrichten:** Bahnstreik ab Donnerstag angekündigt.\n\nEinen guten Start in den Tag!"},)"
+                        R"(,"read":false,"chat_id":"b1","text":"## ☀️ Guten Morgen!\n\n🌤️ **Wetter:** 3 °C, ab Mittag Regen ☔ – Schirm mitnehmen.\n\n### 📅 Termine heute\n\n| Zeit | Termin | Ort | Hinweis |\n|---|---|---|---|\n| 09:30 | Zahnarzt | Torstraße 4 | Versichertenkarte |\n| 12:00 | Mittag mit Jana | – | 🍝 Pasta-Bar |\n| 16:00 | Elternabend | Schule, Raum 12 | ⏱ 1 h |\n\n### 🌡️ Woche\n\n| Tag | Wetter | °C |\n|:--|:--|--:|\n| Mo | 🌧️ Regen | 3 |\n| Di | ⛅ wechselhaft | 6 |\n| Mi | ☀️ sonnig | 9 |\n\n✅ Müll rausstellen · ⚠️ Glatteis · 👍🏽 alles im Plan"},)"
                         R"({"id":"c:m2","kind":"channel","title":"#familie","from":"Anna","at":)" + std::to_string(t0 - 300) +
                         R"(,"read":false,"channel_id":"ch1","text":"Ich bin heute um 18 Uhr zu Hause. Kochst du oder soll ich etwas mitbringen?"},)"
                         R"({"id":"n:7","kind":"inbox","title":"Ankündigung","from":"Admin","at":)" + std::to_string(t0 - 1200) +

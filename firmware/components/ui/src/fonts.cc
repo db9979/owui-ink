@@ -6,11 +6,24 @@
 
 extern "C" const unsigned char* owui_font_regular(size_t* len);
 extern "C" const unsigned char* owui_font_semibold(size_t* len);
+extern "C" const unsigned char* owui_font_emoji(size_t* len);
 
 namespace owui::ui {
 
 namespace {
 int g_scale = 1;
+
+// Noto Emoji (einfarbig) je Größe, geteilt von normal und fett; Tiny TTF lädt Glyphen erst bei Bedarf
+lv_font_t* Emoji(int px) {
+    static std::map<int, lv_font_t*> cache;
+    auto it = cache.find(px);
+    if (it != cache.end()) return it->second;
+    size_t len = 0;
+    const unsigned char* d = owui_font_emoji(&len);
+    lv_font_t* f = len ? lv_tiny_ttf_create_data(d, len, px) : nullptr;
+    cache[px] = f;
+    return f;
+}
 
 lv_font_t* Get(bool semi, int px) {
     static std::map<int, lv_font_t*> cache;  // Schrift bleibt bis zum Ende (Tiny TTF rendert je Größe)
@@ -20,6 +33,7 @@ lv_font_t* Get(bool semi, int px) {
     size_t len = 0;
     const unsigned char* d = semi ? owui_font_semibold(&len) : owui_font_regular(&len);
     lv_font_t* f = lv_tiny_ttf_create_data(d, len, px);
+    if (f) f->fallback = Emoji(px);  // Zeichen, die Inter nicht hat (Emojis, Symbole), aus Noto Emoji
     cache[key] = f;
     return f;
 }

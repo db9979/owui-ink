@@ -21,7 +21,8 @@
   "small_model": "eigen/agent",
   "instructions": ["AGENTS.md"],
   "agent": {
-    "build": { "steps": 100 }
+    "build": { "steps": 100 },
+    "plan": { "steps": 40, "permission": { "edit": "deny", "bash": { "*": "deny", "git status*": "allow", "git diff*": "allow", "git log*": "allow", "git show*": "allow", "ls*": "allow", "cat *": "allow", "head *": "allow", "tail *": "allow", "wc *": "allow", "grep *": "allow" } } }
   },
   "permission": {
     "read": "allow",

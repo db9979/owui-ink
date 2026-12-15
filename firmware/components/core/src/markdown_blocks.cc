@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "owui/markdown_blocks.h"
+#include "owui/glyphs.h"
 
 #include <cctype>
 
@@ -130,7 +131,14 @@ std::vector<MdSpan> ParseInline(std::string_view s) {
         ++i;
     }
     flush();
-    return out;
+    // Emojis: nur zeichnen, was die Schriften können; Variantenzeichen/ZWJ/Hauttöne weg (sonst leere Kästchen)
+    std::vector<MdSpan> clean;
+    clean.reserve(out.size());
+    for (auto& sp : out) {
+        sp.text = CleanGlyphs(sp.text);
+        if (!sp.text.empty()) clean.push_back(std::move(sp));
+    }
+    return clean;
 }
 
 std::vector<MdBlock> ParseMarkdownBlocks(std::string_view md) {
@@ -145,6 +153,7 @@ std::vector<MdBlock> ParseMarkdownBlocks(std::string_view md) {
         para.clear();
     };
     bool in_code = false;
+    size_t table_run = 0;  // Tabellenzeilen am Stück (die erste vor |---| ist die Kopfzeile)
     std::string code;
     size_t pos = 0;
     while (pos <= md.size()) {
@@ -173,6 +182,7 @@ std::vector<MdBlock> ParseMarkdownBlocks(std::string_view md) {
             code.append(raw).append("\n");
             continue;
         }
+        if (t.empty() || t[0] != '|') table_run = 0;
         if (t.empty()) { flush_para(); continue; }
 
         if (t[0] == '#') {
@@ -227,7 +237,11 @@ std::vector<MdBlock> ParseMarkdownBlocks(std::string_view md) {
         }
         if (t[0] == '|') {
             flush_para();
-            if (IsTableSeparator(t)) continue;
+            if (IsTableSeparator(t)) {  // die Zeile davor ist die Kopfzeile
+                if (table_run == 1) out.back().table_head = true;
+                continue;
+            }
+            std::vector<std::vector<MdSpan>> cell_spans;
             std::string row;
             std::string_view cells = t.substr(1);
             if (!cells.empty() && cells.back() == '|') cells.remove_suffix(1);
@@ -237,12 +251,15 @@ std::vector<MdBlock> ParseMarkdownBlocks(std::string_view md) {
                 std::string_view cell = Trim(cells.substr(start, bar == std::string_view::npos ? bar : bar - start));
                 if (!row.empty()) row += "  ·  ";
                 row.append(cell);
+                cell_spans.push_back(ParseInline(cell));
                 if (bar == std::string_view::npos) break;
                 start = bar + 1;
             }
             MdBlock b;
             b.type = MdBlockType::TableRow;
             b.spans = ParseInline(row);
+            b.cells = std::move(cell_spans);
+            ++table_run;
             out.push_back(std::move(b));
             continue;
         }

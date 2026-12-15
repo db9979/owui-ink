@@ -275,6 +275,14 @@ constexpr const char* kDe[kN] = {
     "Hallo",
     "Für dich",
     "Funktionen",
+    "Erst planen",
+    "Was soll der Agent planen? Geändert wird erst nach „Umsetzen“.",
+    "Umsetzen",
+    "Plan ändern",
+    "Was soll am Plan anders sein?",
+    "Plan bereit",
+    "Plan freigegeben – der Agent setzt ihn um",
+    "Plan – noch nichts geändert",
 };
 
 constexpr const char* kEn[kN] = {
@@ -544,6 +552,14 @@ constexpr const char* kEn[kN] = {
     "Hello",
     "For you",
     "Features",
+    "Plan first",
+    "What should the agent plan? Nothing changes until you approve.",
+    "Build it",
+    "Change plan",
+    "What should change in the plan?",
+    "Plan ready",
+    "Plan approved – the agent is building it",
+    "Plan – nothing changed yet",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

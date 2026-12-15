@@ -56,7 +56,7 @@ STAGES = os.environ.get("WERKSTATT_STAGES", "")  # leer = alle Stufen aus check.
 AUTO_FIX = int(os.environ.get("WERKSTATT_AUTO_FIX", "1"))
 PUSH = os.environ.get("WERKSTATT_PUSH", "1") != "0"
 
-STATES = ("wartet", "arbeitet", "prüft", "bereit", "fehlgeschlagen", "übernimmt", "übernommen", "verworfen")
+STATES = ("wartet", "arbeitet", "prüft", "geplant", "bereit", "fehlgeschlagen", "übernimmt", "übernommen", "verworfen")
 # Pfade, deren Änderung das Gerät als „Tests geändert“ kennzeichnet
 TEST_PATHS = ("host/tests/", "hub/tests/", "web/device/tests/", "werkstatt/", "host/sim/", ".github/", ".gitea/")
 
@@ -287,8 +287,9 @@ def _session_exists(sid: str) -> bool:
     return True
 
 
-def _ask_agent(t: dict, text: str) -> str:
-    """Auftrag an opencode schicken und warten, bis der Agent fertig ist. Liefert seine Zusammenfassung."""
+def _ask_agent(t: dict, text: str, agent: str | None = None) -> str:
+    """Auftrag an opencode schicken und warten, bis der Agent fertig ist. Liefert seine Zusammenfassung.
+    agent="plan": opencodes Plan-Agent, der nur liest und nichts ändert (Planmodus)."""
     sid = t.get("session")
     if sid and not _session_exists(sid):
         # opencode hält Sitzungen nur bis zum Neustart des Containers (z. B. nach einem Update)
@@ -316,8 +317,10 @@ def _ask_agent(t: dict, text: str) -> str:
             _log(t, f"arbeitet seit {mins} min (Zeitlimit {TIMEOUT // 60} min)")
     threading.Thread(target=heartbeat, daemon=True).start()
     try:
-        res = _oc("POST", f"/session/{sid}/message", timeout=TIMEOUT,
-                  json={"parts": [{"type": "text", "text": text}]})
+        body = {"parts": [{"type": "text", "text": text}]}
+        if agent:
+            body["agent"] = agent
+        res = _oc("POST", f"/session/{sid}/message", timeout=TIMEOUT, json=body)
     except httpx.TimeoutException:
         # Agent anhalten, sonst arbeitet er im Hintergrund weiter und stört den nächsten Auftrag
         _stop_agent(sid)
@@ -433,6 +436,71 @@ def _prompt(t: dict) -> str:
             "Halte dich an AGENTS.md. Ändere nur, was für den Auftrag nötig ist, ergänze passende Tests und "
             "prüfe mit werkstatt/quick-check.sh (Kern) bzw. werkstatt/quick-check.sh hub (Hub). "
             f"{SHELL_HINT} Fasse am Ende auf Deutsch in zwei, drei Sätzen zusammen.")
+
+
+def _plan_prompt(t: dict) -> str:
+    return (f"Auftrag vom Gerät (Werkstatt #{t['id']}), zunächst nur planen:\n{t['text']}\n\n"
+            "Halte dich an AGENTS.md. Sieh dir den Code an und ändere noch nichts. Schreibe einen kurzen Plan auf "
+            "Deutsch: was du änderst (Dateien), wie du es testest und was offen ist. Höchstens 12 Zeilen, als Liste. "
+            f"{SHELL_HINT}")
+
+
+def _discard_changes():
+    """Planmodus ändert nichts: falls der Agent doch etwas geschrieben hat, verwerfen."""
+    if git("status", "--porcelain"):
+        git("reset", "-q", "--hard")
+        git("clean", "-qfd", "-e", "build")
+        return True
+    return False
+
+
+def plan_task(t: dict, wish: str = ""):
+    """Planmodus: der Agent liest nur und schlägt vor; umgesetzt wird erst nach „Umsetzen“."""
+    _fresh_main()
+    git("checkout", "-B", t["branch"], f"origin/{MAIN}")
+    with _lock:
+        t["phase"] = "plan"
+    if wish:
+        _set(t, "arbeitet", "überarbeitet den Plan")
+        _log(t, f"Planänderung: {wish[:200]}")
+        text = (f"Änderungswunsch zum Plan von Werkstatt #{t['id']}:\n{wish}\n\n"
+                "Überarbeite den Plan entsprechend. Ändere noch keine Dateien. Gib den ganzen Plan neu aus.")
+    else:
+        _set(t, "arbeitet", "Agent plant")
+        text = _plan_prompt(t)
+    plan = _ask_agent(t, text, agent="plan")
+    if _current["abort"]:
+        return
+    if _discard_changes():
+        _log(t, "Änderungen aus dem Planen verworfen (im Planmodus wird nichts geändert)")
+    with _lock:
+        t["plan"] = plan or "(kein Plan erhalten)"
+        t["summary"] = t["plan"]
+    _set(t, "geplant", "Umsetzen oder Plan ändern")
+    git("checkout", "-q", MAIN)
+
+
+def build_plan(t: dict):
+    """Freigegebenen Plan umsetzen: gleiche Sitzung, jetzt mit dem Agenten, der schreiben darf."""
+    _fresh_main()
+    git("checkout", "-B", t["branch"], f"origin/{MAIN}")
+    with _lock:
+        t["phase"] = "build"
+    _set(t, "arbeitet", "setzt den Plan um")
+    _log(t, "Plan freigegeben")
+    summary = _ask_agent(t, "Der Plan ist freigegeben. Setze ihn jetzt um.\n\n" + _prompt(t), agent="build")
+    t["summary"] = summary
+    if _current["abort"]:
+        return
+    if not _commit_agent_work(t, f"Werkstatt #{t['id']}: {t['title']}\n\n{t['text']}"):
+        with _lock:
+            t["files"] = []
+        _set(t, "fehlgeschlagen", "Keine Änderung – siehe Antwort des Agenten")
+        return
+    if _evaluate(t):
+        _publish_preview(t)
+        _set(t, "bereit", "Prüfungen bestanden")
+    git("checkout", "-q", MAIN)
 
 
 def _commit_agent_work(t: dict, msg: str) -> bool:
@@ -645,7 +713,8 @@ def _worker():
         try:
             if action != "discard" and t["state"] != "wartet":
                 continue  # inzwischen abgebrochen oder verworfen
-            {"run": lambda: run_task(t), "message": lambda: nachbessern(t, args["text"]),
+            {"run": lambda: run_task(t), "plan": lambda: plan_task(t), "approve": lambda: build_plan(t),
+             "message": lambda: (plan_task(t, args["text"]) if t.get("phase") == "plan" else nachbessern(t, args["text"])),
              "accept": lambda: accept(t), "discard": lambda: discard(t)}[action]()
         except Exception as e:  # noqa: BLE001 – jeder Fehler landet sichtbar an der Aufgabe
             if _current["abort"]:
@@ -676,6 +745,8 @@ def _actions(t: dict) -> list[str]:
     s = t["state"]
     if s in ("wartet", "arbeitet", "prüft"):
         return ["abort"]
+    if s == "geplant":
+        return ["approve", "message", "discard"]
     if s == "bereit":
         return ["accept", "message", "discard"]
     if s == "fehlgeschlagen":
@@ -695,6 +766,7 @@ def _full(t: dict, log_lines: int = 60) -> dict:
     files = t.get("files") or []
     d.update({
         "text": t.get("text", ""), "branch": t.get("branch", ""), "summary": t.get("summary", ""),
+        "plan": t.get("plan", ""), "phase": t.get("phase", ""),
         "files": files[:40], "files_total": len(files),
         "add": sum(f["add"] for f in files), "del": sum(f["del"] for f in files),
         "checks": t.get("checks") or [], "tests_changed": bool(t.get("tests_changed")),
@@ -760,12 +832,14 @@ async def create_task(request: Request):
         raise HTTPException(400, "Auftrag fehlt oder ist zu lang")
     tid = _new_id()
     title = text.splitlines()[0][:80]
+    planned = body.get("plan") is True  # Planmodus: erst Plan, umgesetzt wird nach „Umsetzen“
     t = {"id": tid, "title": title, "text": text, "branch": f"werkstatt/{tid}-{_slug(title)}", "kind": "task",
-         "state": "wartet", "detail": "", "created": int(time.time()), "updated": int(time.time()), "log": []}
+         "state": "wartet", "detail": "", "created": int(time.time()), "updated": int(time.time()), "log": [],
+         "phase": "plan" if planned else ""}
     with _lock:
         _tasks[tid] = t
-    _log(t, "Aufgabe angelegt")
-    _enqueue(t, "run")
+    _log(t, "Aufgabe angelegt (erst planen)" if planned else "Aufgabe angelegt")
+    _enqueue(t, "plan" if planned else "run")
     return _full(t)
 
 
@@ -786,6 +860,16 @@ async def message(tid: str, request: Request):
     if "message" not in _actions(t):
         raise HTTPException(409, "Gerade nicht möglich")
     _enqueue(t, "message", {"text": text[:4000]})
+    return _full(t)
+
+
+@app.post("/tasks/{tid}/approve")
+def approve_task(tid: str, request: Request):
+    _auth(request)
+    t = _get(tid)
+    if "approve" not in _actions(t):
+        raise HTTPException(409, "Nur geplante Aufgaben lassen sich umsetzen")
+    _enqueue(t, "approve")
     return _full(t)
 
 

@@ -13,6 +13,7 @@ StrId StateText(const std::string& s) {
     if (s == "arbeitet") return StrId::WsStateWorking;
     if (s == "prüft") return StrId::WsStateChecking;
     if (s == "bereit") return StrId::WsStateReady;
+    if (s == "geplant") return StrId::WsStatePlanned;
     if (s == "fehlgeschlagen") return StrId::WsStateFailed;
     if (s == "übernimmt") return StrId::WsStateAccepting;
     if (s == "übernommen") return StrId::WsStateAccepted;
@@ -76,6 +77,15 @@ void Ui::Impl::BuildWorkshop() {
         screen = Screen::Keyboard;
         Build();
     });
+    // Planmodus: der Agent schlägt erst einen Plan vor, geändert wird erst nach „Umsetzen“
+    lv_obj_t* np = Row(list.obj);
+    lv_obj_t* plan = Label(np, "?  " + std::string(Tr(StrId::WsNewPlan)), F().body_b, Ink());
+    lv_obj_align(plan, LV_ALIGN_LEFT_MID, 0, 0);
+    OnClick(np, [this] {
+        kb_workshop = 4;
+        screen = Screen::Keyboard;
+        Build();
+    });
 
     if (app.workshop_tasks().empty()) {
         lv_obj_t* e = Wrapped(list.obj, app.workshop_loading() ? "…" : Tr(StrId::WsEmpty), F().body, Muted());
@@ -130,6 +140,7 @@ void Ui::Impl::BuildWorkshopTask() {
         if (busy) lv_obj_add_state(b, LV_STATE_DISABLED);
         else OnClick(b, std::move(fn));
     };
+    if (t.Can("approve")) button(StrId::WsApprove, true, [this] { app.WorkshopAction("approve"); });
     if (t.Can("accept"))
         button(ws_accept_armed ? StrId::WsAcceptConfirm : StrId::WsAccept, true, [this] {
             if (!ws_accept_armed) {  // zweimal tippen, wie beim Zurücksetzen
@@ -143,7 +154,7 @@ void Ui::Impl::BuildWorkshopTask() {
     if (t.preview && !app.WorkshopPreviewUrl().empty())
         button(StrId::WsPreview, false, [this] { ws_qr = !ws_qr; RebuildWorkshop(); });
     if (t.Can("message"))
-        button(StrId::WsReply, false, [this] {
+        button(t.state == "geplant" ? StrId::WsPlanChange : StrId::WsReply, false, [this] {
             kb_workshop = 2;
             screen = Screen::Keyboard;
             Build();
@@ -172,7 +183,16 @@ void Ui::Impl::BuildWorkshopTask() {
         std::snprintf(buf, sizeof buf, Tr(StrId::WsVersion), t.firmware.c_str());
         Wrapped(list.obj, buf, F().body_b, Ink());
     }
-    if (!t.summary.empty()) {
+    if (t.phase == "plan" && !t.plan.empty()) {  // Plan: abgesetzt mit Rahmen links, damit klar ist, dass noch nichts geändert ist
+        Section(list.obj, Tr(StrId::WsPlanTitle));
+        lv_obj_t* s = Wrapped(list.obj, t.plan, F().body, Text());
+        lv_obj_set_width(s, kW - 2 * kPadX - 18);
+        lv_obj_set_style_pad_left(s, 14, 0);
+        lv_obj_set_style_border_side(s, LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_border_width(s, 4, 0);
+        lv_obj_set_style_border_color(s, Ink(), 0);
+        lv_obj_set_style_pad_ver(s, 6, 0);
+    } else if (!t.summary.empty()) {
         lv_obj_t* s = Wrapped(list.obj, t.summary, F().body, Text());
         lv_obj_set_style_pad_ver(s, 10, 0);
     }

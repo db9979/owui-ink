@@ -24,11 +24,16 @@ struct MdBlock {
     std::vector<MdSpan> spans;
     std::string code;         // Code: Inhalt; Image: URL
     std::string alt;          // Image: Alternativtext
+    // TableRow: Zellen einzeln (spans enthält die Zeile mit „ · “ verbunden, für Vorlesen und Vorschauen);
+    // table_head: Kopfzeile (die Zeile vor |---|). Aufeinanderfolgende TableRow-Blöcke bilden eine Tabelle.
+    std::vector<std::vector<MdSpan>> cells;
+    bool table_head = false;
 };
 
 std::vector<MdBlock> ParseMarkdownBlocks(std::string_view md);
 
 // Inline-Auszeichnung eines Textstücks (**fett**, *kursiv*, `code`, [Link](url) → Linktext).
+// Der Text läuft durch CleanGlyphs (owui/glyphs.h): keine leeren Kästchen für unbekannte Emojis.
 std::vector<MdSpan> ParseInline(std::string_view text);
 
 }  // namespace owui

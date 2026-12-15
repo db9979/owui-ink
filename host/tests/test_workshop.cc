@@ -49,6 +49,18 @@ static void TestParsers() {
     CHECK(!ParseWorkshopDetail(R"({"detail":"Unbekannte Aufgabe"})"));
     CHECK_EQ(WorkshopTextBody("Sag \"Hallo\"\nzweite Zeile"), std::string(R"({"text":"Sag \"Hallo\"\nzweite Zeile"})"));
     CHECK_EQ(std::string(WorkshopStateMark("bereit")), std::string("✓"));
+    // Planmodus: Plan und Phase, „approve“ als Aktion, {"plan":true} beim Anlegen
+    auto p = ParseWorkshopDetail(R"({"id":"8","title":"T","state":"geplant","phase":"plan","plan":"1. a\n2. b",)"
+                                 R"("summary":"1. a\n2. b","actions":["approve","message","discard"]})");
+    CHECK(p.has_value());
+    if (p) {
+        CHECK_EQ(p->phase, std::string("plan"));
+        CHECK_EQ(p->plan, std::string("1. a\n2. b"));
+        CHECK(p->Can("approve") && !p->Can("accept"));
+        CHECK(!p->running());
+    }
+    CHECK_EQ(WorkshopTextBody("Plane das", true), std::string(R"({"text":"Plane das","plan":true})"));
+    CHECK_EQ(WorkshopTextBody("Mach das"), std::string(R"({"text":"Mach das"})"));
 }
 
 static AppConfig HubCfg() {
@@ -162,6 +174,16 @@ static void TestTaskFlow() {
     CHECK_EQ(f.http.CountPath("/api/werkstatt/tasks/7/discard"), size_t{0});
     if (acc) f.http.Respond(acc->id, 409, "application/json", {R"({"detail":"Gerade nicht möglich"})"});
     CHECK_EQ(app.TakeNotice(), std::string(Tr(StrId::WsActionFailed)));
+    app.WorkshopAction("approve");  // Plan freigeben
+    auto* apr = f.http.Find("/api/werkstatt/tasks/7/approve");
+    CHECK(apr && apr->req.method == "POST");
+    CHECK_EQ(app.TakeNotice(), std::string(Tr(StrId::WsApproving)));
+    if (apr) f.http.Respond(apr->id, 200, "application/json", {kDetail});
+    app.WorkshopSubmit("Plane bitte erst", true);
+    auto* np = f.http.Find("/api/werkstatt/tasks");
+    CHECK(np && Contains(np->req.body, "\"plan\":true"));
+    if (np) f.http.Respond(np->id, 409, "application/json", {R"({"detail":"x"})"});
+    app.TakeNotice();
     app.WorkshopAction("rm -rf");  // Unbekanntes geht nicht raus
     CHECK_EQ(f.http.CountPath("rm"), size_t{0});
 

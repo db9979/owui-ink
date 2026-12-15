@@ -210,9 +210,9 @@ public:
     void LoadWorkshop();                           // Aufgabenliste
     void OpenWorkshopTask(const std::string& id);  // Details laden und live mitlesen
     void CloseWorkshopTask();
-    void WorkshopSubmit(std::string text);         // neuer Auftrag; danach ist er die offene Aufgabe
+    void WorkshopSubmit(std::string text, bool plan = false);  // neuer Auftrag (plan: erst planen); danach offen
     void WorkshopReply(std::string text);          // Nachbessern der offenen Aufgabe
-    void WorkshopAction(const std::string& action);  // accept | discard | abort | revert (offene Aufgabe)
+    void WorkshopAction(const std::string& action);  // accept | approve | discard | abort | revert
     const std::vector<WorkshopTask>& workshop_tasks() const { return ws_tasks_; }
     const std::string& workshop_preview() const { return ws_preview_; }
     const std::optional<WorkshopDetail>& workshop_task() const { return ws_task_; }

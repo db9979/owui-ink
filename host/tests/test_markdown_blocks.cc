@@ -1,3 +1,4 @@
+#include "owui/glyphs.h"
 #include "owui/markdown_blocks.h"
 
 #include "check.h"
@@ -55,6 +56,10 @@ static void TestBlocks() {
     CHECK(b[8].type == MdBlockType::TableRow);
     CHECK_EQ(Flat(b[8].spans), std::string("Tag  ·  Wetter"));
     CHECK_EQ(Flat(b[9].spans), std::string("Mo  ·  Sonne"));
+    CHECK(b[8].table_head && !b[9].table_head);
+    CHECK_EQ(b[8].cells.size(), size_t{2});
+    CHECK_EQ(b[9].cells.size(), size_t{2});
+    if (b[9].cells.size() == 2) CHECK_EQ(Flat(b[9].cells[1]), std::string("Sonne"));
     CHECK(b[10].type == MdBlockType::Code);
     CHECK_EQ(b[10].code, std::string("print('hi')"));
     CHECK_EQ(Flat(b[11].spans), std::string("Ende"));
@@ -73,8 +78,36 @@ static void TestStreamingCode() {
     CHECK(h.size() == 1 && h[0].type == MdBlockType::Paragraph);
 }
 
+static void TestTablesAndEmoji() {
+    // Tabelle ohne Kopfzeile, Zellen mit Auszeichnung, zweite Tabelle mit Kopf
+    auto t = ParseMarkdownBlocks("| **09:00** | Standup | – |\n| 10:00 | Review | Raum 2 |\n\n| A | B |\n|:--|--:|\n| 1 | 2 |");
+    CHECK_EQ(t.size(), size_t{4});
+    if (t.size() == 4) {
+        CHECK(!t[0].table_head && !t[1].table_head && t[2].table_head && !t[3].table_head);
+        CHECK_EQ(t[0].cells.size(), size_t{3});
+        if (t[0].cells.size() == 3) {
+            CHECK_EQ(Flat(t[0].cells[0]), std::string("<b>09:00</b>"));
+            CHECK_EQ(Flat(t[0].cells[2]), std::string("–"));
+        }
+    }
+    // Emojis: Variantenzeichen, ZWJ, Hauttöne weg; bekannte bleiben; unbekannte fallen weg; Umlaute bleiben
+    CHECK_EQ(CleanGlyphs("🌤️ Wetter"), std::string("🌤 Wetter"));
+    CHECK_EQ(CleanGlyphs("👍🏽 gut"), std::string("👍 gut"));
+    CHECK_EQ(CleanGlyphs("👨‍👩‍👧"), std::string("👨👩👧"));
+    CHECK_EQ(CleanGlyphs("Grüße ✅ ⏱ →"), std::string("Grüße ✅ ⏱ →"));
+    CHECK_EQ(CleanGlyphs("1️⃣ Punkt"), std::string("1 Punkt"));
+    CHECK_EQ(CleanGlyphs("a \xF0\x9F\xA9\xBD b"), std::string("a b"));  // U+1FA7D (zu neu für die Schrift)
+    CHECK_EQ(CleanGlyphs("Größe 5 €"), std::string("Größe 5 €"));
+    CHECK_EQ(CleanGlyphs("kaputt \xFF ok"), std::string("kaputt \xFF ok"));
+    auto h = ParseMarkdownBlocks("## 📅 Termine heute");
+    CHECK(h.size() == 1 && Flat(h[0].spans) == "📅 Termine heute");
+    // Vorlesen: Emojis und Pfeile gar nicht
+    CHECK_EQ(StripEmoji("🌤️ Heiter, 12 °C → morgen ☔"), std::string("Heiter, 12 °C morgen "));
+}
+
 int main() {
     TestInline();
+    TestTablesAndEmoji();
     TestBlocks();
     TestStreamingCode();
     TEST_MAIN_END();

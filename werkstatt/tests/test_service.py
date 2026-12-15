@@ -24,6 +24,7 @@ class Stub:
     behaviour = None          # fn(text, directory) -> Zusammenfassung
     events: list = []
     prompts: list = []
+    agents: list = []         # gewählter opencode-Agent je Nachricht (None = Standard)
     aborted: list = []
     lost: set = set()         # Sitzungen, die opencode nach einem Neustart nicht mehr kennt
     n = 0
@@ -95,6 +96,7 @@ class StubHandler(BaseHTTPRequestHandler):
                 return self._json({"name": "NotFoundError"}, 404)
             text = body["parts"][0]["text"]
             Stub.prompts.append((sid, text))
+            Stub.agents.append(body.get("agent"))
             summary = Stub.behaviour(sid, text, Path(directory))
             time.sleep(0.4)  # Ereignisse vor der Antwort ankommen lassen
             return self._json({"info": {"role": "assistant"},
@@ -182,6 +184,7 @@ class WerkstattTest(unittest.TestCase):
 
     def setUp(self):
         Stub.prompts.clear()
+        Stub.agents.clear()
 
     # ------------------------------------------------------------ Hilfen
     def wait(self, tid, states, timeout=30):
@@ -291,6 +294,41 @@ class WerkstattTest(unittest.TestCase):
         self.assertEqual(r["state"], "übernommen", r)
         self.assertIsNone(self.origin_file("hallo.txt"))
         self.assertEqual(self.client.post(f"/revert/{t['id']}").status_code, 409)
+
+    def test_plan_mode_plans_first_changes_nothing_then_builds_on_approve(self):
+        def run(sid, text, d):
+            if "nur planen" in text or "Plan entsprechend" in text:
+                (d / "versehentlich.txt").write_text("x\n")  # Plan-Agent darf nichts ändern: wird verworfen
+                return "- plan.txt anlegen\n- Test ergänzen" + (" (mit Gruß)" if "Gruß" in text else "")
+            (d / "plan.txt").write_text("umgesetzt\n")
+            return "plan.txt angelegt."
+        Stub.behaviour = run
+        t = self.client.post("/tasks", json={"text": "Lege plan.txt an", "plan": True}).json()
+        t = self.wait(t["id"], {"geplant", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "geplant", t)
+        self.assertEqual(t["actions"], ["approve", "message", "discard"])
+        self.assertIn("plan.txt anlegen", t["plan"])
+        self.assertEqual(Stub.agents, ["plan"])
+        self.assertIsNone(self.origin_file("plan.txt"))
+        self.assertTrue(any("verworfen" in x for x in t["log"]), t["log"])
+        # Plan ändern: bleibt im Planmodus, gleiche Sitzung
+        self.client.post(f"/tasks/{t['id']}/message", json={"text": "bitte mit Gruß"})
+        t = self.wait(t["id"], {"geplant", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "geplant", t)
+        self.assertIn("(mit Gruß)", t["plan"])
+        self.assertEqual(Stub.agents, ["plan", "plan"])
+        self.assertEqual(Stub.prompts[0][0], Stub.prompts[1][0])
+        self.assertEqual(self.client.post(f"/tasks/{t['id']}/accept").status_code, 409)
+        # Umsetzen
+        self.assertEqual(self.client.post(f"/tasks/{t['id']}/approve").status_code, 200)
+        t = self.wait(t["id"], {"bereit", "fehlgeschlagen"})
+        self.assertEqual(t["state"], "bereit", t)
+        self.assertEqual(Stub.agents[-1], "build")
+        self.assertIn("freigegeben", Stub.prompts[-1][1])
+        self.assertEqual([f["path"] for f in t["files"]], ["plan.txt"])
+        self.assertEqual(self.client.post(f"/tasks/{t['id']}/approve").status_code, 409)
+        self.client.post(f"/tasks/{t['id']}/discard")
+        self.wait(t["id"], {"verworfen"})
 
     def test_failed_check_gets_one_automatic_fix(self):
         calls = []
@@ -522,3 +560,16 @@ class AgentPermissionTest(unittest.TestCase):
                 self.assertFalse(pat.startswith(bad), f"{pat!r} ist zu weit gefasst")
         # git branch nur exakt zum Anzeigen des Zweigs, ohne Platzhalter (sonst ginge -D, -m …)
         self.assertEqual([p for p in allowed if p.startswith("git branch")], ["git branch --show-current"])
+
+
+class PlanAgentTest(unittest.TestCase):
+    """Planmodus: der Plan-Agent darf keine Dateien ändern und in der Shell nur lesen."""
+
+    def test_plan_agent_cannot_edit(self):
+        cfg = json.loads((ROOT / "werkstatt" / "opencode.json").read_text())
+        perm = cfg["agent"]["plan"]["permission"]
+        self.assertEqual(perm["edit"], "deny")
+        self.assertEqual(perm["bash"]["*"], "deny")
+        for pat, v in perm["bash"].items():
+            if v == "allow":
+                self.assertFalse(pat.startswith(("python3", "werkstatt/", "git checkout", "git reset")), pat)

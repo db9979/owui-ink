@@ -275,6 +275,14 @@ enum class StrId : unsigned {
     GreetHello,
     ForYou,
     Functions,
+    WsNewPlan,
+    WsPlanTaskHint,
+    WsApprove,
+    WsPlanChange,
+    WsPlanChangeHint,
+    WsStatePlanned,
+    WsApproving,
+    WsPlanTitle,
     Count  // muss letzter Eintrag bleiben
 };
 

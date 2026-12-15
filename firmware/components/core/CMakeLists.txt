@@ -24,6 +24,7 @@ set(OWUI_CORE_SRCS
     src/workshop.cc
     src/app_workshop.cc
     src/app_inbox.cc
+    src/glyphs.cc
     third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.c
     third_party/cjson/cJSON.c

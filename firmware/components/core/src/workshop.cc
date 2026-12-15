@@ -74,6 +74,8 @@ std::optional<WorkshopDetail> ParseWorkshopDetail(std::string_view json) {
     d.version = Str(j.get(), "version");
     d.firmware = Str(j.get(), "firmware");
     d.check_log = Str(j.get(), "check_log");
+    d.plan = Str(j.get(), "plan");
+    d.phase = Str(j.get(), "phase");
     d.files_total = static_cast<int>(Num(j.get(), "files_total"));
     d.add = static_cast<int>(Num(j.get(), "add"));
     d.del = static_cast<int>(Num(j.get(), "del"));
@@ -95,9 +97,10 @@ std::optional<WorkshopDetail> ParseWorkshopDetail(std::string_view json) {
     return d;
 }
 
-std::string WorkshopTextBody(std::string_view text) {
+std::string WorkshopTextBody(std::string_view text, bool plan) {
     Json o(cJSON_CreateObject());
     cJSON_AddItemToObject(o.get(), "text", cJSON_CreateString(std::string(text).c_str()));
+    if (plan) cJSON_AddItemToObject(o.get(), "plan", cJSON_CreateTrue());
     char* p = cJSON_PrintUnformatted(o.get());
     std::string r = p ? p : "{}";
     cJSON_free(p);
@@ -106,6 +109,7 @@ std::string WorkshopTextBody(std::string_view text) {
 
 const char* WorkshopStateMark(std::string_view s) {
     if (s == "bereit") return "✓";
+    if (s == "geplant") return "?";
     if (s == "übernommen") return "✓✓";
     if (s == "fehlgeschlagen") return "×";
     if (s == "verworfen") return "–";
