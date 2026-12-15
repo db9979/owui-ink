@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.16] – 2026-12-15
+
+### Geändert
+- Upload-Grenze für Bücher (EPUB/PDF) von 50 auf 500 MB erhöhen, mit Test
+
 ## [0.18.15] – 2026-12-15
 
 ### Neu
