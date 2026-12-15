@@ -36,6 +36,20 @@ TOKEN = os.environ.get("WERKSTATT_TOKEN", "")
 GIT_TOKEN_FILE = os.environ.get("WERKSTATT_GIT_TOKEN_FILE", "")
 OTA_KEY_FILE = os.environ.get("OTA_SIGNING_KEY_FILE", "")
 MODEL = os.environ.get("WERKSTATT_MODEL", "")
+
+
+def _own_version() -> str:
+    """Version dieses Dienstes: im Image /opt/werkstatt/VERSION, im Repo ../VERSION."""
+    here = Path(__file__).resolve().parent
+    for p in (here / "VERSION", here.parent / "VERSION"):
+        try:
+            return p.read_text().strip()
+        except OSError:
+            pass
+    return ""
+
+
+SERVICE_VERSION = _own_version()
 MAX_LINES = int(os.environ.get("WERKSTATT_MAX_LINES", "1500"))
 TIMEOUT = int(os.environ.get("WERKSTATT_TIMEOUT", "1800"))
 STAGES = os.environ.get("WERKSTATT_STAGES", "")  # leer = alle Stufen aus check.sh
@@ -707,6 +721,7 @@ def _agent_ok() -> bool:
 
 
 def _startup():
+    print(f"Werkstatt {SERVICE_VERSION or '(Version unbekannt)'}", flush=True)
     DATA.mkdir(parents=True, exist_ok=True)
     RUNS.mkdir(parents=True, exist_ok=True)
     _load()
@@ -718,7 +733,7 @@ def status():
     with _lock:
         return {"ok": True, "agent": _agent_ok(), "model": MODEL, "busy": _current["task"],
                 "queue": _jobs.qsize(), "secret_warning": bool(os.environ.get("WERKSTATT_SECRET_WARNING")),
-                "signing": _signing()}
+                "signing": _signing(), "version": SERVICE_VERSION}
 
 
 @app.get("/tasks")

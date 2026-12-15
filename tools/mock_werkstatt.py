@@ -14,6 +14,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+MOCK_VERSION = "0.0.1"  # absichtlich alt: der Hub soll vor dem veralteten Image warnen
+
 TASKS: dict[str, dict] = {}
 LOCK = threading.Lock()
 STEP = 0.4
@@ -120,7 +122,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].strip("/")
         if path == "status":
-            return self.send({"ok": True, "agent": True, "model": "mock", "busy": None})
+            return self.send({"ok": True, "agent": True, "model": "mock", "busy": None, "version": MOCK_VERSION})
         if path == "tasks":
             items = sorted(TASKS.values(), key=lambda t: int(t["id"]), reverse=True)
             return self.send({"tasks": [short(t) for t in items], "busy": None,

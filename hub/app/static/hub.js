@@ -494,7 +494,14 @@ async function wstatus() {
   try {
     const st = await api('/api/werkstatt/status');
     document.querySelector('#nav a[data-s="werkstatt"]').hidden = false; $('o-werk-tile').hidden = false;
-    setPill($('wstat'), st.agent ? 'ok' : 'warn', st.agent ? 'Agent bereit' + (st.model ? ' · ' + st.model : '') : 'Agent nicht erreichbar');
+    let hv = '';
+    try { hv = (await (await fetch('/health', {cache: 'no-store'})).json()).version || ''; } catch (e) {}
+    const wv = st.version || '';
+    setPill($('wstat'), st.agent ? 'ok' : 'warn', (st.agent ? 'Agent bereit' + (st.model ? ' · ' + st.model : '') : 'Agent nicht erreichbar') + (wv ? ' · Werkstatt ' + wv : ''));
+    const old = hv && wv !== hv;
+    $('wver').hidden = !old;
+    if (old) $('wver').textContent = 'Werkstatt-Image ' + (wv ? 'ist ' + wv : 'meldet keine Version (älter als 0.18.14)') + ', der Hub ist ' + hv +
+      '. Im Werkstatt-Stack „Update the stack“ mit „Re-pull image“ ausführen – sonst laufen alte Fehler weiter.';
     return true;
   } catch (e) {
     document.querySelector('#nav a[data-s="werkstatt"]').hidden = true; $('o-werk-tile').hidden = true;

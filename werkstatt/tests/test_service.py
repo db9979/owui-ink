@@ -242,7 +242,9 @@ class WerkstattTest(unittest.TestCase):
         from fastapi.testclient import TestClient
         r = TestClient(self.svc.app).get("/tasks")
         self.assertEqual(r.status_code, 401)
-        self.assertTrue(self.client.get("/status").json()["agent"])
+        st = self.client.get("/status").json()
+        self.assertTrue(st["agent"])
+        self.assertEqual(st["version"], (Path(__file__).resolve().parents[2] / "VERSION").read_text().strip())
 
     def test_task_ready_preview_then_accept_publishes_signed_firmware(self):
         Stub.behaviour = self.writes("hallo.txt", "Hallo\n", "Datei hallo.txt angelegt.")

@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.14] – 2026-12-15
+
+### Neu
+- Werkstatt meldet ihre Version (`/status`, Startzeile im Log). Der Hub zeigt sie in der Statusanzeige der Werkstatt-Seite an und warnt, wenn das Werkstatt-Image nicht zur Hub-Version passt. Dann im Werkstatt-Stack „Re-pull image“ ausführen, damit keine längst behobenen Fehler mehr auftreten.
+
 ## [0.18.13] – 2026-12-15
 
 ### Behoben

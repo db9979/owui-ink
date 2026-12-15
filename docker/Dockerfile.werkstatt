@@ -48,7 +48,7 @@ RUN bash -c '. /opt/emsdk/emsdk_env.sh >/dev/null 2>&1 \
  && C=/opt/emsdk/upstream/emscripten/cache && chgrp -R werk "$C" && chmod -R g+rwX "$C" \
  && find "$C" -type d -exec chmod g+s {} +
 
-COPY werkstatt/service.py werkstatt/entrypoint.sh werkstatt/opencode.json /opt/werkstatt/
+COPY werkstatt/service.py werkstatt/entrypoint.sh werkstatt/opencode.json VERSION /opt/werkstatt/
 RUN chmod +x /opt/werkstatt/entrypoint.sh
 ENV WERKSTATT_DATA=/data/werkstatt WERKSTATT_VORSCHAU=/data/vorschau WERKSTATT_FIRMWARE=/data/firmware \
     OPENCODE_URL=http://127.0.0.1:4096 EMSDK_DIR=/opt/emsdk

@@ -166,6 +166,9 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   });
   check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Werkstatt passt in die Seitenbreite (lange Logzeilen)');
   check(await page.evaluate(() => [...document.querySelectorAll('#wdetail .bubble.me')].every((b) => b.getBoundingClientRect().right <= window.innerWidth)), 'Nachbesserungen sichtbar (nicht rechts abgeschnitten)');
+  // Veraltetes Werkstatt-Image (Mock meldet 0.0.1): Warnung mit Re-pull-Hinweis, Version in der Pille
+  check(/Werkstatt 0\.0\.1/.test(await page.textContent('#wstat')), 'Werkstatt-Version in der Statusanzeige');
+  check(await page.isVisible('#wver') && /Re-pull/.test(await page.textContent('#wver')), 'Warnung bei veraltetem Werkstatt-Image');
   // Umgebungsfehler: eigener Hinweis statt „Nicht geschafft“
   await page.evaluate(() => wshow({id: 98, title: 'Umgebung', text: 'Umgebung', state: 'fehlgeschlagen', env_error: true,
     detail: 'Umgebungsfehler: Prüfung wasm scheitert auch auf main – liegt an der Werkstatt, nicht am Auftrag', log: [], actions: ['message', 'discard'], files: [], checks: [{stage: 'wasm', ok: false, secs: 2}], summary: ''}));
