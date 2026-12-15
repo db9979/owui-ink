@@ -172,11 +172,13 @@ struct Ui::Impl {
     int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern, 3 Antwort auf eine Mitteilung, 4 Auftrag erst planen
     bool ws_detail = false;          // offene Aufgabe statt Liste
     bool ws_accept_armed = false;    // „Übernehmen“ einmal getippt: zweiter Tipp übernimmt
+    bool ws_show_done = false;       // Werkstatt-Liste: erledigte Aufträge aufgeklappt
     bool ws_qr = false;              // QR-Code zur Vorschau zeigen
     void OpenWorkshop();
     void OpenWorkshopTask(const std::string& id);
     void BuildWorkshop();
     void BuildWorkshopTask();
+    void WorkshopSteps(lv_obj_t* parent, const WorkshopDetail& t);
     void RebuildWorkshop();
 
     // Foto vom Handy: Vorschau über dem Textfeld bzw. im leeren Gespräch

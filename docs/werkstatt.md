@@ -65,7 +65,11 @@ Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
 
 ## Bedienung
 
-**Am Gerät** (*Einstellungen → Werkstatt*):
+**Am Gerät** (Kachel *Werkstatt* auf dem Startbildschirm oder *Einstellungen → Werkstatt*):
+- Die Kachel erscheint, sobald der Hub eine Werkstatt meldet. Ihre Zahl zeigt Aufträge, die auf dich warten (bereit oder Plan bereit).
+- Die Liste ist gruppiert: *Braucht dich*, *Läuft*, *Fehlgeschlagen*. Erledigte klappst du mit *Erledigte zeigen* auf.
+- Im Auftrag zeigt eine Leiste den Fortschritt: Auftrag · Agent · Prüfungen · Bereit · Fertig.
+
 1. **+ Neuer Auftrag**: Tippe den Auftrag oder diktiere ihn und sende ihn ab.
 2. Der Auftrag zeigt live, was der Agent tut, z. B. „liest ui_keyboard.cc“, „ändert i18n.cc“, „Prüfung wasm: bestanden“.
 3. **bereit**:

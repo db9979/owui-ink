@@ -442,7 +442,7 @@ function check(cond, what) {
   await page.evaluate(() => window.owuiDevice.show(18));
   s = await waitFor((s) => s.screen === 'workshop', 'Werkstatt geöffnet');
   await shot('e2e_21_werkstatt');
-  await tap(200, 56 + 96 + 40);  // „+ Neuer Auftrag“
+  await tapText('+  Neuer Auftrag');
   s = await waitFor((s) => s.screen === 'keyboard', 'Tastatur für den Auftrag');
   await page.keyboard.type('Mache den Hinweis Halten zum Sprechen kurz');
   await page.keyboard.press('Enter');
@@ -451,9 +451,9 @@ function check(cond, what) {
   await shot('e2e_22_werkstatt_bereit');
   const prev = await fetch(hubBase + 'vorschau/');
   check(prev.ok, 'Vorschau im Hub erreichbar');
-  await tap(170, 56 + 96 + 40 + 60);  // Übernehmen: erster Tipp
+  await tapText('Übernehmen');  // erster Tipp
   await page.waitForTimeout(300);
-  await tap(170, 56 + 96 + 40 + 60);  // zweiter Tipp
+  await tapText('Nochmal tippen: übernehmen');  // zweiter Tipp
   s = await waitFor((s) => s.workshop.task && s.workshop.task.state === 'übernommen', 'Übernommen', 15000);
   check(/^0\.99\./.test(s.workshop.task.firmware), `neue Version gemeldet (${s.workshop.task.firmware})`);
   await shot('e2e_23_werkstatt_uebernommen');

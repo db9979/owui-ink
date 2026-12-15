@@ -36,7 +36,7 @@ lv_obj_t* Wrapped(lv_obj_t* parent, const std::string& text, const lv_font_t* fo
 }  // namespace
 
 void Ui::Impl::OpenWorkshop() {
-    ws_detail = ws_qr = ws_accept_armed = false;
+    ws_detail = ws_qr = ws_accept_armed = ws_show_done = false;
     app.CloseWorkshopTask();
     app.LoadWorkshop();
     screen = Screen::Workshop;
@@ -69,45 +69,121 @@ void Ui::Impl::BuildWorkshop() {
     Header(root, Tr(StrId::Workshop));
     list.obj = ListBox(root, kStatusH + 96);
 
-    lv_obj_t* nw = Row(list.obj);
-    lv_obj_t* plus = Label(nw, "+  " + std::string(Tr(StrId::WsNewTask)), F().body_b, Ink());
-    lv_obj_align(plus, LV_ALIGN_LEFT_MID, 0, 0);
-    OnClick(nw, [this] {
+    // Neuer Auftrag / Erst planen als große Knöpfe nebeneinander
+    lv_obj_t* top = Box(list.obj);
+    lv_obj_set_size(top, kW - 2 * kPadX, LV_SIZE_CONTENT);
+    SetFlexRow(top, 12);
+    lv_obj_set_style_pad_ver(top, 8, 0);
+    int bw = (kW - 2 * kPadX - 12) / 2;
+    lv_obj_t* nb = Button(top, "+  " + std::string(Tr(StrId::WsNewTask)), true, bw, 76);
+    OnClick(nb, [this] {
         kb_workshop = 1;
         screen = Screen::Keyboard;
         Build();
     });
     // Planmodus: der Agent schlägt erst einen Plan vor, geändert wird erst nach „Umsetzen“
-    lv_obj_t* np = Row(list.obj);
-    lv_obj_t* plan = Label(np, "?  " + std::string(Tr(StrId::WsNewPlan)), F().body_b, Ink());
-    lv_obj_align(plan, LV_ALIGN_LEFT_MID, 0, 0);
-    OnClick(np, [this] {
+    lv_obj_t* pb = Button(top, "?  " + std::string(Tr(StrId::WsNewPlan)), false, bw, 76);
+    OnClick(pb, [this] {
         kb_workshop = 4;
         screen = Screen::Keyboard;
         Build();
     });
 
-    if (app.workshop_tasks().empty()) {
+    const auto& tasks = app.workshop_tasks();
+    if (tasks.empty()) {
         lv_obj_t* e = Wrapped(list.obj, app.workshop_loading() ? "…" : Tr(StrId::WsEmpty), F().body, Muted());
         lv_obj_set_style_pad_ver(e, 24, 0);
         return;
     }
-    for (const auto& t : app.workshop_tasks()) {
+    auto row = [this](const WorkshopTask& t) {
         lv_obj_t* r = Row(list.obj);
-        int text_w = kW - 2 * kPadX - 60;
-        lv_obj_t* title = Label(r, "#" + t.id + "  " + t.title, F().body_b, Ink());
-        lv_obj_set_size(title, text_w, 34);
-        lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+        int text_w = kW - 2 * kPadX - 76 - 40;
+        lv_obj_t* num = Label(r, "#" + t.id, F().body_b, Muted());
+        lv_obj_set_pos(num, 0, 0);
+        lv_obj_t* title = Label(r, t.title, F().body_b, Ink());
+        lv_obj_set_size(title, text_w, LV_SIZE_CONTENT);
+        lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_max_height(title, 2 * lv_font_get_line_height(F().body_b) + 4, 0);
+        lv_obj_set_pos(title, 76, 0);
         lv_obj_t* st = Label(r, StateLine(t), F().small, t.state == "fehlgeschlagen" ? Ink() : Muted());
-        lv_obj_set_size(st, text_w, 30);
+        lv_obj_set_width(st, text_w);
         lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_pos(st, 0, 40);
+        lv_obj_align_to(st, title, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 6);
         if (t.id == app.workshop_preview()) {
             lv_obj_t* pv = Label(r, "●", F().body_b, Ink());  // läuft in der Vorschau
             lv_obj_align(pv, LV_ALIGN_RIGHT_MID, 0, 0);
         }
         std::string id = t.id;
         OnClick(r, [this, id] { OpenWorkshopTask(id); });
+    };
+    // Gruppen wie im Hub: was auf mich wartet zuerst, Erledigtes eingeklappt
+    auto group = [&](StrId name, std::initializer_list<const char*> states) {
+        bool any = false;
+        for (const auto& t : tasks)
+            for (const char* st : states)
+                if (t.state == st) {
+                    if (!any) Section(list.obj, Tr(name));
+                    any = true;
+                    row(t);
+                }
+    };
+    group(StrId::WsGroupNeed, {"bereit", "geplant"});
+    group(StrId::WsGroupRunning, {"wartet", "arbeitet", "prüft", "übernimmt"});
+    group(StrId::WsGroupFailed, {"fehlgeschlagen"});
+    int done = 0;
+    for (const auto& t : tasks) done += t.state == "übernommen" || t.state == "verworfen";
+    if (done > 0) {
+        char buf[80];
+        std::snprintf(buf, sizeof buf, Tr(StrId::WsShowDone), done);
+        lv_obj_t* tg = Row(list.obj);
+        lv_obj_t* tl = Label(tg, ws_show_done ? std::string(Tr(StrId::WsHideDone)) : std::string(buf) + "  ›", F().body_b, Muted());
+        lv_obj_align(tl, LV_ALIGN_LEFT_MID, 0, 0);
+        OnClick(tg, [this] {
+            ws_show_done = !ws_show_done;
+            RebuildWorkshop();
+        });
+        if (ws_show_done)
+            for (const auto& t : tasks)
+                if (t.state == "übernommen" || t.state == "verworfen") row(t);
+    }
+}
+
+// Fortschritt wie im Hub: Auftrag · Agent · Prüfungen · Bereit · Übernommen
+void Ui::Impl::WorkshopSteps(lv_obj_t* parent, const WorkshopDetail& t) {
+    int cur = 0;
+    bool done = false, err = false;
+    bool failed_check = false;
+    for (const auto& c : t.checks) failed_check = failed_check || !c.ok;
+    const std::string& s = t.state;
+    if (s == "verworfen") return;
+    if (s == "wartet") cur = 0;
+    else if (s == "arbeitet" || s == "geplant") cur = 1;
+    else if (s == "prüft") cur = 2;
+    else if (s == "bereit") { cur = 3; done = true; }
+    else if (s == "übernimmt") cur = 4;
+    else if (s == "übernommen") { cur = 4; done = true; }
+    else if (s == "fehlgeschlagen") { cur = failed_check ? 2 : 1; err = true; }
+    static const StrId kNames[] = {StrId::WsStepTask, StrId::WsStepAgent, StrId::WsStepChecks, StrId::WsStepReady,
+                                   StrId::WsStepDone};
+    lv_obj_t* bar = Box(parent);
+    lv_obj_set_size(bar, kW - 2 * kPadX, LV_SIZE_CONTENT);
+    SetFlexRow(bar, 6);
+    lv_obj_set_style_pad_top(bar, 6, 0);
+    int w = (kW - 2 * kPadX - 4 * 6) / 5;
+    for (int i = 0; i < 5; ++i) {
+        bool reached = i < cur || (i == cur && done);
+        bool now = i == cur && !done;
+        lv_obj_t* seg = Box(bar);
+        lv_obj_set_size(seg, w, LV_SIZE_CONTENT);
+        lv_obj_set_style_border_side(seg, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_width(seg, reached || now ? 5 : 3, 0);
+        lv_obj_set_style_border_color(seg, reached || now ? Ink() : Line(), 0);
+        lv_obj_set_style_pad_top(seg, 8, 0);
+        std::string name = Tr(kNames[i]);
+        if (now && err) name = "× " + name;
+        lv_obj_t* l = Label(seg, name, reached || now ? F().small_b : F().small, reached || now ? Ink() : Muted());
+        lv_obj_set_size(l, w, lv_font_get_line_height(F().small_b));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     }
 }
 
@@ -125,7 +201,9 @@ void Ui::Impl::BuildWorkshopTask() {
         return;
     }
     const WorkshopDetail& t = *opt;
-    Wrapped(list.obj, StateLine(t), F().body_b, Ink());
+    WorkshopSteps(list.obj, t);
+    lv_obj_t* sl = Wrapped(list.obj, StateLine(t), F().body_b, Ink());
+    lv_obj_set_style_pad_top(sl, 12, 0);
 
     // Aktionen zuerst: auf dem Gerät soll man nicht erst blättern müssen
     lv_obj_t* acts = Box(list.obj);

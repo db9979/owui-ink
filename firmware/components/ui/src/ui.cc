@@ -514,6 +514,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     if (screen == Screen::Library && (dirty & kDirtyBooks)) { Build(); return; }
     if (screen == Screen::Workshop && (dirty & kDirtyWorkshop)) { RebuildWorkshop(); return; }
     if (screen == Screen::Settings && (dirty & kDirtyWorkshop)) { Rebuild(); return; }  // Eintrag ein/aus
+    if (screen == Screen::Conversation && (dirty & kDirtyWorkshop)) RenderFollowUps();  // Startkachel, Zähler
     if (dirty & kDirtyPhoto) {
         if (screen == Screen::Keyboard && !kb_search && !kb_note_search && !kb_workshop && ta) {
             kb_draft = lv_textarea_get_text(ta);

@@ -2,6 +2,21 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.22.0] – 2026-12-15
+
+### Neu
+- **Werkstatt als Kachel auf dem Startbildschirm** (unter „Funktionen“, mit gezeichnetem Hammer):
+  - Die Kachel erscheint, sobald der Hub eine Werkstatt meldet.
+  - Der Zähler zeigt Aufträge, die auf dich warten (bereit oder Plan bereit). Dafür lädt das Gerät die Auftragsliste beim regelmäßigen Werkstatt-Check still mit.
+  - Der Weg über die Einstellungen bleibt.
+
+### Geändert
+- **Werkstatt am Gerät übersichtlicher:**
+  - **Neuer Auftrag / Erst planen:** zwei große Knöpfe oben nebeneinander.
+  - **Liste:** gruppiert wie im Hub (Braucht dich · Läuft · Fehlgeschlagen). Erledigte sind eingeklappt („Erledigte zeigen (n)“). Die Nummer steht in einer eigenen Spalte, der Titel bis zu zwei Zeilen.
+  - **Im Auftrag:** Eine Fortschrittsleiste zeigt Auftrag · Agent · Prüfungen · Bereit · Fertig, Fehler sind markiert.
+- Tests tippen Werkstatt-Knöpfe über ihren Text an statt über feste Koordinaten.
+
 ## [0.21.1] – 2026-12-15
 
 ### Geändert

@@ -2,7 +2,7 @@
 
 Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-Ink, optional 4G): ein moderner KI-Sprachassistent für **deine eigene [OpenWebUI](https://github.com/open-webui/open-webui)-Instanz**. Sprechen oder tippen, Antworten lesen und hören, mit deinen Modellen, Assistenten, Werkzeugen und Wissensdatenbanken. Oberfläche auf Deutsch und Englisch.
 
-> **Status: 0.21.1 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
+> **Status: 0.22.0 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
 
 ## Was es kann
 Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):

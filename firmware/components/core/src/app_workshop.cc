@@ -27,27 +27,29 @@ void AppController::CheckWorkshop() {
                      ws_available_ = avail;
                      Notify(kDirtyWorkshop);
                  }
+                 // Liste still mitladen: Zähler auf der Startkachel (bereit / Plan wartet)
+                 if (avail && !ws_list_req_ && ws_open_id_.empty()) LoadWorkshop(true);
              }, &ws_check_req_);
 }
 
-void AppController::LoadWorkshop() {
+void AppController::LoadWorkshop(bool quiet) {
     if (!has_hub()) return;
     if (ws_list_req_) p_.http.Cancel(ws_list_req_);
     ws_list_req_ = 0;
     FetchReq(HubRequest("GET", "/api/werkstatt/tasks?limit=30"), kMaxJson,
-             [this](const HttpHead& h, HttpError e, std::string& resp) {
+             [this, quiet](const HttpHead& h, HttpError e, std::string& resp) {
                  if (e == HttpError::None && h.status == 404) {
                      ws_available_ = false;
                  } else if (auto l = e == HttpError::None && h.status == 200 ? ParseWorkshopList(resp) : std::nullopt) {
                      ws_available_ = true;
                      ws_tasks_ = std::move(l->tasks);
                      ws_preview_ = std::move(l->preview);
-                 } else {
+                 } else if (!quiet) {
                      SetNotice(Tr(StrId::WsActionFailed));
                  }
                  Notify(kDirtyWorkshop);
              }, &ws_list_req_);
-    Notify(kDirtyWorkshop);
+    if (!quiet) Notify(kDirtyWorkshop);
 }
 
 void AppController::OpenWorkshopTask(const std::string& id) {
@@ -176,6 +178,12 @@ void AppController::WorkshopAction(const std::string& action) {
     WorkshopPost("/api/werkstatt/tasks/" + UrlEncode(ws_open_id_) + "/" + action, "{}");
     if (action == "accept") SetNotice(Tr(StrId::WsAccepting));
     if (action == "approve") SetNotice(Tr(StrId::WsApproving));
+}
+
+int AppController::workshop_attention() const {
+    int n = 0;
+    for (const auto& t : ws_tasks_) n += t.state == "bereit" || t.state == "geplant";
+    return n;
 }
 
 std::string AppController::WorkshopPreviewUrl() const {

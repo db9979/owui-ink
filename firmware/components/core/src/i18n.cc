@@ -283,6 +283,16 @@ constexpr const char* kDe[kN] = {
     "Plan bereit",
     "Plan freigegeben – der Agent setzt ihn um",
     "Plan – noch nichts geändert",
+    "Braucht dich",
+    "Läuft",
+    "Fehlgeschlagen",
+    "Erledigte zeigen (%d)",
+    "Erledigte ausblenden",
+    "Auftrag",
+    "Agent",
+    "Prüfungen",
+    "Bereit",
+    "Fertig",
 };
 
 constexpr const char* kEn[kN] = {
@@ -560,6 +570,16 @@ constexpr const char* kEn[kN] = {
     "Plan ready",
     "Plan approved – the agent is building it",
     "Plan – nothing changed yet",
+    "Needs you",
+    "Running",
+    "Failed",
+    "Show done (%d)",
+    "Hide done",
+    "Task",
+    "Agent",
+    "Checks",
+    "Ready",
+    "Done",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

@@ -464,6 +464,7 @@ void Ui::Impl::RenderFollowUps() {
             for (const auto& i : app.inbox())
                 if (!i.read) { key += i.id; break; }
         }
+        if (app.workshop_available()) key += "#ws" + std::to_string(app.workshop_attention());
     }
     if (show && !quick)
         for (auto& f : fu) key += f + "\n";

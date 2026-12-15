@@ -9,7 +9,7 @@
 namespace owui::ui {
 namespace {
 
-enum class Icon { Meeting, Chats, Notes, Books, Inbox };
+enum class Icon { Meeting, Chats, Notes, Books, Inbox, Workshop };
 
 
 // Linienzug; die Punkte müssen leben, solange die Linie existiert – daher statisch je Symbol
@@ -72,6 +72,11 @@ lv_obj_t* DrawIcon(lv_obj_t* parent, Icon icon) {
             Stroke(c, left, 6);
             Stroke(c, right, 6);
             Stroke(c, spine, 2);
+            break;
+        }
+        case Icon::Workshop: {  // Hammer
+            Frame(c, 5, 5, 38, 14, 4);
+            Frame(c, 19, 19, 10, 27, 4);
             break;
         }
         case Icon::Inbox: {  // Glocke
@@ -194,6 +199,9 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
     tile(Icon::Chats, Tr(StrId::Chats), 0, [this] { OpenChats(); });
     tile(Icon::Notes, Tr(StrId::Notes), 0, [this] { OpenNotes(); });
     if (app.has_hub()) tile(Icon::Books, Tr(StrId::Library), 0, [this] { OpenLibrary(); });
+    // Werkstatt nur, wenn der Hub eine meldet; Zähler: Aufträge, die auf mich warten (bereit, Plan bereit)
+    if (app.workshop_available())
+        tile(Icon::Workshop, Tr(StrId::Workshop), app.workshop_attention(), [this] { from_settings = false; OpenWorkshop(); });
 }
 
 }  // namespace owui::ui

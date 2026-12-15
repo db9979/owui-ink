@@ -949,6 +949,16 @@ int main(int argc, char** argv) {
         s.app->Tick(s.f.sys.NowMs());
         if (auto* st = s.f.http.Find("/api/werkstatt/status")) s.f.http.Respond(st->id, 200, "application/json", {R"J({"ok":true})J"});
         expect(s.app->workshop_available(), "Hub meldet die Werkstatt");
+        // Liste wird still mitgeladen: Startkachel „Werkstatt“ mit Zähler (bereit / Plan bereit)
+        if (auto* ql = s.f.http.Find("/api/werkstatt/tasks?limit=30")) s.f.http.Respond(ql->id, 200, "application/json", {R"J({"tasks":[
+            {"id":"3","title":"Antwortvorschläge größer darstellen","state":"bereit","detail":"Prüfungen bestanden"},
+            {"id":"2","title":"Akku-Anzeige in Prozent","state":"geplant","detail":"Umsetzen oder Plan ändern"}],"preview":"3"})J"});
+        expect(s.app->workshop_attention() == 2, "zwei Aufträge warten");
+        s.ui->Show(ui::Screen::Conversation);
+        Pump(100);
+        Shot("90b_start_werkstatt", "Startbildschirm: Kachel Werkstatt mit Zähler");
+        expect(TapText("Werkstatt"), "Kachel „Werkstatt“");
+        expect(s.ui->screen() == ui::Screen::Workshop, "Kachel öffnet die Werkstatt");
         s.ui->Show(ui::Screen::Settings);
         s.ui->Show(ui::Screen::Workshop);
         auto* l = s.f.http.Find("/api/werkstatt/tasks?limit=30");
@@ -958,7 +968,7 @@ int main(int argc, char** argv) {
             {"id":"2","title":"Akku-Anzeige in Prozent","state":"fehlgeschlagen","detail":"Prüfung wasm fehlgeschlagen"},
             {"id":"1","title":"Tippfehler in der Hilfe","state":"verworfen"}],"preview":"3"})J"});
         Shot("91_werkstatt", "Werkstatt: Aufträge an den lokalen Coding-Agenten");
-        Tap(W / 3, 56 + 96 + 40);  // „+ Neuer Auftrag“
+        expect(TapText("+  Neuer Auftrag"), "Knopf „+ Neuer Auftrag“");
         expect(s.ui->screen() == ui::Screen::Keyboard, "Neuer Auftrag öffnet die Tastatur");
         s.ui->SetKeyboardText("Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“");
         Shot("92_werkstatt_auftrag", "Auftrag tippen oder diktieren");
@@ -984,16 +994,16 @@ int main(int argc, char** argv) {
             "actions":["accept","message","discard"]})J"});
         expect(s.app->workshop_task() && s.app->workshop_task()->state == "bereit", "Aufgabe bereit");
         Shot("94_werkstatt_bereit", "Bereit: Zusammenfassung, Dateien, Prüfungen, Übernehmen");
-        Tap(32 + 150, 56 + 96 + 40 + 60);  // „Übernehmen“: erster Tipp
+        expect(TapText("Übernehmen"), "Knopf „Übernehmen“");  // erster Tipp
         expect(s.f.http.CountPath("/accept") == 0, "erster Tipp übernimmt noch nicht");
         Shot("95_werkstatt_uebernehmen", "Übernehmen: zweiter Tipp bestätigt");
-        Tap(32 + 150, 56 + 96 + 40 + 60);
+        expect(TapText("Nochmal tippen: übernehmen"), "zweiter Tipp bestätigt");
         expect(s.f.http.Find("/api/werkstatt/tasks/4/accept") != nullptr, "zweiter Tipp übernimmt");
         if (auto* a = s.f.http.Find("/api/werkstatt/tasks/4/accept")) s.f.http.Respond(a->id, 200, "application/json", {R"J({"id":"4",
             "title":"Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“","state":"übernimmt","detail":"Übernehmen nach main",
             "preview":true,"log":["Version 0.14.4"],"actions":[]})J"});
         Pump(4000);  // Hinweis „Wird übernommen“ ausblenden lassen
-        Tap(32 + 150, 56 + 96 + 40 + 60);  // „Vorschau“ steht jetzt vorn
+        expect(TapText("Vorschau"), "Knopf „Vorschau“");
         Shot("96_werkstatt_vorschau", "Vorschau: QR-Code zum virtuellen Gerät im Hub");
 
         // Planmodus: erst ein Plan, geändert wird erst nach „Umsetzen“
@@ -1002,7 +1012,7 @@ int main(int argc, char** argv) {
         if (auto* l2 = s.f.http.Find("/api/werkstatt/tasks?limit=30")) s.f.http.Respond(l2->id, 200, "application/json", {R"J({"tasks":[
             {"id":"4","title":"Ändere den Hinweis „Halten zum Sprechen“","state":"übernommen","detail":"Version 0.14.4"}],"preview":"4"})J"});
         Pump(200);
-        expect(TapText("?  Erst planen"), "Eintrag „Erst planen“");
+        expect(TapText("?  Erst planen"), "Knopf „Erst planen“");
         expect(s.ui->screen() == ui::Screen::Keyboard, "Erst planen öffnet die Tastatur");
         s.ui->SetKeyboardText("Akku-Anzeige zusätzlich in Prozent");
         s.ui->KeyboardSubmit();

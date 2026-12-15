@@ -207,13 +207,14 @@ public:
     // Werkstatt: Aufträge an den lokalen Coding-Agenten (über den Hub, siehe docs/werkstatt.md)
     void CheckWorkshop();                          // meldet der Hub eine Werkstatt? (Start, dann alle 10 min)
     bool workshop_available() const { return ws_available_; }
-    void LoadWorkshop();                           // Aufgabenliste
+    void LoadWorkshop(bool quiet = false);         // Aufgabenliste (quiet: ohne Hinweis bei Fehlern)
     void OpenWorkshopTask(const std::string& id);  // Details laden und live mitlesen
     void CloseWorkshopTask();
     void WorkshopSubmit(std::string text, bool plan = false);  // neuer Auftrag (plan: erst planen); danach offen
     void WorkshopReply(std::string text);          // Nachbessern der offenen Aufgabe
     void WorkshopAction(const std::string& action);  // accept | approve | discard | abort | revert
     const std::vector<WorkshopTask>& workshop_tasks() const { return ws_tasks_; }
+    int workshop_attention() const;                // Aufträge, die auf mich warten (bereit, Plan bereit)
     const std::string& workshop_preview() const { return ws_preview_; }
     const std::optional<WorkshopDetail>& workshop_task() const { return ws_task_; }
     bool workshop_loading() const { return ws_list_req_ != 0 || (ws_task_req_ != 0 && !ws_task_); }

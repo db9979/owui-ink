@@ -283,6 +283,16 @@ enum class StrId : unsigned {
     WsStatePlanned,
     WsApproving,
     WsPlanTitle,
+    WsGroupNeed,
+    WsGroupRunning,
+    WsGroupFailed,
+    WsShowDone,
+    WsHideDone,
+    WsStepTask,
+    WsStepAgent,
+    WsStepChecks,
+    WsStepReady,
+    WsStepDone,
     Count  // muss letzter Eintrag bleiben
 };
 
