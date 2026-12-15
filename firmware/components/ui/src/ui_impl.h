@@ -131,7 +131,7 @@ struct Ui::Impl {
     bool ReaderPageView() const;
     void OpenReader(const std::string& msg_id);
     void OpenNoteReader(const std::string& note_id);
-    void OpenBook(const std::string& book_id, int chapter = -1);  // -1 = Lesestand
+    void OpenBook(const std::string& book_id, int chapter = -1, int page = 0);  // -1 = Lesestand
     void BuildReader();
     void ApplyReaderJump();
     void CloseReader();
@@ -174,7 +174,11 @@ struct Ui::Impl {
     void BuildStart(lv_obj_t* parent);          // leeres Gespräch: Begrüßung, Für dich, Schnellstart, Funktionen
 
     // Werkstatt (lokaler Coding-Agent über den Hub)
-    int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern, 3 Antwort auf eine Mitteilung, 4 Auftrag erst planen
+    int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern, 3 Antwort auf eine Mitteilung, 4 Auftrag erst planen, 5 Frage zur Buchseite
+    std::string book_ask_context;    // kb_workshop == 5: Text der Seite mit Buch und Kapitel
+    std::string ReaderPageText(size_t max_chars);  // sichtbarer Text der aktuellen Seite (Lesemodus)
+    void MarkReaderPage();                          // Buch: Stelle merken (lokal und als Notiz)
+    void AskAboutReaderPage();                      // Buch: Tastatur für eine Frage zur Seite
     bool ws_detail = false;          // offene Aufgabe statt Liste
     bool ws_accept_armed = false;    // „Übernehmen“ einmal getippt: zweiter Tipp übernimmt
     bool ws_show_done = false;       // Werkstatt-Liste: erledigte Aufträge aufgeklappt

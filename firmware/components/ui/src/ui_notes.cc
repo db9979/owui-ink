@@ -240,6 +240,37 @@ void Ui::Impl::BuildLibrary() {
                 OpenBook(id, ch);
             });
         }
+        // Markierungen („Merken“ im Lesemodus): Auszug, Kapitel und Seite; antippen springt hin
+        std::string marks = st.Get("marks:" + toc->id, "");
+        if (!marks.empty()) {
+            Section(list.obj, Tr(StrId::BookMarks));
+            size_t a = 0;
+            while (a < marks.size()) {
+                size_t e = marks.find('\n', a);
+                std::string line = marks.substr(a, e == std::string::npos ? std::string::npos : e - a);
+                a = e == std::string::npos ? marks.size() : e + 1;
+                size_t tab = line.find('\t');
+                if (tab == std::string::npos) continue;
+                int ch = std::atoi(line.c_str());
+                size_t colon = line.find(':');
+                int page = colon != std::string::npos && colon < tab ? std::atoi(line.c_str() + colon + 1) : 1;
+                lv_obj_t* r = Row(list.obj);
+                lv_obj_set_height(r, LV_SIZE_CONTENT);
+                SetFlexCol(r, 2);
+                lv_obj_set_style_pad_ver(r, 10, 0);
+                lv_obj_t* t = Label(r, line.substr(tab + 1), F().body, Ink());
+                lv_obj_set_size(t, kW - 2 * kPadX, lv_font_get_line_height(F().body));
+                lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+                char where[96];
+                std::snprintf(where, sizeof where, Tr(StrId::BookMarkWhere), ch + 1, page);
+                Label(r, where, F().small, Muted());
+                std::string id = toc->id;
+                OnClick(r, [this, id, ch, page] {
+                    lib_toc.clear();
+                    OpenBook(id, ch, page);
+                });
+            }
+        }
         return;
     }
 

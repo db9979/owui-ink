@@ -310,6 +310,13 @@ constexpr const char* kDe[kN] = {
     "Netz da – Frage wird gesendet",
     "Vorlesen",
     "Suchen …",
+    "Merken",
+    "Fragen",
+    "Frage zu dieser Seite …",
+    "Zu dieser Stelle aus „%s“ (Kapitel %d):",
+    "Gemerkt – auch als Notiz gespeichert",
+    "Markierungen",
+    "Kapitel %d · Seite %d",
 };
 
 constexpr const char* kEn[kN] = {
@@ -614,6 +621,13 @@ constexpr const char* kEn[kN] = {
     "Online – sending question",
     "Read aloud",
     "Search …",
+    "Mark",
+    "Ask",
+    "Question about this page …",
+    "About this passage from “%s” (chapter %d):",
+    "Marked – also saved as a note",
+    "Marks",
+    "Chapter %d · page %d",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

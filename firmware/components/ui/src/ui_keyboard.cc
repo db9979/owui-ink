@@ -196,6 +196,18 @@ void Ui::Impl::SubmitKeyboard() {
         Build();
         return;
     }
+    if (kb_workshop == 5) {  // Frage zur Buchseite: neuer Chat mit der Seite als Zitat
+        kb_workshop = 0;
+        if (t.empty()) { screen = Screen::Reader; Build(); return; }
+        std::string q = book_ask_context + t;
+        book_ask_context.clear();
+        reader_msg.clear();
+        app.NewChat();
+        screen = Screen::Conversation;
+        Build();
+        app.SubmitText(q);
+        return;
+    }
     if (kb_workshop == 3) {  // Antwort auf eine Kanalnachricht, zurück zur Mitteilung
         kb_workshop = 0;
         app.ReplyInbox(inbox_reply_id, t);
@@ -256,8 +268,9 @@ void Ui::Impl::BuildKeyboard() {
             note_draft.clear();
             note_edit_id.clear();
             screen = Screen::Notes;
-        } else if (kb_workshop == 3) {
+        } else if (kb_workshop == 3 || kb_workshop == 5) {
             kb_workshop = 0;
+            book_ask_context.clear();
             screen = Screen::Reader;
         } else if (kb_workshop) {
             kb_workshop = 0;
@@ -314,7 +327,8 @@ void Ui::Impl::BuildKeyboard() {
     lv_obj_set_style_text_color(ta, Muted(), LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_scrollbar_mode(ta, LV_SCROLLBAR_MODE_OFF);
     const auto& wst = app.workshop_task();
-    StrId ph_txt = kb_workshop ? (kb_workshop == 1 ? StrId::WsTaskHint : kb_workshop == 4 ? StrId::WsPlanTaskHint
+    StrId ph_txt = kb_workshop == 5 ? StrId::BookAskHint
+                 : kb_workshop ? (kb_workshop == 1 ? StrId::WsTaskHint : kb_workshop == 4 ? StrId::WsPlanTaskHint
                                   : wst && wst->state == "geplant" ? StrId::WsPlanChangeHint : StrId::WsReplyHint)
                  : note_edit ? StrId::NotePlaceholder : kb_note_search ? StrId::NoteSearchHint
                  : kb_search ? StrId::SearchChats : StrId::TypeMessage;

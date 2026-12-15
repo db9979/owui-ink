@@ -64,11 +64,11 @@ void Ui::Impl::OpenNoteReader(const std::string& note_id) {
     Build();
 }
 
-void Ui::Impl::OpenBook(const std::string& book_id, int chapter) {
+void Ui::Impl::OpenBook(const std::string& book_id, int chapter, int page) {
     if (screen != Screen::Reader) { reader_back = Screen::Library; reader_return_scroll = -1; }
     reader_kind = ReaderKind::Book;
     reader_msg = book_id;
-    reader_jump = 0;
+    reader_jump = chapter >= 0 && page > 1 ? page : 0;  // Markierung: gleich auf die Seite
     reader_toast = false;
     if (chapter < 0) {  // Lesestand „Kapitel:Seite“
         std::string saved = app.platform().storage.Get("book:" + book_id, "");
@@ -255,6 +255,107 @@ std::string SpeakableText(const std::vector<MdBlock>& blocks, size_t first) {
     return text;
 }
 std::string SpeakableText(const std::string& md) { return SpeakableText(ParseMarkdownBlocks(md), 0); }
+
+std::string Ui::Impl::ReaderPageText(size_t max_chars) {
+    std::string src = ReaderText();
+    if (src.empty() || !reader_col || !list.obj) return {};
+    lv_obj_update_layout(list.obj);
+    lv_area_t area;
+    lv_obj_get_content_coords(list.obj, &area);
+    auto blocks = ParseMarkdownBlocks(src);
+    std::string out;
+    uint32_t n = lv_obj_get_child_count(reader_col);
+    for (uint32_t i = 0; i < n && i < blocks.size(); ++i) {
+        lv_area_t c;
+        lv_obj_get_coords(lv_obj_get_child(reader_col, i), &c);
+        if (c.y2 <= area.y1 || c.y1 >= area.y2) continue;  // nicht auf dieser Seite
+        const MdBlock& b = blocks[i];
+        if (b.type == MdBlockType::Image || b.type == MdBlockType::Rule) continue;
+        std::string t;
+        for (const auto& sp : b.spans) t += sp.text;
+        if (t.empty()) continue;
+        if (!out.empty()) out += "\n\n";
+        out += t;
+        if (out.size() >= max_chars) break;
+    }
+    if (out.size() > max_chars) {  // an einer Zeichengrenze kürzen
+        size_t cut = max_chars;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
+        out = out.substr(0, cut) + " …";
+    }
+    return out;
+}
+
+static std::string BookTitle(const std::vector<BookInfo>& books, const std::string& id) {
+    for (const auto& b : books) if (b.id == id) return b.title;
+    return {};
+}
+
+void Ui::Impl::MarkReaderPage() {
+    if (reader_kind != ReaderKind::Book || reader_msg.empty()) return;
+    std::string text = ReaderPageText(600);
+    if (text.empty()) return;
+    int page = list.Page();
+    std::string title = BookTitle(app.books(), reader_msg);
+    // lokal: „Kapitel:Seite<TAB>Auszug“ je Zeile, neueste zuerst, höchstens 30
+    // Auszug: erster richtiger Absatz (keine Überschrift), sonst der Anfang
+    std::string excerpt = text.substr(0, text.find("\n"));
+    for (size_t a = 0; a < text.size();) {
+        size_t e = text.find("\n\n", a);
+        std::string para = text.substr(a, e == std::string::npos ? std::string::npos : e - a);
+        if (para.size() >= 40) { excerpt = para; break; }
+        if (e == std::string::npos) break;
+        a = e + 2;
+    }
+    for (char& ch : excerpt) if (ch == '\n') ch = ' ';
+    if (excerpt.size() > 160) {
+        size_t cut = 160;
+        while (cut > 0 && (static_cast<unsigned char>(excerpt[cut]) & 0xC0) == 0x80) --cut;
+        excerpt = excerpt.substr(0, cut) + " …";
+    }
+    for (char& ch : excerpt) if (ch == '\t') ch = ' ';
+    Storage& st = app.platform().storage;
+    std::string marks = std::to_string(reader_chapter) + ":" + std::to_string(page) + "\t" + excerpt + "\n" +
+                        st.Get("marks:" + reader_msg, "");
+    size_t lines = 0, pos = 0;
+    while (pos < marks.size() && lines < 30) { pos = marks.find('\n', pos); if (pos == std::string::npos) break; ++pos; ++lines; }
+    st.Set("marks:" + reader_msg, marks.substr(0, pos == std::string::npos ? marks.size() : pos));
+    // als Notiz in OpenWebUI (ohne Netz wartet sie in der Notiz-Warteschlange)
+    char where[96];
+    std::snprintf(where, sizeof where, Tr(StrId::BookMarkWhere), reader_chapter + 1, page);
+    std::string quoted;
+    size_t a = 0;
+    while (a <= text.size()) {
+        size_t e = text.find('\n', a);
+        quoted += "> " + text.substr(a, e == std::string::npos ? std::string::npos : e - a) + "\n";
+        if (e == std::string::npos) break;
+        a = e + 1;
+    }
+    app.SaveNote({}, title + " – " + where, quoted + "\n— " + title + ", " + where);
+    ShowToast(Tr(StrId::BookMarked));
+}
+
+void Ui::Impl::AskAboutReaderPage() {
+    if (reader_kind != ReaderKind::Book) return;
+    std::string text = ReaderPageText(1500);
+    if (text.empty()) return;
+    char head[256];
+    std::snprintf(head, sizeof head, Tr(StrId::BookAskPrompt), BookTitle(app.books(), reader_msg).c_str(),
+                  reader_chapter + 1);
+    std::string quoted;
+    size_t a = 0;
+    while (a <= text.size()) {
+        size_t e = text.find('\n', a);
+        quoted += "> " + text.substr(a, e == std::string::npos ? std::string::npos : e - a) + "\n";
+        if (e == std::string::npos) break;
+        a = e + 1;
+    }
+    book_ask_context = std::string(head) + "\n\n" + quoted + "\n";
+    SaveBookmark();
+    kb_workshop = 5;
+    screen = Screen::Keyboard;
+    Build();
+}
 
 void Ui::Impl::ReaderReadAloud() {
     std::string src = ReaderText();
@@ -451,6 +552,15 @@ void Ui::Impl::BuildReader() {
                 screen = Screen::Library;
                 Build();
             });
+            if (!ReaderPageView()) {  // Text: Stelle merken, Frage zur Seite
+                lv_obj_t* mk = Button(reader_bar, Tr(StrId::BookMark), false, 170, 72);
+                OnClick(mk, [this] {
+                    MarkReaderPage();
+                    if (reader_bar) lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
+                });
+                lv_obj_t* ask = Button(reader_bar, Tr(StrId::BookAsk), false, 170, 72);
+                OnClick(ask, [this] { AskAboutReaderPage(); });
+            }
         } else if (inbox_item) {
             if (!inbox_item->chat_id.empty()) {  // Automation: im Chat weiterfragen
                 lv_obj_t* go = Button(reader_bar, Tr(StrId::InboxOpenChat), false, 300, 72);

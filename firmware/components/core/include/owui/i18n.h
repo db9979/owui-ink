@@ -310,6 +310,13 @@ enum class StrId : unsigned {
     QuestionSending,
     SpeakAnswer,
     StartSearchChats,
+    BookMark,
+    BookAsk,
+    BookAskHint,
+    BookAskPrompt,
+    BookMarked,
+    BookMarks,
+    BookMarkWhere,
     Count  // muss letzter Eintrag bleiben
 };
 

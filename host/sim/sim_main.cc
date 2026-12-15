@@ -841,10 +841,54 @@ int main(int argc, char** argv) {
         if (auto* r = s.f.http.Find("/api/books/effi/chapter/1")) s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst, als die Mama schon zu Tisch saß.\n"});
         expect(s.f.storage.Get("book:effi", "") == "1:1", "Lesestand: Kapitel 2");
         Tap(W / 2, H / 2);
-        Shot("81_buch_leiste", "Leiste im Buch: Schrift, Vorlesen, Inhalt");
+        Shot("81_buch_leiste", "Leiste im Buch: Schrift, Vorlesen, Inhalt, Merken, Fragen");
+        // Stelle merken: lokal (Inhaltsverzeichnis) und als Notiz in OpenWebUI
+        expect(TapText(Tr(StrId::BookMark)), "„Merken“ in der Leiste");
+        {
+            auto* nr = s.f.http.Find("/api/v1/notes/create");
+            expect(nr && nr->req.body.find("Effi kam erst") != std::string::npos &&
+                       nr->req.body.find("Effi Briest") != std::string::npos, "Markierung als Notiz mit Zitat");
+            if (nr) s.f.http.Respond(nr->id, 200, "application/json", {R"({"id":"n-mark","title":"x"})"});
+            expect(s.f.storage.Get("marks:effi", "").rfind("1:1\tEffi kam erst", 0) == 0, "Markierung lokal gemerkt");
+        }
         s.ui->OnKey(ui::Key::Home, true);
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Library, "HOME zurück zu den Büchern");
+        // Inhaltsverzeichnis zeigt die Markierung; antippen springt hin
+        {
+            lv_area_t ar;
+            if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {R"({"books":[
+            {"id":"effi","title":"Effi Briest","author":"Theodor Fontane","chapters":["Erstes Kapitel","Zweites Kapitel","Drittes Kapitel"]},
+            {"id":"schimmel","title":"Der Schimmelreiter","author":"Theodor Storm","chapters":["Der Schimmelreiter"]}]})"});
+            Pump(100);
+            Tap(W / 3, 56 + 96 + 50);  // zurück ins Buch (Lesestand Kapitel 2)
+            expect(s.ui->screen() == ui::Screen::Reader, "Buch öffnet am Lesestand");
+            if (auto* r = s.f.http.Find("/api/books/effi/chapter/1")) s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst, als die Mama schon zu Tisch saß.\n"});
+            Tap(W / 2, H / 2);
+            expect(TapText(Tr(StrId::Contents)), "Inhalt öffnen");
+            Pump(50);
+            expect(FindLabel(lv_screen_active(), Tr(StrId::BookMarks), ar), "Abschnitt „Markierungen“ im Inhalt");
+            Shot("81a_markierungen", "Inhaltsverzeichnis mit Markierung");
+            expect(TapText("Effi kam erst, als die Mama schon zu Tisch saß."), "Markierung antippen");
+            expect(s.ui->screen() == ui::Screen::Reader && s.app->chapter().index == 1, "springt ins Kapitel der Markierung");
+            if (auto* r = s.f.http.Find("/api/books/effi/chapter/1")) s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst, als die Mama schon zu Tisch saß.\n"});
+            // Frage zur Seite: Tastatur, dann neuer Chat mit der Seite als Zitat
+            Tap(W / 2, H / 2);
+            expect(TapText(Tr(StrId::BookAsk)), "„Fragen“ in der Leiste");
+            expect(s.ui->screen() == ui::Screen::Keyboard, "Tastatur für die Frage zur Seite");
+            s.ui->SetKeyboardText("Warum kommt Effi zu spät?");
+            Shot("81b_buch_frage", "Frage zur Buchseite tippen");
+            s.ui->KeyboardSubmit();
+            auto* cq = s.f.http.Find("/api/chat/completions");
+            if (!cq) cq = s.f.http.Find("/api/v1/chats/new");
+            expect(cq && cq->req.body.find("Effi kam erst") != std::string::npos &&
+                       cq->req.body.find("Warum kommt Effi zu sp") != std::string::npos, "Frage geht mit der Seite als Zitat");
+            expect(s.ui->screen() == ui::Screen::Conversation, "Antwort im Gespräch");
+            s.app->Cancel();
+            s.app->NewChat();
+            s.ui->Show(ui::Screen::Library);
+            Pump(50);
+        }
         // Startbildschirm (Variante „Kompakt“): Weiter im letzten Chat, Weiterlesen, letzte Chats
         expect(s.f.storage.Get("last_book", "").rfind("effi\nEffi Briest\n3", 0) == 0, "zuletzt gelesenes Buch gemerkt");
         s.f.storage.Set("chat_seen", "c1\n" + std::to_string(s.f.sys.unix_s - 3600));  // vor 1 h am Gerät, danach im Web
