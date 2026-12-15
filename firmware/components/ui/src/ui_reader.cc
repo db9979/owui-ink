@@ -156,6 +156,9 @@ void Ui::Impl::SaveBookmark() {
     int page = ReaderPageView() ? reader_page + 1 : list.Page();
     if (reader_kind == ReaderKind::Book) {  // Lesestand je Buch: Kapitel und Seite
         st.Set("book:" + reader_msg, std::to_string(reader_chapter) + ":" + std::to_string(page));
+        for (const auto& b : app.books())  // Startbildschirm „Weiterlesen“: zuletzt gelesenes Buch
+            if (b.id == reader_msg)
+                st.Set("last_book", b.id + "\n" + b.title + "\n" + std::to_string(b.chapters.size()));
         return;
     }
     std::string idx_id = reader_kind == ReaderKind::Note ? "n:" + reader_msg : reader_msg;

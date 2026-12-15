@@ -174,10 +174,23 @@ Das gewählte Modell muss Bilder verstehen (in OpenWebUI: Modell → Fähigkeite
 
 ## Startbildschirm
 
-Im leeren Gespräch steht oben das Datum und eine Begrüßung nach Tageszeit.
-- **Für dich:** Gibt es ungelesene Mitteilungen, steht die neueste als dunkle Karte darunter: Art, Absender, Zeit, Titel und die ersten Zeilen. Antippen öffnet sie.
-- **Schnellstart:** die Fragen aus dem Hub, als hellgraue Flächen.
-- **Funktionen:** Mitteilungen (mit Zähler), Meeting, Chats, Notizen und Bücher, jeweils mit Symbol.
+Im leeren Gespräch zeigt der Start, was als Nächstes ansteht. Leere Teile entfallen.
+- **Kopf:** das kurze Datum („Di, 15. Dez“). Rechts stehen schwarze Marken für das, was auf dich wartet, z. B. „2 neu“
+  (Mitteilungen) oder „1 bereit“ (Werkstatt). Antippen öffnet die jeweilige Liste.
+- **Für dich:** Gibt es ungelesene Mitteilungen, steht die neueste als dunkle Karte darunter: Art, Absender, Zeit,
+  Titel und die ersten Zeilen. Antippen öffnet sie.
+- **Weiter:** Diese Karte hat zwei Zeilen:
+  - **Weiter:** der zuletzt geänderte Chat aus OpenWebUI
+  - **Weiterlesen:** das zuletzt gelesene Buch, mit Kapitel und Fortschritt
+
+  Ein Tipp setzt fort.
+- **Schnellstart:** die Fragen aus dem Hub als schmale Marken. „…“ heißt: erst bearbeiten.
+- **Funktionen:** Mitteilungen (mit Zähler), Meeting, Chats, Notizen, Bücher und Werkstatt, jeweils mit Symbol.
+- **Letzte Chats:** die nächsten drei Chats mit Datum, darunter *Alle Chats →*. Steht oben eine Mitteilung oder ein
+  Foto, ist es einer.
+
+Die Chat-Liste lädt der Start still, ohne Fehlermeldung, wenn OpenWebUI nicht erreichbar ist. Er lädt sie höchstens
+einmal pro Minute und nur, während der Start zu sehen ist.
 
 ## Mitteilungen
 

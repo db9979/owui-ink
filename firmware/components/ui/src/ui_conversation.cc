@@ -468,6 +468,15 @@ void Ui::Impl::RenderFollowUps() {
                 if (!i.read) { key += i.id; break; }
         }
         if (app.workshop_available()) key += "#ws" + std::to_string(app.workshop_attention());
+        // „Weiter“ und „Letzte Chats“: neu aufbauen, wenn sich die Liste oder der Lesestand ändert
+        for (const auto& c : app.chats()) key += "#c" + c.id + c.title + std::to_string(c.updated_at);
+        std::string lb = app.platform().storage.Get("last_book", "");
+        if (!lb.empty()) key += "#b" + lb + app.platform().storage.Get("book:" + lb.substr(0, lb.find('\n')), "");
+        // Chat-Liste still laden: beim ersten Mal und danach höchstens jede Minute
+        if (app.chat_query().empty() && !app.chats_loading() && (start_chats_at < 0 || now - start_chats_at > 60000)) {
+            start_chats_at = now;
+            app.LoadChats(false, true);
+        }
     }
     if (show && !quick)
         for (auto& f : fu) key += f + "\n";

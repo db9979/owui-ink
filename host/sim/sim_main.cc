@@ -816,6 +816,31 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, true);
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Library, "HOME zurück zu den Büchern");
+        // Startbildschirm (Variante „Kompakt“): Weiter im letzten Chat, Weiterlesen, letzte Chats
+        expect(s.f.storage.Get("last_book", "").rfind("effi\nEffi Briest\n3", 0) == 0, "zuletzt gelesenes Buch gemerkt");
+        s.ui->Show(ui::Screen::Conversation);
+        Pump(100);
+        {
+            int64_t now = s.f.sys.unix_s;
+            std::string list = "[{\"id\":\"c1\",\"title\":\"Frauenkirche Dresden\",\"updated_at\":" + std::to_string(now - 1200) +
+                               "},{\"id\":\"c2\",\"title\":\"Rezept Linsensuppe\",\"updated_at\":" + std::to_string(now - 90000) +
+                               "},{\"id\":\"c3\",\"title\":\"Zugverbindung nach Wien über München und Salzburg\",\"updated_at\":" +
+                               std::to_string(now - 5 * 86400) + "},{\"id\":\"c4\",\"title\":\"Steuererklärung 2025\",\"updated_at\":" +
+                               std::to_string(now - 40 * 86400) + "}]";
+            auto* cl = s.f.http.Find("/api/v1/chats/?page=1");
+            expect(cl != nullptr, "Start lädt die Chat-Liste still");
+            if (cl) s.f.http.Respond(cl->id, 200, "application/json", {list});
+            if (auto* pn = s.f.http.Find("/api/v1/chats/pinned")) s.f.http.Respond(pn->id, 200, "application/json", {"[]"});
+        }
+        Pump(100);
+        Shot("81z_start_weiter", "Start: Weiter im letzten Chat, Weiterlesen, letzte Chats");
+        expect(s.ui->page_count() == 1, "Start passt auf eine Seite");
+        expect(TapText("Weiterlesen: Effi Briest"), "Zeile „Weiterlesen“");
+        expect(s.ui->screen() == ui::Screen::Reader && s.app->chapter().index == 1, "Weiterlesen öffnet Kapitel 2");
+        if (auto* r = s.f.http.Find("/api/books/effi/chapter/1")) s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst.\n"});
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(s.ui->screen() == ui::Screen::Conversation, "HOME aus dem Buch zurück zum Start");
         // Ordner: oben Ordner, darunter lose Bücher; Ordner öffnen, „Schließen“ geht eine Ebene hoch
         s.ui->Show(ui::Screen::Library);
         if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {R"({"books":[

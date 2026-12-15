@@ -269,10 +269,6 @@ constexpr const char* kDe[kN] = {
     "Antwort an %s",
     "Alle gelesen",
     "%d neu",
-    "Guten Morgen",
-    "Guten Tag",
-    "Guten Abend",
-    "Hallo",
     "Für dich",
     "Funktionen",
     "Erst planen",
@@ -296,6 +292,12 @@ constexpr const char* kDe[kN] = {
     "Aktualisieren",
     "Aktualisiere …",
     "Läuft noch im Web …",
+    "Weiter: ",
+    "Weiterlesen: ",
+    "%d neu",
+    "%d bereit",
+    "Letzte Chats",
+    "Alle Chats  →",
 };
 
 constexpr const char* kEn[kN] = {
@@ -559,10 +561,6 @@ constexpr const char* kEn[kN] = {
     "Reply to %s",
     "Mark all read",
     "%d new",
-    "Good morning",
-    "Good afternoon",
-    "Good evening",
-    "Hello",
     "For you",
     "Features",
     "Plan first",
@@ -586,6 +584,12 @@ constexpr const char* kEn[kN] = {
     "Refresh",
     "Refreshing …",
     "Still running on web …",
+    "Continue: ",
+    "Keep reading: ",
+    "%d new",
+    "%d ready",
+    "Recent chats",
+    "All chats  →",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

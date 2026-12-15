@@ -156,7 +156,7 @@ public:
     void DismissError();
     void Retry();                         // letzte Frage nach einem Fehler erneut senden
     // Verlauf aus OpenWebUI
-    void LoadChats(bool more = false);    // erste bzw. nächste Seite der Chat-Liste (angepinnte zuerst)
+    void LoadChats(bool more = false, bool quiet = false);  // erste bzw. nächste Seite (angepinnte zuerst); quiet: Fehler nicht melden
     void SearchChats(std::string query);  // Titel und Inhalt durchsuchen; leer = normale Liste
     const std::string& chat_query() const { return chat_query_; }
     void TogglePinChat(const std::string& id);

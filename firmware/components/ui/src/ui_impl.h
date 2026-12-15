@@ -44,7 +44,8 @@ struct Ui::Impl {
     lv_obj_t* strip_label = nullptr;
     lv_obj_t* strip_stop = nullptr;
     lv_obj_t* strip_refresh = nullptr;  // offener Chat: aus OpenWebUI nachladen
-    Screen built_screen = Screen::Sleep;  // zuletzt aufgebauter Bildschirm (Rückkehr in den Chat erkennen)
+    Screen built_screen = Screen::Sleep;
+    int64_t start_chats_at = -1;  // Startbildschirm: Chat-Liste zuletzt still geladen (ms)  // zuletzt aufgebauter Bildschirm (Rückkehr in den Chat erkennen)
     lv_obj_t* page_label = nullptr;
     lv_obj_t* listen = nullptr;
     lv_obj_t* error_box = nullptr;

@@ -2,6 +2,23 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.23.0] – 2026-12-15
+
+### Geändert
+- **Startbildschirm neu (Variante „Kompakt-Übersicht“):** Die Begrüßung „Guten Tag“ entfällt.
+  - **Kopf:** kurzes Datum. Rechts stehen Marken für Wartendes („2 neu“, „1 bereit“), antippbar.
+  - **Karte „Weiter“:** zuletzt geänderter Chat („Weiter: …“) und zuletzt gelesenes Buch („Weiterlesen: …“) mit Kapitel und Fortschrittsleiste. Ein Tipp setzt fort, HOME aus dem Buch führt zurück zum Start.
+  - **Schnellstart:** schmale Marken. „…“ heißt erst bearbeiten.
+  - **Funktionen:** flachere Kacheln mit Symbol links.
+  - **Letzte Chats:** drei Einträge mit Datum und *Alle Chats →*. Ist oben eine Mitteilung oder ein Foto, ist es einer.
+- Die Chat-Liste lädt der Start still (höchstens einmal pro Minute, ohne Fehlermeldung).
+
+### Intern
+- `LoadChats(more, quiet)`.
+- Der Lesestand merkt sich das zuletzt gelesene Buch (`last_book`).
+- Die Texte für die Begrüßung sind entfernt.
+- Neue Simulator-Szene `81z_start_weiter` mit Prüfung „passt auf eine Seite“ und „Weiterlesen öffnet das Kapitel“.
+
 ## [0.22.1] – 2026-12-15
 
 ### Behoben

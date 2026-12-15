@@ -269,10 +269,6 @@ enum class StrId : unsigned {
     InboxReplyTo,
     InboxAllRead,
     InboxUnread,
-    GreetMorning,
-    GreetDay,
-    GreetEvening,
-    GreetHello,
     ForYou,
     Functions,
     WsNewPlan,
@@ -296,6 +292,12 @@ enum class StrId : unsigned {
     ChatRefresh,
     ChatRefreshing,
     ChatStillRunning,
+    StartContinue,
+    StartKeepReading,
+    StartNewCount,
+    StartReadyCount,
+    StartRecentChats,
+    StartAllChats,
     Count  // muss letzter Eintrag bleiben
 };
 

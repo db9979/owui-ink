@@ -554,7 +554,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     if (dirty & kDirtyNet) RefreshStatusBar();
     if (dirty & kDirtyMessages) RenderMessages();
     if (dirty & kDirtyImages) RefreshImages();
-    if (dirty & (kDirtyFollowUps | kDirtyState | kDirtyMessages | kDirtyQuick)) RenderFollowUps();
+    if (dirty & (kDirtyFollowUps | kDirtyState | kDirtyMessages | kDirtyQuick | kDirtyChats)) RenderFollowUps();
     if (dirty & kDirtyState) { RenderState(); RefreshSpeechIcon(); }
     else if (dirty & kDirtyMessages) RenderState();  // Chat geladen oder geleert: Knopf „Aktualisieren“
     if (dirty & kDirtyError) RenderError();

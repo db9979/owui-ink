@@ -1148,7 +1148,7 @@ void AppController::MergeChats() {
     }
 }
 
-void AppController::LoadChats(bool more) {
+void AppController::LoadChats(bool more, bool quiet) {
     if (chats_req_) return;
     if (!more) chats_page_ = 0;
     int page = chats_page_ + 1;
@@ -1176,10 +1176,10 @@ void AppController::LoadChats(bool more) {
     chats_req_ = Send(MakeRequest("GET", path),
         {[head](const HttpHead& h) { *head = h; },
          [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
-         [this, head, resp, more, page](HttpError e) {
+         [this, head, resp, more, page, quiet](HttpError e) {
              chats_req_ = 0;
              if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) {
-                 HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
+                 if (!quiet) HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
                  Notify(kDirtyChats);
                  return;
              }
