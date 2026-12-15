@@ -48,6 +48,15 @@ class UpdateSourceTest(unittest.TestCase):
         self.assertEqual((res["latest"], res["update_available"], res["source"]), ("0.17.0", True, "Gitea"))
         self.assertEqual(seen[0].headers["authorization"], "token geheim")
 
+    def test_source_info_and_ahead(self):
+        res, _ = self._run(lambda r: httpx.Response(200, json={"tag_name": "v0.15.0", "body": "", "html_url": "u"}))
+        self.assertTrue(res["ahead"])
+        self.assertFalse(res["update_available"])
+        self.assertEqual(res["source_default"], not os.environ.get("OWUI_INK_UPDATE_REPO"))
+        self.assertTrue(res["source_url"])
+        res, _ = self._run(lambda r: httpx.Response(200, json={"tag_name": "v0.16.0", "body": "", "html_url": "u"}))
+        self.assertFalse(res["ahead"])
+
     def test_gitea_without_release_falls_back_to_version_file(self):
         def h(r):
             return httpx.Response(404) if "/api/v1/" in r.url.path else httpx.Response(200, text="0.16.0\n")

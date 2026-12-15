@@ -131,6 +131,8 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.click('#stgo');
   await page.waitForSelector('#stlist .item', {timeout: 30000});
   check(await page.$$eval('#stlist .item', (i) => i.length) >= 3, 'Prüfliste gefüllt');
+  await page.waitForFunction(() => document.getElementById('usrc').textContent.length > 0, null, {timeout: 20000}).catch(() => {});
+  check(/^Update-Quelle: (GitHub|Gitea)/.test(await page.textContent('#usrc')), 'Update-Quelle sichtbar');
   await nav('uebersicht');
   check(!/Noch nicht geprüft/.test(await page.textContent('#o-owui')), 'Übersicht zeigt das Prüfergebnis');
 

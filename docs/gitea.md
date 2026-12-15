@@ -77,13 +77,17 @@ dort mit **Workflow ausführen**.
 
 ## 4. GitHub als Spiegel
 
-1. Auf GitHub einen **Fine-grained Token** anlegen: nur Repo `owui-ink`, Berechtigung **Contents: Read and write**.
+1. Auf GitHub einen **Fine-grained Token** anlegen: nur Repo `owui-ink`, Berechtigungen **Contents: Read and write** und
+   **Workflows: Read and write** (sonst lehnt GitHub jeden Commit ab, der `.github/workflows/` ändert).
 2. Gitea → Repo → **Einstellungen → Repository → Spiegeleinstellungen → Push-Spiegel**:
    - Adresse `https://github.com/<github-benutzer>/owui-ink.git`
    - Benutzer = dein GitHub-Name, Passwort = der Token
    - Haken bei **Synchronisieren, wenn Commits gepusht werden**
 3. Wichtig: Ein Push-Spiegel überschreibt GitHub. Wer danach noch direkt nach GitHub pusht, verliert diese Commits
    beim nächsten Spiegeln. Also nur noch nach Gitea pushen.
+4. Ohne Spiegel landen Werkstatt-Übernahmen nur in Gitea. GitHub (und die ghcr-Images) bleiben dann zurück, und ein
+   Hub, der noch GitHub fragt, zeigt „Neuer als die Update-Quelle“. Die Zeile „Update-Quelle“ im Hub unter System
+   zeigt, welche Quelle er wirklich nutzt.
 
 ## 5. Portainer auf Gitea umstellen
 

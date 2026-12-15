@@ -2,6 +2,15 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.18.17] – 2026-12-15
+
+### Neu
+- Hub → System zeigt die Update-Quelle („GitHub (Standard – OWUI_INK_UPDATE_REPO ist im Hub-Container nicht gesetzt)“ bzw. „Gitea · Adresse“).
+- Ist der Hub neuer als die Quelle, meldet er „Neuer als die Update-Quelle“ statt „Aktuell“. Das passiert etwa, wenn Werkstatt-Übernahmen nur in Gitea landen und GitHub ohne Spiegel zurückbleibt.
+
+### Geändert
+- docs/gitea.md: Der Token für den Push-Spiegel braucht auch „Workflows: Read and write“.
+
 ## [0.18.16] – 2026-12-15
 
 ### Geändert

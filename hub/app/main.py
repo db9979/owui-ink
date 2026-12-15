@@ -186,7 +186,10 @@ async def update_check():
     """Vergleicht die laufende Hub-Version mit dem neuesten Release auf GitHub oder Gitea (OWUI_INK_UPDATE_REPO)."""
     src = UPDATE_SOURCE
     result = {"current": VERSION, "latest": None, "update_available": False,
-              "can_apply": _update_method() is not None, "notes": "", "url": None, "source": src["name"]}
+              "can_apply": _update_method() is not None, "notes": "", "url": None, "source": src["name"],
+              # Woher die Prüfung kommt – damit im Hub sichtbar ist, ob OWUI_INK_UPDATE_REPO ankommt
+              "source_url": UPDATE_REPO, "source_default": not os.environ.get("OWUI_INK_UPDATE_REPO", "").strip(),
+              "ahead": False}
     headers = {"Accept": "application/vnd.github+json" if src["name"] == "GitHub" else "application/json"}
     token = _update_token()
     if token:   # nur an die Quelle selbst, nie an fremde Adressen
@@ -214,6 +217,8 @@ async def update_check():
                 " – privates Repo? Dann OWUI_INK_UPDATE_TOKEN_FILE setzen" if r.status_code in (401, 403) else "")
     except httpx.HTTPError as e:
         result["error"] = f"Update-Prüfung fehlgeschlagen: {type(e).__name__}"
+    # Neuer als die Quelle: Quelle hängt hinterher (z. B. GitHub ohne Spiegel) oder ist die falsche
+    result["ahead"] = bool(result["latest"]) and _version_tuple(VERSION) > _version_tuple(result["latest"])
     return result
 
 
