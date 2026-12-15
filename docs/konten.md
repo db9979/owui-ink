@@ -28,8 +28,13 @@ Sitzungs-Cookie nur über https als `Secure`. Hinter einem Reverse-Proxy muss di
 2. **Zugang einrichten** (Konto → *Zugang für deine Geräte*). Es gibt drei Wege:
    - **Schlüssel anlegen:** OpenWebUI erzeugt einen neuen API-Schlüssel für das Konto. Ein vorhandener wird dabei
      **ersetzt**, denn OpenWebUI kennt nur einen Schlüssel je Konto und gibt einen bestehenden nicht mehr heraus.
-   - **Eigenen Schlüssel eintragen:** einen vorhandenen `sk-…`-Schlüssel einfügen. Der Hub prüft, dass er zu diesem
-     Konto gehört.
+   - **Eigenen Schlüssel eintragen:** einen vorhandenen `sk-…`-Schlüssel einfügen. Der Hub prüft das in zwei
+     Schritten:
+     - **Aktueller Schlüssel:** Es muss der aktuelle API-Schlüssel dieses Kontos sein. OpenWebUI kennt je Konto nur
+       einen; der Hub vergleicht mit dem Hinweis `sk-…abcd`, den OpenWebUI zeigt.
+     - **Angenommen:** OpenWebUI muss den Schlüssel annehmen.
+
+     Ein älterer, inzwischen ersetzter Schlüssel wird abgelehnt.
    - **Anmeldung nutzen:** geht ohne API-Schlüssel, etwa wenn der Admin sie für normale Nutzer abgeschaltet hat. Läuft
      ab (OpenWebUI-Standard: 4 Wochen). Der Hub zeigt das 5 Tage vorher an; eine neue Anmeldung im Hub verlängert es.
 3. **Gerät koppeln:**

@@ -212,6 +212,7 @@ MOCK_LOGINS = {"anna@mock.test": ("mock-pass", MOCK_ME, "admin", "Anna"),
 # Konten mit Zwei-Faktor-Anmeldung (OpenWebUI-MFA): Code aus der App bzw. Wiederherstellungscode
 MOCK_MFA = {"mara@mock.test": ("123456", "RECOVER-0001")}
 MOCK_CHALLENGES: dict[str, str] = {}
+MOCK_USER_KEY = "sk-" + "5e" * 16   # API-Schlüssel der Mock-Konten (Schlüssel anlegen / eintragen)
 MOCK_JWTS: dict[str, str] = {}
 
 
@@ -360,7 +361,16 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/mock/posts":
                 return self._json(200, MOCK_POSTS)
         if self.path.rstrip("/") == "/api/v1/auths":
+            # wie OpenWebUI: nur Sitzungen (JWT), API-Schlüssel bekommen 403
+            auth = self.headers.get("Authorization", "")
+            if auth[7:] in MOCK_JWTS:
+                return self._json(200, {"id": MOCK_JWTS[auth[7:]], "name": "Mock", "role": "user"})
+            if auth.startswith("Bearer sk-") or self.api_key:
+                return self._json(403, {"detail": "A human session is required."})
             return self._json(200, {"id": MOCK_ME, "name": "Mock", "role": "user"})
+        if self.path.rstrip("/") == "/api/v1/auths/api_key":   # nur der Hinweis auf den Schlüssel des Kontos
+            k = self.api_key or MOCK_USER_KEY
+            return self._json(200, {"api_key": f"{k[:3]}…{k[-4:]}"})
         if self.path.startswith("/api/v1/automations/list"):
             return self._json(200, {"items": MOCK_AUTOMATIONS, "total": len(MOCK_AUTOMATIONS)})
         if self.path.rstrip("/") == "/api/v1/channels":
@@ -476,7 +486,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"id": u[1], "email": email, "name": u[3], "role": u[2], "token": _mock_jwt(u[1]),
                                     "token_type": "Bearer"})
         if path == "/api/v1/auths/api_key":
-            return self._json(200, {"api_key": self.api_key or "sk-mock"})
+            return self._json(200, {"api_key": self.api_key or MOCK_USER_KEY})
         if path.startswith("/api/v1/chats/") and path.endswith("/runs/cancel"):
             cid = path.split("/")[4]
             with LIVE_LOCK:

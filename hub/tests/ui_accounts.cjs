@@ -134,6 +134,13 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(await p4.isHidden('#login'), 'MFA: mit Code angemeldet');
   await p4.click('#nav a[data-s="konto"]'); await p4.waitForTimeout(300);
   check(/Mara/.test(await p4.textContent('#k-who')), 'MFA: Konto zeigt Mara');
+  // Eigenen API-Schlüssel eintragen (OpenWebUI kennt nur den Hinweis sk-…5e5e)
+  await p4.click('#k-paste-show');
+  await p4.fill('#k-key', 'sk-' + 'ab'.repeat(16)); await p4.click('#k-paste-go'); await p4.waitForTimeout(600);
+  check(/fehlt/.test(await p4.textContent('#k-acc-pill')) && await p4.isVisible('#k-key'), 'Fremder Schlüssel wird abgelehnt, Feld bleibt offen');
+  await p4.fill('#k-key', ' sk-' + '5e'.repeat(16) + ' '); await p4.click('#k-paste-go');
+  await p4.waitForFunction(() => /API-Schlüssel/.test(document.querySelector('#k-acc-pill').textContent), null, {timeout: 8000}).catch(() => {});
+  check(/API-Schlüssel/.test(await p4.textContent('#k-acc-pill')), 'Eigener Schlüssel angenommen');
   await ctx4.close();
 
   // Mit dem Hub-Passwort angemeldet (Browser schickt es weiter): Konto-Anmeldung geht vor, Abmelden führt zurück

@@ -32,7 +32,9 @@ USERS = {"alice@x.de": ("a-pass", "u-alice", "user", "Alice"),
          "dora@x.de": ("d-pass", "u-dora", "user", "Dora"),      # mit MFA
          "eve@x.de": ("e-pass", "u-eve", "user", "Eve")}         # MFA verlangt, aber nicht eingerichtet
 MFA_CODES = {"u-dora": "654321"}
-KEYS = {"sk-new-u-alice": "u-alice", "sk-bob-own-key": "u-bob", "sk-new-u-admin": "u-admin"}
+# je Konto genau ein API-Schlüssel (wie OpenWebUI); Bob hat seinen selbst angelegt, darf aber keinen neuen erzeugen
+KEY_OF = {"u-alice": "sk-" + "a1" * 16, "u-bob": "sk-" + "b2" * 16, "u-admin": "sk-" + "c3" * 16}
+KEYS = {v: k for k, v in KEY_OF.items()}
 seen = []
 
 
@@ -63,10 +65,18 @@ def owui(request: httpx.Request) -> httpx.Response:
         uid = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==")).get("id")
         if uid == "u-bob":
             return httpx.Response(403, json={"detail": "API keys disabled"})
-        return httpx.Response(200, json={"api_key": "sk-new-" + uid})
-    if path == "/api/v1/auths/":
-        uid = KEYS.get(auth[7:])
-        return httpx.Response(200, json={"id": uid}) if uid else httpx.Response(401)
+        return httpx.Response(200, json={"api_key": KEY_OF[uid]})
+    if path == "/api/v1/auths/api_key" and request.method == "GET":   # nur der Hinweis, nie der Schlüssel
+        if auth.startswith("Bearer sk-"):
+            return httpx.Response(403)
+        uid = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==")).get("id")
+        k = KEY_OF.get(uid)
+        return httpx.Response(200, json={"api_key": f"{k[:3]}…{k[-4:]}" if k else None})
+    if path == "/api/v1/auths/":   # wie OpenWebUI: nur Sitzungen, keine API-Schlüssel
+        if auth.startswith("Bearer sk-") or not auth:
+            return httpx.Response(403, json={"detail": "A human session is required."})
+        uid = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==")).get("id")
+        return httpx.Response(200, json={"id": uid})
     if path == "/api/v1/notifications/inbox":
         uid = KEYS.get(auth[7:])
         if not uid:
@@ -80,6 +90,8 @@ def owui(request: httpx.Request) -> httpx.Response:
         seen.append(("read", path, auth))
         return httpx.Response(200, json={})
     if path == "/api/models":
+        if auth.startswith("Bearer sk-") and auth[7:] not in KEYS:
+            return httpx.Response(401, json={"detail": "Not authenticated"})
         seen.append(auth)
         body = json.dumps({"data": []}).encode()   # wie ein echter Server: als Strom (der Hub reicht ihn durch)
         return httpx.Response(200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(body))
@@ -162,7 +174,7 @@ class AccountsTest(unittest.TestCase):
         sid = c.cookies.get(acc_mod.SESSION_COOKIE)
         c.post("/api/me/access", headers=H, json={"mode": "create"})
         raw = (self.tmp / "settings" / "users.json").read_text() + (self.tmp / "settings" / "sessions.json").read_text()
-        self.assertNotIn("sk-new-u-alice", raw)   # verschlüsselt
+        self.assertNotIn(KEY_OF["u-alice"], raw)   # verschlüsselt
         self.assertNotIn("a-pass", raw)           # Passwort nie gespeichert
         self.assertNotIn(sid, raw)                # Sitzung nur als Hash
         self.assertNotIn("a-pass", (self.tmp / "settings" / "audit.log").read_text())
@@ -199,7 +211,7 @@ class AccountsTest(unittest.TestCase):
         # Gerät ohne X-OWUI-Ink (kein Browser) geht über den Hub mit Alices Schlüssel
         r = self.c.get("/api/device/owui/api/models", headers={"Authorization": "Bearer " + tok})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(seen[-1], "Bearer sk-new-u-alice")
+        self.assertEqual(seen[-1], "Bearer " + KEY_OF["u-alice"])
         # Hub-Seite (Sitzung) ohne Header: abgelehnt (Cross-Site)
         self.assertEqual(a.get("/api/device/owui/api/models").status_code, 403)
         # Bericht des Geräts landet bei Alice, nicht im alten gemeinsamen Bereich
@@ -232,10 +244,17 @@ class AccountsTest(unittest.TestCase):
         b = self.login("bob@x.de")
         r = b.post("/api/me/access", headers=H, json={"mode": "create"})
         self.assertEqual(r.status_code, 403)          # in OpenWebUI für Bob abgeschaltet
-        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": "sk-new-u-alice"})
-        self.assertEqual(r.status_code, 400)          # fremder Schlüssel
-        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": "sk-bob-own-key"})
-        self.assertEqual(r.status_code, 200, r.text)
+        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": KEY_OF["u-alice"]})
+        self.assertEqual(r.status_code, 400)          # fremder (gültiger) Schlüssel
+        self.assertIn("nicht der aktuelle API-Schlüssel", r.json()["detail"])
+        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": "sk-kurz"})
+        self.assertEqual(r.status_code, 400)
+        forged = "sk-" + "00" * 14 + KEY_OF["u-bob"][-4:]   # passt zum Hinweis, OpenWebUI lehnt ihn ab
+        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": forged})
+        self.assertIn("nimmt den Schlüssel nicht an", r.json()["detail"])
+        r = b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": " " + KEY_OF["u-bob"] + "\n"})
+        self.assertEqual(r.status_code, 200, r.text)  # Leerzeichen vom Kopieren stören nicht
+        self.assertEqual(b.get("/api/me").json()["user"]["access"], "api_key")
         r = b.post("/api/me/access", headers=H, json={"mode": "token"})
         u = r.json()["user"]
         self.assertEqual(u["access"], "token")
@@ -262,7 +281,7 @@ class AccountsTest(unittest.TestCase):
         self.assertTrue(r.json()["personal"])
         self.assertIn("kein OpenWebUI-Zugang", b.get("/api/inbox").json()["error"])
         self.assertEqual(b.post("/api/inbox/poll", headers=H).status_code, 409)
-        b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": "sk-bob-own-key"})
+        self.assertEqual(b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": KEY_OF["u-bob"]}).status_code, 200)
         import asyncio
         real = httpx.AsyncClient
         httpx.AsyncClient = lambda *a, **k: real(transport=httpx.MockTransport(owui))
@@ -279,12 +298,13 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual([i["text"] for i in d.get("/api/device/inbox", headers=dev).json()["items"]], ["Nur für Alice"])
         self.assertEqual(d.post("/api/device/inbox/n:n-u-bob/read", headers=dev).status_code, 404)   # nicht ihre
         self.assertEqual(d.post("/api/device/inbox/n:n-u-alice/read", headers=dev).status_code, 200)
-        self.assertIn(("read", "/api/v1/notifications/inbox/n-u-alice", "Bearer sk-new-u-alice"), seen)
+        self.assertIn(("read", "/api/v1/notifications/inbox/n-u-alice", "Bearer " + KEY_OF["u-alice"]), seen)
         self.assertFalse(b.get("/api/device/inbox", headers=H).json()["items"][0]["read"])
         # Einstellungen sind je Person
         a.put("/api/inbox/settings", headers=H, json={"automations": False, "channels": True, "inbox": True})
         self.assertFalse(a.get("/api/inbox").json()["settings"]["automations"])
         self.assertTrue(b.get("/api/inbox").json()["settings"]["automations"])
+        self.assertEqual(main._user_inbox("u-alice").me, "u-alice")   # eigene Kanal-Nachrichten erkennt der Hub
 
     def test_old_pairing_page_with_accounts(self):
         a = self.login("alice@x.de")

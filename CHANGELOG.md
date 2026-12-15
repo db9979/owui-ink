@@ -2,6 +2,21 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.30.2] – 2026-12-15
+
+## [0.30.2] – 2026-12-15
+
+### Behoben
+- **„Eigenen Schlüssel eintragen“ wurde immer abgelehnt.** Die aktuelle OpenWebUI beantwortet `GET /api/v1/auths/` nur
+  noch für Anmelde-Sitzungen, nicht für API-Schlüssel. Der Hub prüft den Schlüssel jetzt anders:
+  - **Abgleich:** mit dem Hinweis auf den Kontoschlüssel (`GET /api/v1/auths/api_key` mit der Sitzung).
+  - **Probe:** ein Abruf der Modelle mit dem Schlüssel.
+  - **Fehlermeldungen:** einzeln, z. B. „nicht der aktuelle Schlüssel“, „OpenWebUI nimmt ihn nicht an“, „neu anmelden“.
+  - **Kopieren:** Leerzeichen vom Kopieren stören nicht. Bei einem Fehler bleibt das Feld offen.
+- **Mitteilungen je Person:** Eigene Kanal-Nachrichten erscheinen nicht mehr als Mitteilung. Der Hub kennt die
+  eigene ID jetzt aus dem Konto, statt sie über den API-Schlüssel zu erfragen.
+- **Mock-OpenWebUI:** verhält sich hier wie die echte (`/api/v1/auths/` lehnt API-Schlüssel ab).
+
 ## [0.30.1] – 2026-12-15
 
 ## [0.30.1] – 2026-12-15

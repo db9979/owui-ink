@@ -1038,8 +1038,8 @@ function kshow() {
 }
 async function kload() { try { ME = await api('/api/me'); kshow(); devlist(); } catch (e) { /* abgemeldet */ } }
 async function kaccess(body, msg) {
-  try { const r = await api('/api/me/access', {method: 'POST', body}); ME.user = r.user; kshow(); toast(msg); }
-  catch (e) { toast(e.message || 'Hat nicht geklappt.', true); }
+  try { const r = await api('/api/me/access', {method: 'POST', body}); ME.user = r.user; kshow(); toast(msg); return true; }
+  catch (e) { toast(e.message || 'Hat nicht geklappt.', true); return false; }
 }
 $('k-create').onclick = async () => {
   if (!await ask({title: 'API-Schlüssel anlegen?', text: 'OpenWebUI erzeugt einen neuen API-Schlüssel für dein Konto. Hast du dort schon einen, wird er ersetzt – Programme, die ihn nutzen, brauchen dann den neuen. Der neue bleibt verschlüsselt im Hub.', ok: 'Anlegen'})) return;
@@ -1047,7 +1047,10 @@ $('k-create').onclick = async () => {
 };
 $('k-token').onclick = () => kaccess({mode: 'token'}, 'Zugang über deine Anmeldung eingerichtet.');
 $('k-paste-show').onclick = () => { $('k-paste').hidden = !$('k-paste').hidden; if (!$('k-paste').hidden) $('k-key').focus(); };
-$('k-paste-go').onclick = async () => { await kaccess({mode: 'paste', api_key: $('k-key').value}, 'Schlüssel geprüft und gespeichert.'); $('k-key').value = ''; $('k-paste').hidden = true; };
+$('k-paste-go').onclick = async () => {
+  // bei einem Fehler bleibt das Feld offen, damit man den Schlüssel korrigieren kann
+  if (await kaccess({mode: 'paste', api_key: $('k-key').value}, 'Schlüssel geprüft und gespeichert.')) { $('k-key').value = ''; $('k-paste').hidden = true; }
+};
 $('k-drop').onclick = async () => {
   if (!await ask({title: 'Zugang entfernen?', text: 'Deine Geräte kommen dann nicht mehr an OpenWebUI, bis du wieder einen Zugang einrichtest. In OpenWebUI bleibt dein Schlüssel bestehen.', ok: 'Entfernen', danger: true})) return;
   try { ME.user = (await api('/api/me/access', {method: 'DELETE'})).user; kshow(); } catch (e) { toast(e.message, true); }

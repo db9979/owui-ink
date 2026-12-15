@@ -313,15 +313,36 @@ class Accounts:
                 return 502, {"detail": "OpenWebUI hat keinen Schlüssel erzeugt."}
             self._save_user(uid, {"cred": self.seal(key), "cred_kind": "api_key", "cred_exp": 0})
         elif mode == "paste":
-            key = api_key.strip()
-            if not re.fullmatch(r"sk-[A-Za-z0-9_-]{8,200}", key):
+            key = re.sub(r"\s+", "", api_key or "")
+            if not re.fullmatch(r"sk-[A-Za-z0-9_-]{20,200}", key):
                 return 400, {"detail": "Das sieht nicht wie ein OpenWebUI-API-Schlüssel aus (sk-…)."}
+            if not jwt:
+                return 401, {"detail": "Bitte neu anmelden."}
             try:
-                r = await client.get(f"{self.owui_url}/api/v1/auths/", headers={"Authorization": f"Bearer {key}"}, timeout=15)
-            except httpx.HTTPError:
+                # Wem gehört der Schlüssel? /api/v1/auths/ nimmt keine API-Schlüssel mehr an (nur Sitzungen).
+                # OpenWebUI kennt je Konto genau einen Schlüssel und zeigt davon einen Hinweis (sk-…abcd).
+                h = await client.get(f"{self.owui_url}/api/v1/auths/api_key",
+                                     headers={"Authorization": f"Bearer {jwt}"}, timeout=15)
+                if h.status_code == 401:
+                    return 401, {"detail": "Bitte neu anmelden."}
+                if h.status_code == 403:
+                    return 403, {"detail": "API-Schlüssel sind in OpenWebUI für dein Konto nicht erlaubt. "
+                                           "Nimm stattdessen „Anmeldung nutzen“ oder bitte den Admin, sie freizugeben."}
+                hint = str(((h.json() if h.status_code == 200 else {}) or {}).get("api_key") or "")
+                if not hint:
+                    return 400, {"detail": "Für dein Konto ist in OpenWebUI kein API-Schlüssel angelegt. "
+                                           "Hier „Schlüssel anlegen“ wählen oder ihn in OpenWebUI erzeugen."}
+                if not hmac.compare_digest(hint.encode(), f"{key[:3]}…{key[-4:]}".encode()):
+                    return 400, {"detail": "Das ist nicht der aktuelle API-Schlüssel deines Kontos. In OpenWebUI unter "
+                                           "Einstellungen → Konto nachsehen oder hier „Schlüssel anlegen“ wählen."}
+                m = await client.get(f"{self.owui_url}/api/models", headers={"Authorization": f"Bearer {key}"}, timeout=15)
+            except (httpx.HTTPError, ValueError):
                 return 502, {"detail": "OpenWebUI ist nicht erreichbar."}
-            if r.status_code != 200 or str((r.json() or {}).get("id")) != uid:
-                return 400, {"detail": "Der Schlüssel gehört nicht zu deinem Konto oder ist ungültig."}
+            if m.status_code in (401, 403):
+                return 400, {"detail": "OpenWebUI nimmt den Schlüssel nicht an (API-Schlüssel ausgeschaltet oder "
+                                       "auf bestimmte Endpunkte beschränkt)."}
+            if m.status_code != 200:
+                return 502, {"detail": f"OpenWebUI hat den Schlüssel nicht bestätigt ({m.status_code})."}
             self._save_user(uid, {"cred": self.seal(key), "cred_kind": "api_key", "cred_exp": 0})
         elif mode == "token":
             if not jwt:

@@ -1938,6 +1938,7 @@ def _user_inbox(uid: str) -> Inbox:
     box = _inbox_state["users"].get(uid)
     if box is None:
         box = _inbox_state["users"][uid] = Inbox(accounts.dir.parent, hashlib.sha256(("inbox:" + uid).encode()).hexdigest()[:16])
+        box.me = uid   # bekannt; /api/v1/auths/ beantwortet API-Schlüssel nicht mehr
     return box
 
 
