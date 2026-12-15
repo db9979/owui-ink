@@ -184,6 +184,7 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   check(/liegt nicht am Auftrag/.test(await page.textContent('#wdetail .env-error').catch(() => '')), 'Umgebungsfehler wird als solcher erklärt');
   // Planmodus: erst Plan, nichts geändert; Plan ändern; dann umsetzen bis „bereit“
   const firstTask = await page.evaluate(() => wsel);
+  await page.evaluate(() => { location.hash = '#werkstatt'; }); await page.waitForTimeout(300);
   await page.check('#wplan');
   await page.fill('#wtext', 'Ändere den Hinweis Halten zum Sprechen');
   await page.click('#wgo');
@@ -203,7 +204,23 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.waitForFunction(() => /bereit/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || '') && !/Plan/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), null, {timeout: 30000}).catch(() => {});
   check(/^bereit$/.test((await page.textContent('#wdetail .wd-head .pill')).trim()), 'Nach „Plan umsetzen“ bis „bereit“');
   check(await page.isVisible('#wdetail details.bubble.plan'), 'Freigegebener Plan bleibt im Gespräch');
-  await page.uncheck('#wplan');
+  await page.evaluate(() => { document.querySelector('#wplan').checked = false; });
+  // Liste als eigene Ansicht: volle Breite, Gruppen, Filter, Adresse #werkstatt/<id>
+  check(/^#werkstatt\/\d+$/.test(await page.evaluate(() => location.hash)), 'Auftrag hat eigene Adresse #werkstatt/<id>');
+  check(!(await page.isVisible('.werk-list')), 'Auftrag ersetzt die Liste');
+  await page.goBack(); await page.waitForTimeout(400);
+  check(await page.isVisible('.werk-list') && !(await page.isVisible('#wdetail')), 'Zurück-Taste führt zur Liste');
+  check(await page.evaluate(() => document.querySelector('#wtasks').getBoundingClientRect().width > 900), 'Liste nutzt die Breite');
+  check(await page.evaluate(() => { const l = document.querySelector('.wnew-bar .check'); return l.getBoundingClientRect().height <= 30; }), '„Erst planen“ in einer Zeile');
+  check(await page.evaluate(() => [...document.querySelectorAll('#wtasks .wrow .title')].filter((t) => t.offsetParent).every((t) => t.scrollWidth <= t.clientWidth + 1)), 'Titel nicht abgeschnitten');
+  check(/braucht dich/i.test(await page.$$eval('#wtasks .wgroup h3', (l) => l.map((x) => x.textContent).join('|'))), 'Gruppe „Braucht dich“');
+  await page.click('#wfilt button[data-f="offen"]');
+  check(await page.evaluate(() => [...document.querySelectorAll('#wtasks .wrow .pill')].every((p) => !/übernommen|verworfen|fehlgeschlagen/.test(p.textContent))), 'Filter „Offen“');
+  await page.click('#wfilt button[data-f="alle"]');
+  await page.reload(); await page.waitForTimeout(800);
+  await page.evaluate((id) => { location.hash = '#werkstatt/' + id; }, firstTask);
+  await page.reload(); await page.waitForTimeout(1200);
+  check(await page.evaluate((id) => wsel === String(id) && document.querySelector('#wdetail').offsetParent !== null, firstTask), 'Neu laden mit #werkstatt/<id> öffnet den Auftrag');
   await page.evaluate((id) => wopen(id), firstTask);
   await page.waitForFunction((id) => wsel === id && /bereit/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), firstTask, {timeout: 8000}).catch(() => {});
   // Breiter Bildschirm: Werkstatt nutzt die ganze Breite
@@ -219,6 +236,13 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.click('#dlg-ok');
   await page.waitForFunction(() => /übernommen/.test(document.querySelector('#wdetail .wd-head .pill')?.textContent || ''), null, {timeout: 20000}).catch(() => {});
   check(/übernommen/.test(await page.textContent('#wdetail .wd-head .pill')), 'Auftrag übernommen');
+  // Liste: Erledigte als eingeklappte Gruppe, Filter „Erledigt“
+  await page.click('#wdetail .wback'); await page.waitForTimeout(400);
+  check(await page.evaluate(() => { const d = document.querySelector('#wtasks details.wdone'); return d && !d.open; }), 'Erledigte eingeklappt');
+  await shot('ui_werkstatt_liste');
+  await page.click('#wfilt button[data-f="erledigt"]');
+  check(await page.evaluate(() => { const p = [...document.querySelectorAll('#wtasks .wrow .pill')]; return p.length > 0 && p.every((x) => /übernommen|verworfen/.test(x.textContent)); }), 'Filter „Erledigt“');
+  await page.click('#wfilt button[data-f="alle"]');
 
   // Inhalte → Mitteilungen: Kanäle aus OpenWebUI, Auswahl speichern, Abruf
   await page.goto(base + '#inhalte/mitteilungen'); await page.waitForTimeout(800);
@@ -255,11 +279,11 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.goto(base + '#werkstatt'); await page.reload(); await page.waitForTimeout(1000);
   const bar = await page.locator('aside.side').boundingBox();
   check(bar && bar.y > 700, 'Handy: Navigation als Leiste unten');
-  await page.click('#wtasks .item');
+  await page.click('#wtasks .item >> visible=true');
   await page.waitForSelector('#wdetail .wback');
   check(!(await page.isVisible('.werk-list')), 'Handy: Detail ersetzt die Liste');
   await shot('ui_handy_werkstatt');
-  await page.click('#wdetail .wback');
+  await page.click('#wdetail .wback'); await page.waitForTimeout(300);
   check(await page.isVisible('.werk-list'), 'Handy: „← Aufträge“ zurück zur Liste');
 
   // Saubere Seite

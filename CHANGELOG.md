@@ -2,6 +2,17 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.21.1] – 2026-12-15
+
+### Geändert
+- **Hub → Werkstatt neu angeordnet:** Die Liste und ein Auftrag erscheinen nicht mehr nebeneinander. Jede Ansicht nutzt die volle Breite für sich.
+  - **Neuer Auftrag:** eine breite Eingabe oben. „Erst planen“, „Strg+Enter“ und „Auftrag geben“ stehen in einer Zeile.
+  - **Aufträge:** Die Liste ist gruppiert in **Braucht dich** (bereit, Plan bereit), **Läuft**, **Fehlgeschlagen** und **Erledigt**. „Erledigt“ ist eingeklappt.
+  - **Filter:** Alle · Offen · Fehler · Erledigt, jeweils mit Anzahl. Die Wahl bleibt gespeichert.
+  - **Zeilen:** Titel stehen in voller Länge mit fester Nummernspalte. Am Handy steht der Status unter dem Titel.
+  - **Ein Auftrag:** Er öffnet als eigene Ansicht unter `#werkstatt/<id>`. Zurück-Taste und Neu laden funktionieren, „← Aufträge“ führt zur Liste.
+  - **Übersicht:** Die Kachel springt direkt zum aktiven Auftrag. Der Punkt in der Navigation zeigt auch einen wartenden Plan an.
+
 ## [0.21.0] – 2026-12-15
 
 ### Neu

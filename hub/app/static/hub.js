@@ -563,21 +563,71 @@ async function wload() {
   setPill($('o-werk-pill'), running.length ? 'busy ink' : ready.length ? 'ok' : '', running.length ? 'arbeitet' : ready.length ? 'bereit' : 'ruhig');
   $('o-werk').textContent = running.length ? '#' + running[0].id + ' ' + running[0].title : ready.length ? ready.length + ' zum Übernehmen' : d.tasks.length + ' Aufträge';
   $('o-werk-sub').textContent = running.length ? running[0].detail || '' : ready.length ? 'Geprüft, wartet auf „Übernehmen“.' : planned.length ? planned.length + ' Plan wartet auf „Plan umsetzen“.' : 'Neuen Auftrag geben.';
+  const active = running[0] || ready[0] || planned[0];
+  $('o-werk-tile').href = active ? '#werkstatt/' + active.id : '#werkstatt';
   const dot = document.querySelector('#nav a[data-s="werkstatt"] .dot');
-  if (ready.length && !dot) document.querySelector('#nav a[data-s="werkstatt"]').append(h('span', {class: 'dot', title: 'Auftrag bereit'}));
-  if (!ready.length && dot) dot.remove();
-  const list = $('wtasks'); list.textContent = '';
-  for (const t of d.tasks)
-    list.append(h('div', {class: 'item clickable' + (t.id === wsel ? ' sel' : ''), tabindex: 0, role: 'button',
-      onclick: () => wopen(t.id), onkeydown: (e) => { if (e.key === 'Enter') wopen(t.id); }},
-      h('div', {class: 'main'}, h('div', {class: 'title', text: '#' + t.id + ' ' + t.title}),
-        h('div', {class: 'meta clamp1'}, (t.updated ? ago(t.updated) : '') + (t.detail && t.state !== 'fehlgeschlagen' ? ' · ' + t.detail : ''))),
-      d.preview === t.id ? h('span', {class: 'badge', text: 'Vorschau'}) : null, wpill(t.state)));
-  if (!d.tasks.length) list.append(h('div', {class: 'empty'}, h('b', {text: 'Noch keine Aufträge'}), 'Beschreibe oben, was sich ändern soll.'));
+  if ((ready.length || planned.length) && !dot) document.querySelector('#nav a[data-s="werkstatt"]').append(h('span', {class: 'dot', title: 'Auftrag bereit'}));
+  if (!ready.length && !planned.length && dot) dot.remove();
+  wrenderList(d);
   if (wsel) wshow(await api('/api/werkstatt/tasks/' + wsel + '?log=200'));
 }
+// Liste: Gruppen (Braucht dich · Läuft · Fehlgeschlagen · Erledigt), Filter, Erledigte eingeklappt
+const WGROUPS = [['need', 'Braucht dich', ['bereit', 'geplant']], ['run', 'Läuft', ['wartet', 'arbeitet', 'prüft', 'übernimmt']],
+  ['fail', 'Fehlgeschlagen', ['fehlgeschlagen']], ['done', 'Erledigt', ['übernommen', 'verworfen']]];
+const WFILTERS = {alle: ['need', 'run', 'fail', 'done'], offen: ['need', 'run'], fehl: ['fail'], erledigt: ['done']};
+let wfilter = localStorage.getItem('owui.wfilter') || 'alle', wdoneOpen = false, wlistData = null;
+if (!WFILTERS[wfilter]) wfilter = 'alle';
+function wgroupOf(t) { return (WGROUPS.find(([, , st]) => st.includes(t.state)) || WGROUPS[3])[0]; }
+function wrow(t, preview) {
+  const meta = [t.updated ? ago(t.updated) : '', t.detail || ''].filter(Boolean).join(' · ');
+  return h('div', {class: 'item clickable wrow' + (t.id === wsel ? ' sel' : ''), tabindex: 0, role: 'button', title: t.title,
+    onclick: () => wopen(t.id), onkeydown: (e) => { if (e.key === 'Enter') wopen(t.id); }},
+    h('span', {class: 'wid', text: '#' + t.id}),
+    h('div', {class: 'main'}, h('div', {class: 'title', text: t.title}), meta ? h('div', {class: 'meta clamp1', text: meta}) : null),
+    preview === t.id ? h('span', {class: 'badge', text: 'Vorschau'}) : null, wpill(t.state));
+}
+function wrenderList(d) {
+  wlistData = d;
+  const by = {need: [], run: [], fail: [], done: []};
+  for (const t of d.tasks) by[wgroupOf(t)].push(t);
+  for (const b of document.querySelectorAll('#wfilt button')) {
+    const n = WFILTERS[b.dataset.f].reduce((a, g) => a + by[g].length, 0);
+    b.querySelector('small').textContent = n ? String(n) : '';
+    b.setAttribute('aria-selected', String(b.dataset.f === wfilter));
+    b.classList.toggle('on', b.dataset.f === wfilter);
+  }
+  const list = $('wtasks'); list.textContent = '';
+  if (!d.tasks.length) { list.append(h('div', {class: 'empty'}, h('b', {text: 'Noch keine Aufträge'}), 'Beschreibe oben, was sich ändern soll.')); return; }
+  let shown = 0;
+  for (const [key, name] of WGROUPS) {
+    const items = by[key];
+    if (!items.length || !WFILTERS[wfilter].includes(key)) continue;
+    shown += items.length;
+    const head = h('h3', {}, name, h('small', {text: String(items.length)}));
+    const rows = h('div', {class: 'list'}, items.map((t) => wrow(t, d.preview)));
+    if (key === 'done' && wfilter !== 'erledigt') {
+      const det = h('details', {class: 'wgroup wdone', 'data-g': key}, h('summary', {}, head), rows);
+      det.open = wdoneOpen;
+      det.addEventListener('toggle', () => { wdoneOpen = det.open; });
+      list.append(det);
+    } else list.append(h('section', {class: 'wgroup', 'data-g': key}, head, rows));
+  }
+  if (!shown) list.append(h('div', {class: 'empty'}, h('b', {text: 'Nichts in diesem Filter'}), 'Wähle oben einen anderen Filter.'));
+}
+for (const b of document.querySelectorAll('#wfilt button')) b.onclick = () => {
+  wfilter = b.dataset.f; localStorage.setItem('owui.wfilter', wfilter);
+  if (wlistData) wrenderList(wlistData);
+};
+// Auftrag als eigene Ansicht; Adresse #werkstatt/<id> (Zurück-Taste, Neu laden)
+function wclose() {
+  wsel = null; if (wes) { wes.close(); wes = null; }
+  $('wdetail').closest('.werk').classList.remove('detail-open');
+  $('wdetail').textContent = '';
+}
 function wopen(id) {
-  if (wsel !== id) { wdiff = null; wtab = 'gespraech'; wdraft = ''; }
+  id = String(id);
+  if (location.hash !== '#werkstatt/' + id) history.pushState(null, '', '#werkstatt/' + id);
+  if (wsel !== id) { wdiff = null; wtab = 'gespraech'; wdraft = ''; window.scrollTo(0, 0); }
   wsel = id; if (wes) wes.close();
   $('wdetail').closest('.werk').classList.add('detail-open');
   wes = new EventSource('/api/werkstatt/tasks/' + id + '/events');  // Browser schickt die Hub-Anmeldung mit
@@ -662,7 +712,7 @@ function wshow(t) {
   // Kopf: Titel, Status, Fortschritt, Aktionen
   const [cur, how] = wstep(t);
   el.append(h('div', {class: 'wd-head'},
-    h('button', {class: 'btn sm ghost wback', text: '← Aufträge', onclick: () => { wsel = null; if (wes) wes.close(); el.closest('.werk').classList.remove('detail-open'); wload(); }}),
+    h('button', {class: 'btn sm ghost wback', text: '← Aufträge', onclick: () => { location.hash = '#werkstatt'; }}),
     h('h2', {text: '#' + t.id + ' ' + t.title}), wpill(t.state)),
     h('ol', {class: 'wsteps' + (cur < 0 ? ' off' : '')}, WSTEPS.map((name, i) => h('li', {
       class: i < cur || (i === cur && how === 'done') ? 'done' : i === cur ? (how === 'err' ? 'err' : 'now') : '', text: name}))),
@@ -809,7 +859,11 @@ loaders['geraet/schnellstart'] = () => { if (!qloaded) qload(); };
 loaders.inhalte = () => { bload(); };
 loaders['inhalte/foto'] = photoQr;
 loaders['inhalte/mitteilungen'] = ibload;
-loaders.werkstatt = () => { wload(); };
+loaders.werkstatt = () => {
+  const id = location.hash.slice(1).split('/')[1];
+  if (id) { if (wsel !== id) wopen(id); else wload(); }
+  else { if (wsel) wclose(); wload(); }
+};
 loaders.einrichtung = () => { pload(); };
 loaders.system = () => {};
 check();

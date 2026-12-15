@@ -71,11 +71,28 @@ main.wide{max-width:none}  /* Werkstatt: ganze Fensterbreite */
 .qr svg,.qr img{width:100%;height:100%;display:block}
 
 /* Werkstatt */
-.werk{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:var(--gap);align-items:start}
-.werk>*{min-width:0}  /* lange Logzeilen dürfen die Spalte nicht verbreitern */
-.werk-list{display:flex;flex-direction:column;gap:var(--gap);position:sticky;top:24px}
+/* Eine Ansicht zur Zeit: Liste über die volle Breite oder ein Auftrag (#werkstatt/<id>) */
+.werk{min-width:0}
+#wver{margin-bottom:var(--gap)}
+.werk-list{display:flex;flex-direction:column;gap:var(--gap)}
 .werk-list .card + .card{margin-top:0}
-.werk-detail{min-height:300px}
+.werk-detail{min-height:300px;min-width:0}
+.werk.detail-open .werk-list{display:none}
+.werk:not(.detail-open) .werk-detail{display:none}
+.wnew-bar{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin-top:12px}
+.wnew-bar .check{white-space:nowrap}
+.wtasks-head{gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.wtasks-head h2{font-size:17px;margin:0}
+.wtasks-head .seg small{color:var(--faint);font-weight:500;margin-left:2px}
+.wtasks-head .seg small:empty{display:none}
+.wrow .wid{flex:none;width:46px;color:var(--muted);font-weight:600;font-variant-numeric:tabular-nums}
+.wrow .title{-webkit-line-clamp:1}
+.wrow .pill,.wrow .badge{flex:none;white-space:nowrap}
+details.wdone>summary{list-style:none;cursor:pointer}
+details.wdone>summary::-webkit-details-marker{display:none}
+details.wdone>summary h3::before{content:"▸";margin-right:2px}
+details.wdone[open]>summary h3::before{content:"▾"}
+.wd-pane .thread,.wd-pane .composer{max-width:980px;margin-left:auto;margin-right:auto}
 .wd-head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .wd-head h2{font-size:19px;flex:1;min-width:200px}
 .wd-actions{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 4px}
@@ -147,7 +164,7 @@ main.wide{max-width:none}  /* Werkstatt: ganze Fensterbreite */
 .diff pre{margin:0;overflow:auto;max-height:max(400px,calc(100vh - 320px))}
 .diff pre span{display:block;padding:0 14px;white-space:pre}
 .diff .a{background:var(--add)}.diff .d{background:var(--del)}.diff .h{color:var(--muted);background:#FAFAF7}
-.wback{display:none}
+.wd-head .wback{flex-basis:100%;justify-content:flex-start;margin:-6px 0 0 -8px;width:auto}
 
 /* Einrichtung */
 .steps{display:flex;flex-direction:column;gap:0;padding:8px 22px}
@@ -178,17 +195,20 @@ main.wide{max-width:none}  /* Werkstatt: ganze Fensterbreite */
   #nav a .dot{position:absolute;top:6px;left:calc(50% + 8px);margin:0}
   .page-head .seg{width:100%}
   .page-head .seg button{flex:1;padding:0 6px;font-size:13px;white-space:nowrap}
-  .wd-head .wback{flex-basis:100%;justify-content:flex-start;margin:-4px 0 0 -8px;width:auto}
   main{padding:20px 16px 110px}
   .page-head h1{font-size:24px}
   .card{padding:16px}
-  .werk{grid-template-columns:1fr}
+  .wrow{display:grid;grid-template-columns:34px minmax(0,1fr) auto;column-gap:10px;row-gap:6px;align-items:start}
+  .wrow .wid{grid-row:1/3;grid-column:1;padding-top:1px}
+  .wrow .main{grid-row:1;grid-column:2/4}
+  .wrow .badge,.wrow .pill{grid-row:2;justify-self:start}
+  .wrow .title{-webkit-line-clamp:2}
+  .wrow .wid{width:34px}
+  .wkbd{display:none}
+  .wtasks-head .seg{width:100%}
+  .wtasks-head .seg button{flex:1;padding:0 4px;font-size:12.5px}
   .wsteps li{font-size:11px}
   .bubble{max-width:94%}
-  .werk.detail-open .werk-list{display:none}
-  .werk:not(.detail-open) .werk-detail{display:none}
-  .werk-detail,.werk-list{position:static}
-  .wback{display:inline-flex}
   .toasts{bottom:84px;right:12px;left:12px;max-width:none}
   .savebar{bottom:76px}
   .paircode .code{font-size:32px}
