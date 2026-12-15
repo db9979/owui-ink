@@ -22,8 +22,9 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/401|403|404/.test(m.text())) errors.push(m.text()); });   // 404: keine Werkstatt im Test
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|403|404|429/.test(m.text())) errors.push(m.text()); });   // 404: keine Werkstatt im Test
   const shot = async (name) => { if (out) await page.screenshot({path: `${out}/${name}.png`, fullPage: true}); };
+  const shot2 = async (pg, name) => { if (out) await pg.screenshot({path: `${out}/${name}.png`}); };
   const toast = async (re) => {
     try { await page.waitForFunction((src) => [...document.querySelectorAll('.toast')].some((t) => new RegExp(src).test(t.textContent)), re.source, {timeout: 8000}); return true; }
     catch (e) { return false; }
@@ -106,6 +107,30 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(await page.isVisible('#nav a[data-s="system"]'), 'Admin sieht System');
   const devs = await page.evaluate(async () => (await (await fetch('/api/devices', {headers: {'X-OWUI-Ink': '1'}})).json()).devices.map((d) => d.name));
   check(!devs.includes('Küche'), `Admin sieht Bens Gerät nicht (${devs.join(', ')})`);
+
+  // Fremder Browser: 5 falsche Anmeldungen sperren die Adresse; Annas Sitzung läuft weiter, sie gibt frei
+  const ctx2 = await browser.newContext({viewport: {width: 1280, height: 900}});
+  const p2 = await ctx2.newPage();
+  await p2.goto(base); await p2.waitForSelector('#login:not([hidden])');
+  for (let i = 0; i < 5; i++) {
+    await p2.fill('#l-email', 'fremd@mock.test'); await p2.fill('#l-pass', 'falsch' + i); await p2.click('#l-go');
+    await p2.waitForSelector('#l-err:not([hidden])'); await p2.waitForTimeout(150);
+  }
+  check(/Gesperrt für noch 60 Minuten/.test(await p2.textContent('#l-err')), 'Nach 5 Fehlanmeldungen gesperrt: ' + (await p2.textContent('#l-err')));
+  await p2.fill('#l-email', 'ben@mock.test'); await p2.fill('#l-pass', 'mock-pass'); await p2.click('#l-go'); await p2.waitForTimeout(400);
+  check(await p2.isVisible('#login'), 'Auch mit richtigem Passwort gesperrt');
+  await shot2(p2, 'acc_gesperrt');
+  await page.click('#nav a[data-s="system"]');
+  await page.waitForSelector('#sec-list .item .title');
+  check(/127\.0\.0\.1/.test(await page.textContent('#sec-list')), 'Admin sieht die gesperrte Adresse');
+  check(/falsche Anmeldung/.test(await page.textContent('#sec-list')), 'mit Grund');
+  await shot('acc_sperre');
+  await page.click('#sec-list .item button');
+  check(await toast(/freigegeben/), 'Admin gibt die Adresse frei');
+  await p2.fill('#l-pass', 'mock-pass'); await p2.click('#l-go');
+  await p2.waitForSelector('#login', {state: 'hidden', timeout: 8000}).catch(() => {});
+  check(!(await p2.isVisible('#login')), 'Danach klappt die Anmeldung');
+  await ctx2.close();
 
   check(errors.length === 0, 'keine Fehler in der Konsole' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   await browser.close();

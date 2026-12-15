@@ -60,7 +60,11 @@ OpenWebUI gilt im Hub ab der nächsten Anmeldung.
 ## Sicherheit
 
 - **Passwort:** geht nur zur Anmeldung an OpenWebUI und wird weder gespeichert noch protokolliert. Fehlversuche sind
-  begrenzt: 5 je E-Mail und je Adresse in 15 Minuten.
+  begrenzt: 5 je E-Mail in 15 Minuten.
+- **IP-Sperre:** Nach 5 Fehlanmeldungen in 15 Minuten wird die Adresse gesperrt, für 60 Minuten
+  (`OWUI_INK_BLOCK_MINUTES`). Als Fehlanmeldung zählen ein falsches Hub-Passwort, eine falsche OpenWebUI-Anmeldung und
+  ein falscher Kopplungscode. Die Sperre gilt für den ganzen Hub und übersteht einen Neustart. Siehe
+  [IP-Sperre](portainer.md#ip-sperre-nach-fehlanmeldungen).
 - **OpenWebUI-Zugang:** liegt verschlüsselt (Fernet) in `settings/users.json` und verlässt den Hub nie. Das Gerät
   bekommt nur ein eigenes Hub-Token. Über den Hub erreicht es nur die freigegebenen OpenWebUI-Pfade. Löschen ist dabei
   nur für einzelne Chats und Notizen möglich.
@@ -73,7 +77,7 @@ OpenWebUI gilt im Hub ab der nächsten Anmeldung.
   - Das Gerät fragt mit einem eigenen geheimen Schlüssel nach, nicht mit dem angezeigten Code.
   - **Nur Codes vom eigenen Gerät eingeben.** Wer einen fremden Code bestätigt, gibt dem fremden Gerät Zugang zu den
     eigenen Chats.
-- **Protokoll:** `settings/audit.log` hält Anmeldungen, Fehlversuche, Kopplungen, Entfernen und geänderte Zugänge fest
+- **Protokoll:** `settings/audit.log` hält Anmeldungen, Fehlversuche, Sperren, Kopplungen, Entfernen und geänderte Zugänge fest
   (ohne Geheimnisse).
 - **Gerät verloren:** Im Hub entfernen. Das Gerät hat keinen OpenWebUI-Schlüssel, der weiter gälte.
 

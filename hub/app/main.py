@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .accounts import SESSION_COOKIE, SESSION_TTL_S, Accounts
 from .inbox import Inbox
+from .ipblock import FAIL_MAX, IpBlock, block_minutes
 from .selftest import measure_speed, run_checks
 
 def _read_version() -> str:
@@ -132,7 +133,20 @@ accounts = Accounts(DATA_DIR, OWUI_URL) if ACCOUNTS_ON else None
 ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login")   # Kopplung: start, poll (alter Weg: 410)
 # Nur für Admins (Hub-Passwort oder OpenWebUI-Admin); Geräte nur, wenn sie einem Admin gehören
 ADMIN_PREFIXES = ("/api/status", "/api/update/", "/api/pair/code", "/api/pair/devices", "/api/selftest",
-                  "/api/werkstatt/", "/vorschau", "/api/inbox")
+                  "/api/werkstatt/", "/vorschau", "/api/inbox", "/api/security/")
+
+# IP-Sperre nach 5 Fehlanmeldungen (ipblock.py); gilt mit und ohne Konten
+ipblock = IpBlock(DATA_DIR)
+BLOCK_OPEN = ("/health", "/api/ota/")   # bleibt erreichbar: Gesundheitsprüfung und Firmware-Updates
+
+
+def _block_log(ip: str, reason: str) -> None:
+    if accounts is not None:
+        accounts.audit("ip-blocked", ip=ip, reason=reason)
+    print(f"[hub] Adresse {ip} gesperrt nach {reason}", flush=True)
+
+
+ipblock.on_block = _block_log
 
 
 def _authorized(header: str) -> bool:
@@ -223,9 +237,23 @@ def _who(request: Request) -> dict:
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     path = request.url.path
+    ip = _client_ip(request)
+    auth = request.headers.get("authorization", "")
+    left = ipblock.blocked(ip)
+    if left and not path.startswith(BLOCK_OPEN) and not _known_client(request):
+        if not path.startswith(("/api/", "/vorschau")):
+            mins = max(1, (left + 59) // 60)
+            return Response(f"<!doctype html><meta charset=utf-8><title>Gesperrt</title><body style='font-family:sans-serif;"
+                            f"max-width:32em;margin:15vh auto;padding:0 1em'><h1>Vorübergehend gesperrt</h1><p>Von dieser "
+                            f"Adresse kamen zu viele Fehlanmeldungen. Bitte in {mins} Minuten noch einmal versuchen.</p>",
+                            status_code=429, media_type="text/html", headers={"Retry-After": str(left)})
+        return _blocked_response(left)
+    if HUB_PASSWORD and auth.startswith("Basic ") and not _authorized(auth):
+        # falsches Hub-Passwort zählt als Fehlanmeldung
+        if ipblock.fail(ip, "Hub-Passwort"):
+            return _blocked_response(ipblock.blocked(ip))
     if accounts is None:
         if HUB_PASSWORD and not path.startswith(PUBLIC_PREFIXES):
-            auth = request.headers.get("authorization", "")
             if not _authorized(auth) and not _device_token_ok(auth, path):
                 return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="OWUI Ink Hub"'})
         request.state.who = _identify(request)
@@ -1565,6 +1593,7 @@ async def device_pair(request: Request):
         _pair["fails"] += 1
         if _pair["fails"] >= PAIR_MAX_FAILS:
             _pair["code"] = None
+        ipblock.fail(_client_ip(request), "Kopplungscode")
         raise HTTPException(403, "Kopplungscode falsch.")
     _pair["code"] = None  # nur einmal verwendbar
     name = str(body.get("name", "")).strip()[:60] or "OWUI Ink"
@@ -1596,7 +1625,23 @@ def _accounts_on() -> Accounts:
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "?"
+    """Echte Adresse, auch hinter dem Reverse-Proxy (X-Forwarded-For nur von vertrauenswürdigen Proxys)."""
+    return ipblock.client_ip(request.client.host if request.client else "?",
+                             request.headers.get("x-forwarded-for", ""))
+
+
+def _known_client(request: Request) -> bool:
+    """Gekoppeltes Gerät oder bestehende Sitzung: nicht ratbar, darf trotz Sperre weiter."""
+    if _token_device(request.headers.get("authorization", "")) is not None:
+        return True
+    return accounts is not None and accounts.session(request.cookies.get(SESSION_COOKIE, "")) is not None
+
+
+def _blocked_response(left: int) -> JSONResponse:
+    mins = max(1, (left + 59) // 60)
+    return JSONResponse({"detail": f"Zu viele Fehlanmeldungen von dieser Adresse. Gesperrt für noch {mins} Minuten.",
+                         "blocked": True, "retry_after": left},
+                        status_code=429, headers={"Retry-After": str(left)})
 
 
 def _secure(request: Request) -> bool:
@@ -1610,8 +1655,10 @@ async def auth_login(request: Request):
     body = await _json_body(request)
     if not isinstance(body, dict):
         raise HTTPException(400, "Kein gültiges JSON")
-    status, data = await acc.login(_owui_client(), str(body.get("email") or ""), str(body.get("password") or ""),
-                                   _client_ip(request))
+    ip = _client_ip(request)
+    status, data = await acc.login(_owui_client(), str(body.get("email") or ""), str(body.get("password") or ""), ip)
+    if status == 401 and ipblock.fail(ip, "OpenWebUI-Anmeldung"):
+        return _blocked_response(ipblock.blocked(ip))
     if status != 200:
         return JSONResponse(data, status_code=status)
     acc.refresh_token_access(data["user"]["id"], data["session"])
@@ -1712,7 +1759,26 @@ async def pair_approve(request: Request):
     if not isinstance(body, dict):
         raise HTTPException(400, "Kein gültiges JSON")
     status, data = acc.pair_approve(who["sid"], who["user"], str(body.get("code") or ""), str(body.get("name") or ""))
+    if status == 404:
+        ipblock.fail(_client_ip(request), "Kopplungscode")   # angemeldet: Sitzung läuft trotz Sperre weiter
     return JSONResponse(data, status_code=status)
+
+
+@app.get("/api/security/blocked")
+def security_blocked(request: Request):
+    """Gesperrte Adressen (nur Admins)."""
+    return {"blocked": ipblock.listing(), "your_ip": _client_ip(request), "max_fails": FAIL_MAX,
+            "minutes": block_minutes()}
+
+
+@app.delete("/api/security/blocked/{ip}")
+def security_unblock(ip: str, request: Request):
+    _require_header(request)
+    if not ipblock.unblock(ip):
+        raise HTTPException(404, "Diese Adresse ist nicht gesperrt")
+    if accounts is not None:
+        accounts.audit("ip-unblocked", ip=ip, by=_who(request).get("user") or "admin")
+    return {"ok": True}
 
 
 @app.delete("/api/devices/{device_id}")

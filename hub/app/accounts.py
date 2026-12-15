@@ -27,7 +27,7 @@ from cryptography.fernet import Fernet, InvalidToken
 SESSION_COOKIE = "owui_ink_session"
 SESSION_TTL_S = 30 * 86400
 LOGIN_WINDOW_S = 15 * 60
-LOGIN_MAX_FAILS = 5            # je E-Mail und je Adresse im Zeitfenster
+LOGIN_MAX_FAILS = 5            # je E-Mail im Zeitfenster (die Adresse sperrt ipblock.py)
 PAIR_TTL_S = 10 * 60
 PAIR_POLL_MIN_S = 2            # Gerät fragt höchstens so oft nach
 APPROVE_MAX_FAILS = 10         # falsche Codes je Sitzung im Zeitfenster
@@ -174,7 +174,7 @@ class Accounts:
         email = email.strip().lower()[:200]
         if not email or not password or len(password) > 1024:
             return 400, {"detail": "E-Mail und Passwort eingeben."}
-        if self.login_limit.blocked("e:" + email) or self.login_limit.blocked("ip:" + ip):
+        if self.login_limit.blocked("e:" + email):
             return 429, {"detail": "Zu viele Fehlversuche. Bitte in 15 Minuten noch einmal."}
         try:
             r = await client.post(f"{self.owui_url}/api/v1/auths/signin", json={"email": email, "password": password},
@@ -183,7 +183,6 @@ class Accounts:
             return 502, {"detail": "OpenWebUI ist nicht erreichbar."}
         if r.status_code != 200:
             self.login_limit.fail("e:" + email)
-            self.login_limit.fail("ip:" + ip)
             self.audit("login-failed", email=email, ip=ip)
             return 401, {"detail": "Anmeldung fehlgeschlagen. E-Mail oder Passwort stimmen nicht."}
         try:
@@ -197,7 +196,6 @@ class Accounts:
             self.audit("login-refused", user=uid, role=str(role))
             return 403, {"detail": "Dein OpenWebUI-Konto ist noch nicht freigeschaltet."}
         self.login_limit.reset("e:" + email)
-        self.login_limit.reset("ip:" + ip)
         self._save_user(uid, {"name": str(d.get("name") or "")[:80], "email": email, "role": role,
                               "last_login": int(time.time())})
         sid = secrets.token_urlsafe(32)

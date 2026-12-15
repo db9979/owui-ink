@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
+from app.ipblock import IpBlock  # noqa: E402
 
 ADMIN = {"Authorization": "Basic " + base64.b64encode(b"admin:geheim").decode(), "X-OWUI-Ink": "1"}
 DEV = {"X-OWUI-Ink": "1"}
@@ -25,6 +26,7 @@ class PairingTest(unittest.TestCase):
         main.HUB_PASSWORD, main.OWUI_URL, main.OWUI_API_KEY = "geheim", "http://open-webui:8080", "sk-test"
         self.c = TestClient(main.app)
         main._pair.update(code=None, expires=0, fails=0)
+        main.ipblock = IpBlock(Path(tempfile.mkdtemp()))   # frische Sperrliste je Test
 
     def tearDown(self):
         main.HUB_PASSWORD, main.OWUI_URL, main.OWUI_API_KEY = self.saved
@@ -73,6 +75,13 @@ class PairingTest(unittest.TestCase):
         wrong = "000000" if code != "000000" else "111111"
         for _ in range(main.PAIR_MAX_FAILS):
             self.assertEqual(self.c.post("/api/device/pair", headers=DEV, json={"code": wrong}).status_code, 403)
+        # nach 5 Fehlversuchen ist die Adresse gesperrt …
+        r = self.c.post("/api/device/pair", headers=DEV, json={"code": code})
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("Retry-After", r.headers)
+        self.assertEqual(self.c.get("/health").status_code, 200)   # Gesundheitsprüfung bleibt erreichbar
+        # … ein Admin hebt die Sperre auf; der Code ist trotzdem verbraucht
+        self.assertTrue(main.ipblock.unblock("testclient"))
         self.assertEqual(self.c.post("/api/device/pair", headers=DEV, json={"code": code}).status_code, 410)
 
     def test_expired(self):

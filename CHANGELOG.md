@@ -2,6 +2,26 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.28.0] – 2026-12-15
+
+## [0.28.0] – 2026-12-15
+
+### Sicherheit
+- **IP-Sperre nach 5 Fehlanmeldungen:** Nach 5 Fehlversuchen in 15 Minuten sperrt der Hub die Adresse für 60 Minuten
+  (`OWUI_INK_BLOCK_MINUTES`).
+  - **Was zählt:** falsches Hub-Passwort, falsche OpenWebUI-Anmeldung, falscher Kopplungscode.
+  - **Wie weit:** Die Sperre gilt für den ganzen Hub und übersteht einen Neustart.
+  - **Was weiterläuft:** Gekoppelte Geräte und angemeldete Sitzungen hinter derselben Adresse.
+- **Hub → System → Gesperrte Adressen:** zeigt die Sperren mit Grund und Uhrzeit. Ein Klick gibt eine Adresse frei.
+- **Echte Adresse hinter dem Reverse-Proxy:** `X-Forwarded-For` gilt nur von vertrauenswürdigen Proxys
+  (`OWUI_INK_TRUSTED_PROXIES`, Vorgabe: private Netze). Vorher sah der Hub hinter dem Proxy nur dessen Adresse.
+- **Erfolgreiche Anmeldung setzt den Adresszähler nicht mehr zurück.** Ein Angreifer mit einem eigenen Konto kann so
+  nicht zwischen Rateversuchen zurücksetzen.
+
+### Intern
+- `hub/app/ipblock.py`, Endpunkte `GET/DELETE /api/security/blocked`, Tests `hub/tests/test_ipblock.py`, Sperre im
+  Ablauf von `ui_accounts.cjs`.
+
 ## [0.27.0] – 2026-12-15
 
 ## [0.27.0] – 2026-12-15

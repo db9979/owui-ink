@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import accounts as acc_mod  # noqa: E402
 from app import main  # noqa: E402
+from app.ipblock import IpBlock  # noqa: E402
 
 H = {"X-OWUI-Ink": "1"}
 
@@ -64,6 +65,8 @@ class AccountsTest(unittest.TestCase):
         main.OWUI_URL = "http://owui.test"
         main.HUB_PASSWORD = ""
         main.accounts = acc_mod.Accounts(self.tmp, "http://owui.test")
+        self.saved_block = main.ipblock
+        main.ipblock = IpBlock(self.tmp)
         client = httpx.AsyncClient(transport=httpx.MockTransport(owui))
         main._owui_client = lambda: client
         main.DEVICES_FILE = self.tmp / "settings" / "devices.json"
@@ -76,6 +79,7 @@ class AccountsTest(unittest.TestCase):
         main.accounts, main.HUB_PASSWORD, main.OWUI_URL, main._owui_client, main.DEVICES_FILE = self.saved
         main._devices_cache["mtime"] = None
         acc_mod.PAIR_POLL_MIN_S = 2
+        main.ipblock = self.saved_block
 
     def login(self, email):
         c = TestClient(main.app)
@@ -215,6 +219,10 @@ class AccountsTest(unittest.TestCase):
             a.post("/api/pair/approve", headers=H, json={"code": "AAAA-AAAA"})
         r = a.post("/api/pair/approve", headers=H, json={"code": "AAAA-AAAA"})
         self.assertEqual(r.status_code, 429)
+        # die Adresse ist nach 5 falschen Codes gesperrt – die eigene Sitzung läuft weiter
+        self.assertEqual(self.c.post("/api/device/pair", headers=H, json={"code": "123456"}).status_code, 429)
+        self.assertEqual(a.get("/api/me").status_code, 200)
+        main.ipblock.unblock("testclient")
         self.assertEqual(self.c.post("/api/device/pair", headers=H, json={"code": "123456"}).status_code, 410)  # alter Weg aus
 
 

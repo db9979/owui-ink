@@ -12,6 +12,7 @@ import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
+from app.ipblock import IpBlock  # noqa: E402
 
 H = {"X-OWUI-Ink": "1"}
 
@@ -21,6 +22,7 @@ class WerkstattProxyTest(unittest.TestCase):
         self.saved = (main.WERKSTATT_URL, main.WERKSTATT_TOKEN, main.HUB_PASSWORD, main._device_client)
         main.WERKSTATT_URL, main.WERKSTATT_TOKEN, main.HUB_PASSWORD = "http://werkstatt.test", "wt", ""
         self.seen = []
+        main.ipblock = IpBlock(Path(tempfile.mkdtemp()))   # frische Sperrliste je Test
 
         def handler(req: httpx.Request):
             self.seen.append((req.method, req.url.path, dict(req.url.params), req.headers.get("authorization"),

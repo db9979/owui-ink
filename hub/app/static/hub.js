@@ -944,7 +944,28 @@ loaders.werkstatt = () => {
   else { if (wsel) wclose(); wload(); }
 };
 loaders.einrichtung = () => { pload(); };
-loaders.system = () => {};
+loaders.system = () => { secload(); };
+// ---------------------------------------------------------------- Gesperrte Adressen (nach Fehlanmeldungen)
+const REASONS = {'Hub-Passwort': 'falsches Hub-Passwort', 'OpenWebUI-Anmeldung': 'falsche Anmeldung', 'Kopplungscode': 'falsche Kopplungscodes'};
+async function secload() {
+  let d;
+  try { d = await api('/api/security/blocked'); } catch (e) { $('sec').hidden = true; return; }
+  $('sec').hidden = false;
+  $('sec-info').textContent = `Nach ${d.max_fails} Fehlanmeldungen in 15 Minuten wird die Adresse für ${d.minutes} Minuten gesperrt. Gekoppelte Geräte und angemeldete Sitzungen laufen weiter.`;
+  $('sec-me').textContent = 'Deine Adresse: ' + d.your_ip;
+  const box = $('sec-list'); box.textContent = '';
+  const fmt = (t) => new Date(t * 1000).toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
+  for (const e of d.blocked)
+    box.append(h('div', {class: 'item'},
+      h('div', {class: 'main'}, h('div', {class: 'title', text: e.ip}),
+        h('div', {class: 'meta', text: (REASONS[e.reason] || e.reason) + ' · gesperrt um ' + fmt(e.since) + ' bis ' + fmt(e.until)})),
+      h('button', {class: 'btn sm', text: 'Freigeben', onclick: async () => {
+        await api('/api/security/blocked/' + encodeURIComponent(e.ip), {method: 'DELETE'}).then(() => toast(e.ip + ' freigegeben'), (x) => toast(x.message, true));
+        secload();
+      }})));
+  if (!d.blocked.length) box.append(h('div', {class: 'empty'}, 'Keine Adresse gesperrt.'));
+}
+$('sec-reload').onclick = secload;
 // ---------------------------------------------------------------- Konten: Anmeldung, Zugang, Geräte koppeln
 function showLogin() {
   $('login').hidden = false; $('l-err').hidden = true;

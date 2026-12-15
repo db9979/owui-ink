@@ -37,6 +37,8 @@ Updates: Stack öffnen → **Pull and redeploy** (Häkchen *Re-pull image* setze
 | `OWUI_INK_HUB_PASSWORD` | dringend empfohlen | langes Passwort | Schützt die Hub-Oberfläche (Benutzername `admin`). Ohne Passwort kann jeder im Netz über den Hub mit deinem Schlüssel Anfragen stellen |
 | `OWUI_INK_ACCOUNTS` | nein | `on` | Konten: jede Person meldet sich mit ihrem OpenWebUI-Konto an und koppelt ihre Geräte selbst (siehe [konten.md](konten.md)) |
 | `OWUI_INK_SECRET_KEY` | mit Konten empfohlen | langer Zufallstext | Verschlüsselt die OpenWebUI-Zugänge im Hub. Besser als Docker-Secret über `OWUI_INK_SECRET_KEY_FILE` |
+| `OWUI_INK_BLOCK_MINUTES` | nein | `60` | Wie lange eine Adresse nach 5 Fehlanmeldungen gesperrt bleibt |
+| `OWUI_INK_TRUSTED_PROXIES` | nein | `172.18.0.0/16` | Reverse-Proxys, deren `X-Forwarded-For` gilt (Komma-Liste). Leer = private Netze und localhost, `none` = keinem |
 | `PORTAINER_URL` | für den Update-Button | `https://192.168.1.10:9443` | Adresse von Portainer aus Sicht des Hubs (Server-IP, nicht `localhost`). Siehe „Update-Button“ |
 | `PORTAINER_API_TOKEN` | für den Update-Button | `ptr_…` | Zugriffstoken aus Portainer → Mein Konto → *Access tokens*. Bleibt im Hub, geht nie an den Browser |
 | `PORTAINER_STACK_NAME` | nein | `owui-ink` | Name des Stacks in Portainer, falls anders benannt (alternativ `PORTAINER_STACK_ID`) |
@@ -120,6 +122,26 @@ client_max_body_size 25m;   # längere Sprachaufnahmen
 Keine *Access List* mit Passwort auf den Hub legen: Das Gerät muss `/health` und `/api/ota/` ohne Login erreichen;
 den Rest schützt der Hub selbst mit `OWUI_INK_HUB_PASSWORD`.
 
+### IP-Sperre nach Fehlanmeldungen
+
+Nach 5 Fehlanmeldungen in 15 Minuten sperrt der Hub die Adresse für 60 Minuten (`OWUI_INK_BLOCK_MINUTES`). Als
+Fehlanmeldung zählen ein falsches Hub-Passwort, eine falsche OpenWebUI-Anmeldung und ein falscher Kopplungscode.
+
+- **Was gesperrt wird:** der ganze Hub. Erreichbar bleiben nur `/health` und die Firmware-Updates.
+- **Was weiterläuft:** Gekoppelte Geräte (mit eigenem Token) und bereits angemeldete Sitzungen laufen weiter. So
+  sperrt sich der Haushalt hinter derselben Adresse nicht selbst aus.
+- **Freigeben:** Im Hub unter **System → Gesperrte Adressen** auf *Freigeben*. Ist man selbst ausgesperrt, die
+  Freigabe von einem anderen Netz aus machen (z. B. Handy ohne WLAN). Oder im Volume `settings/blocked.json` löschen.
+
+**Wichtig hinter dem Reverse-Proxy:** Der Hub muss die echte Adresse sehen, sonst sperrt er den Proxy und damit alle.
+
+- Nginx Proxy Manager setzt `X-Forwarded-For` von sich aus.
+- Der Hub glaubt diesem Kopf nur, wenn die Verbindung aus einem privaten Netz kommt (Docker-Netz, LAN). Das passt für
+  Proxy und Hub auf demselben Server.
+- **Prüfen:** Unter **System → Gesperrte Adressen** steht „Deine Adresse“. Von unterwegs aufgerufen muss dort deine
+  öffentliche Adresse stehen, nicht die des Proxys (z. B. `172.18.0.x`).
+- Steht der Proxy woanders, seine Adresse in `OWUI_INK_TRUSTED_PROXIES` eintragen.
+
 ## Voraussetzungen in OpenWebUI
 
 - API-Schlüssel erlauben: OpenWebUI-Container mit `ENABLE_API_KEYS=true` (Admin → Einstellungen → Allgemein → *API-Schlüssel aktivieren*).
@@ -155,3 +177,5 @@ den Rest schützt der Hub selbst mit `OWUI_INK_HUB_PASSWORD`.
 | Virtuelles Gerät: Antwort kommt erst am Ende auf einmal | Reverse-Proxy puffert: `proxy_buffering off;` setzen (siehe oben) |
 | Schnellstart: „Speichern fehlgeschlagen … Volume“ | Im Stack fehlt `volumes: - owui-ink-data:/data` (siehe `deploy/portainer/docker-compose.yml`) |
 | Seite fragt nach Login | Benutzer `admin`, Passwort = `OWUI_INK_HUB_PASSWORD` (mit Konten: eigenes OpenWebUI-Konto) |
+| „Zu viele Fehlanmeldungen von dieser Adresse“ | Adresse ist gesperrt (siehe *IP-Sperre*). Ein Admin gibt sie unter **System → Gesperrte Adressen** frei, oder abwarten |
+| Nach einer Sperre kommt niemand mehr hinein | Der Hub sieht nur die Adresse des Proxys. Unter **System** „Deine Adresse“ prüfen und `OWUI_INK_TRUSTED_PROXIES` setzen |
