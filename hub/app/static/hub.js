@@ -114,6 +114,7 @@ async function check() {
     if (upd.can_apply) $('btn').disabled = false;
     else { $('umsg').hidden = false; $('umsg').textContent = 'Für Updates per Klick im Stack PORTAINER_URL und PORTAINER_API_TOKEN setzen (Portainer → My account → Access tokens, siehe docs/portainer.md). Sonst in Portainer „Pull and redeploy“.'; }
   } catch (e) { $('ustate').textContent = 'Update-Prüfung fehlgeschlagen.'; setPill($('o-hub-pill'), 'err', 'Fehler'); }
+  finally { if (window.__dstatusAgain) window.__dstatusAgain(); }  // Firmware-Warnung braucht die neueste Version
 }
 $('recheck').onclick = check;
 $('btn').onclick = async () => {
@@ -204,6 +205,7 @@ async function rload() {
       $('devinfo').textContent = 'Zuletzt gemeldet ' + ago(r.at) + (r.version ? ' · Firmware ' + r.version : '') + '. Neue Werte übernimmt das Gerät beim nächsten Abgleich; was danach am Gerät eingestellt wird, gilt weiter.';
       if (!$('dbar').classList.contains('dirty')) dshow({start_recent: 3, start_tiles: 31, ...r.settings});
       dstatus(r.status || {}, r.at);
+      window.__dstatusAgain = () => dstatus(r.status || {}, r.at);
     } else {
       setPill($('devpill'), '', 'Gerät'); setPill($('o-dev-pill'), '', 'nicht gekoppelt');
       if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true, inbox: true, inbox_min: 15, start_recent: 3, start_tiles: 31});
@@ -214,9 +216,20 @@ async function rload() {
 const SCREENS = {conversation: 'Gespräch', keyboard: 'Tastatur', chats: 'Chat-Liste', reader: 'Lesemodus', library: 'Bücher',
   notes: 'Notizen', note_edit: 'Notiz', meeting: 'Meeting', settings: 'Einstellungen', sleep: 'Standby', dock: 'Dock',
   workshop: 'Werkstatt', inbox: 'Mitteilungen', image: 'Bild', sources: 'Quellen', setup: 'Einrichtung', network: 'Netzwerk'};
+const vnum = (v) => String(v || '').replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
+const vless = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 function dstatus(st, at) {
   const box = $('dstatus'); box.textContent = '';
-  const row = (k, v) => { if (v) box.append(h('dt', {text: k}), h('dd', {text: v})); };
+  const row = (k, v, warn) => { if (v) box.append(h('dt', {text: k}), h('dd', {text: v, style: warn ? 'color:var(--warn,#b45309)' : ''})); };
+  // Firmware gegen die neueste bekannte Version (Hub selbst bzw. Update-Quelle)
+  const fw = report && report.version;
+  if (fw) {
+    let newest = upd && upd.current;
+    if (upd && upd.latest && (!newest || vless(newest, upd.latest))) newest = upd.latest;
+    const old = newest && vless(fw, newest);
+    row('Firmware', fw + (old ? ' · veraltet, ' + newest + ' ist verfügbar' : ''), old);
+    if (old) setPill($('o-dev-pill'), 'warn', 'Firmware veraltet');
+  }
   row('Akku', st.battery >= 0 ? st.battery + ' %' + (st.charging ? ' · lädt' : '') : 'unbekannt');
   row('Strom', st.docked ? 'im Dock' : 'Akku');
   row('Netz', st.online ? 'verbunden' + (st.wifi ? ' · WLAN ' + st.wifi + '/4' : '') : 'offline');

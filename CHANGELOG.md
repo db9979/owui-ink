@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.25.1] – 2026-12-15
+
+### Neu
+- **Warnung bei veralteter Firmware:** Der Gerätezustand im Hub zeigt die Firmware des Geräts. Ist sie älter als der
+  Hub oder als die neueste Version der Update-Quelle, steht dort „veraltet, x.y.z ist verfügbar“, und die Übersicht
+  meldet „Firmware veraltet“.
+
 ## [0.25.0] – 2026-12-15
 
 ### Neu

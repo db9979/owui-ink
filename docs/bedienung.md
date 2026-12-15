@@ -249,7 +249,8 @@ Auf der Startseite des Hubs gibt es zwei Karten für das Gerät:
   beim Öffnen und alle 15 Sekunden). Was du danach am Gerät selbst einstellst, gilt weiter, bis im Hub wieder etwas
   gesendet wird. Die Karte zeigt, wann sich das Gerät zuletzt gemeldet hat und mit welcher Firmware.
 - **Zustand** (Gerät → Einstellungen, oben): was das Gerät zuletzt gemeldet hat: Akku, Dock oder Akku, Netz,
-  Bildschirm, offener Chat, zuletzt gelesenes Buch und ob eine Frage aufs Netz wartet. Das ist nur eine Anzeige.
+  Bildschirm, offener Chat, zuletzt gelesenes Buch und ob eine Frage aufs Netz wartet. Ist die Firmware älter als Hub
+  oder Update-Quelle, steht dort „veraltet“. Das ist nur eine Anzeige.
 - **Startbildschirm** (Gerät → Einstellungen, unten): wie viele *Letzte Chats* der Start zeigt (keine bis 4) und welche
   Funktionskacheln erscheinen (Meeting, Chats, Notizen, Bücher, Werkstatt). *Mitteilungen* folgt dem Schalter
   *Mitteilungen zeigen*. Sind alle Kacheln aus, entfällt die Überschrift *Funktionen*.

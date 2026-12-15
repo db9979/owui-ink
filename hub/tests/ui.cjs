@@ -261,11 +261,13 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
 
   // Gerät → Einstellungen: Zustand aus dem Bericht, Startbildschirm einstellen
   await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
-    data: {version: '0.25.0', settings: {start_recent: 3, start_tiles: 31}, words: [],
+    data: {version: '0.1.0', settings: {start_recent: 3, start_tiles: 31}, words: [],
            status: {battery: 73, charging: false, docked: false, wifi: 3, online: true, screen: 'reader', chat: '', book: 'Effi Briest', queued: false}}});
   await page.goto(base + '#geraet/einstellungen'); await page.reload(); await page.waitForTimeout(800);
   const dst = await page.textContent('#dstatus');
   check(/73 %/.test(dst) && /Lesemodus/.test(dst) && /Effi Briest/.test(dst), `Gerätezustand angezeigt (${dst.replace(/\s+/g, ' ').slice(0, 120)})`);
+  await page.waitForFunction(() => /veraltet/.test(document.querySelector('#dstatus').textContent), null, {timeout: 15000}).catch(() => {});
+  check(/0\.1\.0 · veraltet/.test(await page.textContent('#dstatus')), 'Warnung bei veralteter Firmware');
   await page.click('#s_start_tiles label.switch:has(input[data-bit="1"])');
   await page.selectOption('#s_start_recent', '1');
   await page.click('#dsave');
