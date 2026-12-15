@@ -887,7 +887,7 @@ async def upload_book(request: Request):
     async for chunk in request.stream():
         data += chunk
         if len(data) > MAX_EPUB_BYTES:
-            raise HTTPException(413, "Datei ist größer als 50 MB")
+            raise HTTPException(413, f"Datei ist größer als {MAX_EPUB_BYTES // (1024 * 1024)} MB")
     is_pdf = bytes(data[:5]) == b"%PDF-"
     kind = "PDF" if is_pdf else "EPUB"
     try:

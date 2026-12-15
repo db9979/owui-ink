@@ -4,6 +4,9 @@ Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](htt
 
 ## [0.18.15] – 2026-12-15
 
+### Neu
+- Hub: Die Upload-Grenze für Bücher (EPUB/PDF) liegt jetzt bei 500 MB statt 50 MB.
+
 ### Behoben
 - Werkstatt: Nach jedem Neustart scheiterte `quick-check.sh` beim Konfigurieren mit `configure_file: Operation not permitted`. Der Start hatte mit `chown -R` auch die Build-Ordner des Agenten dem Dienst übertragen, und CMake darf Rechte nur an eigenen Dateien setzen. `work/build` bleibt jetzt beim Agenten. Die Schrift-Einbettung (`components/ui`) schreibt ohne `configure_file`, nur bei geändertem Inhalt.
 - `quick-check.sh` legt einen unbrauchbaren Build-Ordner (Kern und WASM) selbst einmal neu an, statt den Agenten suchen zu lassen.

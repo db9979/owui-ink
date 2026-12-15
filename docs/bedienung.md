@@ -122,7 +122,7 @@ Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und s
 
 ## Bücher (EPUB und PDF)
 
-1. Im Hub unter **Inhalte → Bücher** EPUB- oder PDF-Dateien hochladen (ohne Kopierschutz, bis 50 MB). Der Hub wandelt
+1. Im Hub unter **Inhalte → Bücher** EPUB- oder PDF-Dateien hochladen (ohne Kopierschutz, bis 500 MB). Der Hub wandelt
    sie in Kapitel aus einfachem Text um.
    - **PDF:** Kapitel kommen aus den Lesezeichen der PDF, sonst aus großen Überschriften, sonst je bis zu 12 Seiten
      („Seiten 1–12“). Zeilenumbrüche und Silbentrennung werden zusammengeführt. Gescannte PDFs ohne Textebene lassen

@@ -19,8 +19,8 @@ from io import BytesIO
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
-MAX_EPUB_BYTES = 50 * 1024 * 1024        # Upload
-MAX_UNPACKED = 200 * 1024 * 1024         # Summe der entpackten Größen (Zip-Bombe)
+MAX_EPUB_BYTES = 500 * 1024 * 1024       # Upload
+MAX_UNPACKED = 500 * 1024 * 1024         # Summe der entpackten Größen (Zip-Bombe)
 MAX_ENTRIES = 5000
 MAX_CHAPTER_CHARS = 60_000               # längere Kapitel werden geteilt (Speicher am Gerät)
 MIN_CHAPTER_CHARS = 40                   # leere Seiten (Cover, Leerseite) fallen weg

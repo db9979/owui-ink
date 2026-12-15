@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import main  # noqa: E402
+from app.epub import MAX_EPUB_BYTES  # noqa: E402
 from app.pdf import PdfError, page_to_paragraphs, parse_pdf  # noqa: E402
 from pdf_sample import PARA, make_pdf  # noqa: E402
 from test_epub import LONG, make_epub  # noqa: E402
@@ -103,6 +104,13 @@ class BooksApiTest(unittest.TestCase):
         lst = self.c.get("/api/books").json()
         self.assertEqual(lst["folders"], ["Belletristik"])
         self.assertEqual(lst["books"][0]["folder"], "Belletristik")
+
+    def test_upload_limit_is_500_mb(self):
+        self.assertEqual(MAX_EPUB_BYTES, 500 * 1024 * 1024)
+        r = self.c.post("/api/books", content=b"%PDF-" + b"\x00" * MAX_EPUB_BYTES,
+                        headers={**H, "X-Filename": "gross.pdf"})
+        self.assertEqual(r.status_code, 413)
+        self.assertEqual(r.json()["detail"], "Datei ist größer als 500 MB")
 
     def test_folder_rules(self):
         self.assertEqual(main._norm_folder("../../etc/./x"), "etc/x")
