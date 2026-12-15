@@ -320,7 +320,22 @@ static void TestLibraryFolders() {
     CHECK(ListLibrary(old, {}, "").folders.empty() && ListLibrary(old, {}, "").books.size() == 1);
 }
 
+// Foto in der Frage: als Bild führen, nie als Base64-Text (files[] und Markdown im Text)
+static void TestChatUserPhoto() {
+    auto c = ParseChat(R"J({"id":"c","title":"Foto","chat":{"history":{"currentId":"a","messages":{
+      "u":{"id":"u","parentId":null,"role":"user","content":"Was siehst du?\n\n![](data:image/jpeg;base64,/9j/AAAA)",
+           "files":[{"type":"image","url":"data:image/jpeg;base64,/9j/AAAA"},{"type":"file","url":"/x.pdf"}]},
+      "a":{"id":"a","parentId":"u","role":"assistant","content":"Ein Baum.","files":[{"type":"image","url":"/api/v1/files/1/content"}]}}}}})J");
+    CHECK(c.has_value());
+    if (!c || c->path.size() != 2) { CHECK(false); return; }
+    CHECK_EQ(c->path[0].content, std::string("Was siehst du?"));
+    CHECK_EQ(c->path[0].embed_images.size(), size_t{1});
+    CHECK(c->path[0].embed_images[0].src.rfind("data:image/jpeg", 0) == 0);
+    CHECK(Contains(c->path[1].content, "![](/api/v1/files/1/content)"));  // Antwortbilder bleiben im Text
+}
+
 int main() {
+    TestChatUserPhoto();
     TestLibraryFolders();
     TestNotesProtocol();
     TestStatusHistory();

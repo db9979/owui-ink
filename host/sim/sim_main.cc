@@ -368,6 +368,35 @@ int main(int argc, char** argv) {
         if (s.app->chat_id() != "c1") return 1;
     }
     {
+        // Zweige: in OpenWebUI neu erzeugte Antwort – „‹ Antwort 2 / 2 ›“ blättert zur ersten
+        Session s(disp, UiLang::De);
+        s.ui->Show(ui::Screen::Conversation);
+        const char* json = R"({"id":"cb","title":"Zweige","chat":{"history":{"currentId":"a2","messages":{
+          "u1":{"id":"u1","parentId":null,"role":"user","content":"Erzähl mir einen kurzen Witz.","childrenIds":["a1","a2"]},
+          "a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Treffen sich zwei Magnete. Sagt der eine: *Was soll ich heute bloß anziehen?*","childrenIds":[],"done":true},
+          "a2":{"id":"a2","parentId":"u1","role":"assistant","content":"Warum können Geister so schlecht lügen? Weil man durch sie hindurchsieht.","childrenIds":[],"done":true}}}}})";
+        s.app->OpenChat("cb");
+        if (auto* r = s.f.http.Find("/api/v1/chats/cb")) s.f.http.Respond(r->id, 200, "application/json", {json});
+        Pump(200);
+        Shot("20c_zweige", "Zwei Antworten aus OpenWebUI: Antwort 2 / 2");
+        bool tap = TapText("‹");
+        if (auto* r = s.f.http.Find("/api/v1/chats/cb")) s.f.http.Respond(r->id, 200, "application/json", {json});
+        Pump(200);
+        Shot("20d_zweig_gewechselt", "Zur ersten Antwort geblättert");
+        bool ok = tap && s.app->messages().size() == 2 && s.app->messages()[1].id == "a1";
+        // Foto in einer gespeicherten Frage: als Bild zeigen, nicht als Base64-Text
+        s.app->OpenChat("cp");
+        if (auto* r = s.f.http.Find("/api/v1/chats/cp")) s.f.http.Respond(r->id, 200, "application/json", {std::string(R"J({"id":"cp","title":"Foto","chat":{"history":{"currentId":"a","messages":{
+          "u":{"id":"u","parentId":null,"role":"user","content":"Was siehst du auf dem Foto?","files":[{"type":"image","url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAABaCAIAAAD8YgW4AAABwklEQVR4nO3cUU7CUBRFUTAOucPowDosPt4PiVGBePc5xb2/jdyuXB7FmF6P47jYfB/pAf5LQkMJDSU0lNBQQkMJDSU0lNBQQkMJDSU0lNBQQkN9pgd4qG3bfv6Bfd+ZSV7uWvv36F9xv6sTvRH6ZeL72riLoP/E92sl4i0fhkPKo7/5qfIbjUFkVzu80eS6ZVc7Cc1fedA6Bp265tTrZqCz7+LIqwegG24D+Blo6AblFTwJCt2jvCLn4aDblFfYVC3fDN8+CLpznVfMbAR0s/IKmNCjA0poqHHo/nNjNT2nGw01C32WdV6NTutGQwkNJTTUIPS5DujV3MxuNJTQUEJDCQ0lNJTQUEJDCQ0lNJTQUIPQJf8B/lRzM7vRUEJDCQ01C32uY3p0Wjcaahz6LEs9PacbDSU0FAHdf3oAE0Ib3WzNzObRAcVBdy41NhW60W3W5Dz00dFjDU8SOKMbrPkZMh+GWevIq8fuOlLWqddN3t7x1xx8J4Xvo8krz55X+Uf9rEb/x7fh47flm+GcRYPypWej7/O5d2g+yTGQzya1R2v5MHz7hIYSGkpoKKGhhIYSGkpoKKGhhIYSGkpoKKGhbvVJhx2zL6udAAAAAElFTkSuQmCC"}]},
+          "a":{"id":"a","parentId":"u","role":"assistant","content":"Einen dunklen Kreis auf grauem Grund.","done":true}}}}})J")});
+        Pump(200);
+        Shot("20e_foto_frage_geladen", "Gespeicherte Frage mit Foto: Bild statt Base64");
+        ok = ok && s.app->messages().size() == 2 && s.app->messages()[0].images.size() == 1 &&
+             s.app->messages()[0].text == "Was siehst du auf dem Foto?";
+        std::printf("Zweig-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
         Session s(disp, UiLang::De);
         Shot("22_schnellstart", "Leeres Gespräch mit Schnellstart");
     }
@@ -818,6 +847,7 @@ int main(int argc, char** argv) {
         expect(s.ui->screen() == ui::Screen::Library, "HOME zurück zu den Büchern");
         // Startbildschirm (Variante „Kompakt“): Weiter im letzten Chat, Weiterlesen, letzte Chats
         expect(s.f.storage.Get("last_book", "").rfind("effi\nEffi Briest\n3", 0) == 0, "zuletzt gelesenes Buch gemerkt");
+        s.f.storage.Set("chat_seen", "c1\n" + std::to_string(s.f.sys.unix_s - 3600));  // vor 1 h am Gerät, danach im Web
         s.ui->Show(ui::Screen::Conversation);
         Pump(100);
         {
@@ -841,6 +871,24 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, true);
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Conversation, "HOME aus dem Buch zurück zum Start");
+        // Standby zeigt, was zuletzt war; Tippen setzt dort fort
+        s.ui->OnKey(ui::Key::Power, true);
+        s.ui->OnKey(ui::Key::Power, false);
+        expect(s.ui->screen() == ui::Screen::Sleep, "POWER kurz: Standby");
+        Shot("81y_standby_weiter", "Standby: du liest Effi Briest, zuletzt Frauenkirche Dresden");
+        expect(TapText("Zuletzt: Frauenkirche Dresden"), "Zeile „Zuletzt“ im Standby");
+        expect(s.ui->screen() != ui::Screen::Sleep && s.f.http.Find("/api/v1/chats/c1") != nullptr, "weckt und öffnet den Chat");
+        if (auto* r = s.f.http.Find("/api/v1/chats/c1")) s.f.http.Respond(r->id, 404, "application/json", {"{}"});
+        s.app->DismissError();
+        s.app->NewChat();
+        // HOME zweimal auf dem Start: weiter im letzten Chat
+        for (int i = 0; i < 2; ++i) { s.ui->OnKey(ui::Key::Home, true); s.ui->OnKey(ui::Key::Home, false); }
+        expect(s.f.http.Find("/api/v1/chats/c1") != nullptr, "HOME zweimal öffnet den letzten Chat");
+        if (auto* r = s.f.http.Find("/api/v1/chats/c1")) s.f.http.Respond(r->id, 200, "application/json", {R"({"id":"c1","title":"Frauenkirche Dresden","chat":{"history":{"currentId":"a1","messages":{"u1":{"id":"u1","parentId":null,"role":"user","content":"Wann?"},"a1":{"id":"a1","parentId":"u1","role":"assistant","content":"2005.","done":true}}}}})"});
+        expect(s.app->messages().size() == 2, "letzter Chat geladen");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        expect(s.app->messages().empty() && s.ui->screen() == ui::Screen::Conversation, "HOME aus dem Chat führt zum Start");
         // Ordner: oben Ordner, darunter lose Bücher; Ordner öffnen, „Schließen“ geht eine Ebene hoch
         s.ui->Show(ui::Screen::Library);
         if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {R"({"books":[

@@ -6,7 +6,7 @@
 |---|---|---|
 | **BOOT** | – | sprechen, loslassen sendet (unterbricht eine laufende Antwort) |
 | BOOT im Meeting | Pause / Weiter | – |
-| **HOME** | zurück, laufende Antwort stoppen, Hinweis schließen | Schnelleinstellungen (0,7 s) |
+| **HOME** | zurück, laufende Antwort stoppen, Hinweis schließen; im Chat: zum Start; am Start zweimal: letzten Chat öffnen | Schnelleinstellungen (0,7 s) |
 | **‹ / ›** | blättern, sofort beim Drücken | zum Anfang bzw. Ende (0,7 s) |
 | **+ / −** | Lautstärke in 10er-Schritten (kurze Einblendung) | Licht heller bzw. dunkler, wiederholt alle 0,4 s |
 | **POWER** | Standby bzw. aufwecken | Ausschalten-Menü (2 s): Ausschalten, Neu starten, Abbrechen |
@@ -64,6 +64,12 @@ korrigieren und mit *Senden* abschicken.
 
   Schreibt OpenWebUI die Antwort noch, steht daneben „Läuft noch im Web …“. Dann später noch einmal tippen. Eine eigene
   Frage hängt danach an die neueste Antwort an.
+- **Zweige:** Wurde eine Antwort in der Weboberfläche neu erzeugt oder eine Frage bearbeitet, steht unter der Nachricht
+  „‹ Antwort 2 / 3 ›“ bzw. „‹ Frage 1 / 2 ›“. Die Pfeile schalten wie im Web zwischen den Fassungen um; der Rest des Chats
+  folgt dem gewählten Zweig.
+- **Fotos in Fragen:** Eine Frage mit Foto zeigt beim erneuten Öffnen das Bild, nicht mehr den Bildcode.
+- **Ohne Netz gefragt:** Eine getippte Frage wartet im Chat („Wartet auf Netz …“) und geht von selbst ab, sobald das Netz
+  wieder da ist.
 
 ## Live-Status während der Antwort
 
@@ -179,15 +185,20 @@ Im leeren Gespräch zeigt der Start, was als Nächstes ansteht. Leere Teile entf
   (Mitteilungen) oder „1 bereit“ (Werkstatt). Antippen öffnet die jeweilige Liste.
 - **Für dich:** Gibt es ungelesene Mitteilungen, steht die neueste als dunkle Karte darunter: Art, Absender, Zeit,
   Titel und die ersten Zeilen. Antippen öffnet sie.
-- **Weiter:** Diese Karte hat zwei Zeilen:
-  - **Weiter:** der zuletzt geänderte Chat aus OpenWebUI
+- **Weiter:** Diese Karte hat bis zu drei Zeilen:
+  - **Weiter:** der zuletzt geänderte Chat aus OpenWebUI. Ging er seit dem letzten Blick am Gerät im Web weiter, steht
+    „im Web weitergeführt“ darunter.
   - **Weiterlesen:** das zuletzt gelesene Buch, mit Kapitel und Fortschritt
+  - **Werkstatt:** der erste Auftrag, der bereit oder geplant ist
 
   Ein Tipp setzt fort.
-- **Schnellstart:** die Fragen aus dem Hub als schmale Marken. „…“ heißt: erst bearbeiten.
+- **Schnellstart:** die Fragen aus dem Hub als Marken in zwei gleich breiten Spalten. „…“ heißt: erst bearbeiten.
 - **Funktionen:** Mitteilungen (mit Zähler), Meeting, Chats, Notizen, Bücher und Werkstatt, jeweils mit Symbol.
 - **Letzte Chats:** die nächsten drei Chats mit Datum, darunter *Alle Chats →*. Steht oben eine Mitteilung oder ein
   Foto, ist es einer.
+
+Ist noch nichts da (kein Chat, kein Buch), steht ein kurzer Hinweis, wie man anfängt.
+**HOME** aus einem Chat führt hierher; HOME zweimal schnell öffnet den letzten Chat wieder.
 
 Die Chat-Liste lädt der Start still, ohne Fehlermeldung, wenn OpenWebUI nicht erreichbar ist. Er lädt sie höchstens
 einmal pro Minute und nur, während der Start zu sehen ist.
@@ -209,6 +220,7 @@ Der Hub fragt OpenWebUI jede Minute ab und sammelt alles (höchstens 100 Einträ
   - Automation: **Im Chat weiter** öffnet den Chat des Laufs. Dort wie gewohnt weiterfragen.
   - Kanal: **Antworten** öffnet die Tastatur. Die Antwort geht als Antwort im Thread in den Kanal. Die Sprechtaste diktiert direkt eine Antwort.
 - **Standby:** Unter der Uhr stehen die bis zu drei neuesten ungelesenen Mitteilungen mit den ersten Zeilen. Kommt im Standby etwas Neues, wird das Standby-Bild einmal neu gezeichnet. Antippen der Einträge weckt das Gerät und zeigt die Liste.
+  Ohne Mitteilungen stehen dort „Du liest: … · Kapitel x / y“ und „Zuletzt: <Chat>“; Antippen weckt und setzt fort.
 - **Einstellungen → Gerät:**
   - **Mitteilungen zeigen** (an/aus)
   - **Im Standby nach Mitteilungen sehen:** 5, 15, 30 oder 60 Minuten oder nie. Beides geht auch im Hub unter Gerät → Energie.

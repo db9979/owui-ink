@@ -319,7 +319,28 @@ void Ui::Impl::BuildConversation() {
 
 static std::string MsgKey(const UiMessage& m) {
     return m.id + "|" + std::to_string(m.text.size()) + "|" + (m.streaming ? "s" : "") + (m.interrupted ? "i" : "") +
-           std::to_string(m.sources.size()) + "|" + std::to_string(m.images.size());
+           std::to_string(m.sources.size()) + "|" + std::to_string(m.images.size()) + "|" + std::to_string(m.branch) + "/" +
+           std::to_string(m.siblings.size());
+}
+
+// Zweige aus OpenWebUI: „‹  Antwort 2 / 3  ›“ – blättert zur anderen Antwort (bzw. bearbeiteten Frage)
+void Ui::Impl::BranchBar(lv_obj_t* parent, const UiMessage& m) {
+    lv_obj_t* bar = Box(parent);
+    lv_obj_set_size(bar, lv_pct(100), 56);
+    int n = static_cast<int>(m.siblings.size());
+    char buf[48];
+    std::snprintf(buf, sizeof buf, Tr(m.role == "user" ? StrId::BranchQuestion : StrId::BranchAnswer), m.branch + 1, n);
+    std::string id = m.id;
+    lv_obj_t* prev = Button(bar, "‹", false, 72, 52);
+    lv_obj_align(prev, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t* l = Label(bar, buf, F().small_b, Muted());
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 88, 0);
+    lv_obj_t* next = Button(bar, "›", false, 72, 52);
+    lv_obj_align_to(next, l, LV_ALIGN_OUT_RIGHT_MID, 16, 0);
+    if (m.branch <= 0) lv_obj_set_style_opa(prev, LV_OPA_30, 0);
+    else OnClick(prev, [this, id] { app.SwitchBranch(id, -1); });
+    if (m.branch + 1 >= n) lv_obj_set_style_opa(next, LV_OPA_30, 0);
+    else OnClick(next, [this, id] { app.SwitchBranch(id, +1); });
 }
 
 void Ui::Impl::RenderMessages() {
@@ -350,6 +371,7 @@ void Ui::Impl::RenderMessages() {
             lv_obj_t* t = Label(box, m.text, F().body_b, Ink());
             lv_obj_set_width(t, lv_pct(100));
             lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);
+            if (m.siblings.size() > 1) BranchBar(box, m);
             new_user_id = m.id;
         } else {
             Label(box, ModelName(), F().small_b, Muted());
@@ -370,6 +392,7 @@ void Ui::Impl::RenderMessages() {
             }
             if (!m.text.empty()) RenderMarkdown(box, m.text, [this](lv_obj_t* h, const std::string& u, const std::string& a) { AddImage(h, u, a); });
             if (m.interrupted) Label(box, std::string("(") + Tr(StrId::Interrupted) + ")", F().small, Muted());
+            if (m.siblings.size() > 1) BranchBar(box, m);
             if (!m.streaming && m.text.size() >= kReaderMinChars) {
                 // lange Antwort: im Lesemodus seitenweise lesen
                 lv_obj_t* rd = Button(box, Tr(StrId::ReadMode), false, 200, 60);
@@ -467,9 +490,13 @@ void Ui::Impl::RenderFollowUps() {
             for (const auto& i : app.inbox())
                 if (!i.read) { key += i.id; break; }
         }
-        if (app.workshop_available()) key += "#ws" + std::to_string(app.workshop_attention());
+        if (app.workshop_available()) {
+            key += "#ws" + std::to_string(app.workshop_attention());
+            for (const auto& t : app.workshop_tasks()) key += t.id + t.state + t.title + t.detail;
+        }
         // „Weiter“ und „Letzte Chats“: neu aufbauen, wenn sich die Liste oder der Lesestand ändert
         for (const auto& c : app.chats()) key += "#c" + c.id + c.title + std::to_string(c.updated_at);
+        key += "#s" + app.platform().storage.Get("chat_seen", "");
         std::string lb = app.platform().storage.Get("last_book", "");
         if (!lb.empty()) key += "#b" + lb + app.platform().storage.Get("book:" + lb.substr(0, lb.find('\n')), "");
         // Chat-Liste still laden: beim ersten Mal und danach höchstens jede Minute
@@ -545,6 +572,7 @@ void Ui::Impl::RenderState() {
     bool can_refresh = s == ConvState::Idle && !app.chat_id().empty();
     if (s == ConvState::Idle && app.refreshing()) txt = Tr(StrId::ChatRefreshing);
     else if (s == ConvState::Idle && app.remote_running()) txt = Tr(StrId::ChatStillRunning);
+    else if (s == ConvState::Idle && !app.queued_question().empty()) txt = Tr(StrId::QuestionWaiting);
     if (strip_refresh) {
         if (can_refresh && !app.refreshing()) lv_obj_remove_flag(strip_refresh, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(strip_refresh, LV_OBJ_FLAG_HIDDEN);

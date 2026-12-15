@@ -298,6 +298,16 @@ constexpr const char* kDe[kN] = {
     "%d bereit",
     "Letzte Chats",
     "Alle Chats  →",
+    "Werkstatt: ",
+    "Halte „Sprechen“ gedrückt und frag einfach los – oder tippe über „Tastatur“. Hier erscheinen dann deine letzten Chats und Bücher.",
+    "  ·  im Web weitergeführt",
+    "Antwort %d / %d",
+    "Frage %d / %d",
+    "Zuletzt: %s",
+    "Du liest: %s · Kapitel %d / %d",
+    "Kein Netz – Frage wird gesendet, sobald Netz da ist",
+    "Wartet auf Netz …",
+    "Netz da – Frage wird gesendet",
 };
 
 constexpr const char* kEn[kN] = {
@@ -590,6 +600,16 @@ constexpr const char* kEn[kN] = {
     "%d ready",
     "Recent chats",
     "All chats  →",
+    "Workshop: ",
+    "Hold “Talk” and just ask – or type via “Keyboard”. Your recent chats and books will show up here.",
+    "  ·  continued on the web",
+    "Answer %d / %d",
+    "Question %d / %d",
+    "Last chat: %s",
+    "Reading: %s · chapter %d / %d",
+    "No network – question will be sent once online",
+    "Waiting for network …",
+    "Online – sending question",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

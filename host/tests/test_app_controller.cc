@@ -304,10 +304,23 @@ static void TestNoSpeechAndNetwork() {
     f.http.Respond(c4->id, 200, "text/event-stream", {Sse("Ok."), kSseEnd});
     CHECK(app.data_usage().used(202612) > 0);
 
-    // Kein Netz
+    // Kein Netz: Frage wird gemerkt und mit dem Netz gesendet
     app.SetLinkState(LinkState{false, false, true});
+    size_t reqs = f.http.reqs.size();
     app.SubmitText("Hallo?");
-    CHECK(app.error() && app.error()->id == StrId::NoNetwork);
+    CHECK(!app.error());
+    CHECK_EQ(app.queued_question(), std::string("Hallo?"));
+    CHECK(app.messages().back().id == AppController::kQueuedId && app.messages().back().text == "Hallo?");
+    CHECK_EQ(f.http.reqs.size(), reqs);
+    app.SubmitText("Doch lieber so?");  // neuere Frage ersetzt die gemerkte
+    CHECK_EQ(app.queued_question(), std::string("Doch lieber so?"));
+    size_t n = app.messages().size();
+    app.SetLinkState(s);  // wieder online
+    CHECK(app.queued_question().empty());
+    auto* cq = f.http.Find("/api/chat/completions");
+    CHECK(cq && Contains(cq->req.body, "Doch lieber so?") && !Contains(cq->req.body, "Hallo?"));
+    CHECK_EQ(app.messages().size(), n + 1);  // Platzhalter durch Frage + Antwort ersetzt
+    CHECK(app.messages()[n - 1].id != AppController::kQueuedId);
 }
 
 static void TestNewChatAndModelSwitch() {
@@ -470,6 +483,48 @@ static void TestChatRefresh() {
     auto* save = f.http.Find("/api/v1/chats/c-r");
     CHECK(save && save->req.method == "POST");
     if (save) CHECK(Contains(save->req.body, "\"parentId\":\"a2\""));
+}
+
+// Zweige: zwei Antworten auf dieselbe Frage (in OpenWebUI neu erzeugt) – am Gerät umschalten
+static void TestChatBranches() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    const std::string json = R"({"id":"c-b","title":"Zweige","chat":{"history":{"currentId":"a2","messages":{
+      "u1":{"id":"u1","parentId":null,"role":"user","content":"Witz?","childrenIds":["a1","a2"]},
+      "a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Erster Witz","childrenIds":["u2"],"done":true},
+      "u2":{"id":"u2","parentId":"a1","role":"user","content":"Noch einer","childrenIds":["a3"]},
+      "a3":{"id":"a3","parentId":"u2","role":"assistant","content":"Dritter Witz","childrenIds":[],"done":true},
+      "a2":{"id":"a2","parentId":"u1","role":"assistant","content":"Zweiter Witz","childrenIds":[],"done":true}}}}})";
+    app.OpenChat("c-b");
+    f.http.Respond(f.http.Find("/api/v1/chats/c-b")->id, 200, "application/json", {json});
+    CHECK_EQ(app.messages().size(), size_t{2});
+    if (app.messages().size() < 2) return;
+    CHECK_EQ(app.messages()[1].text, std::string("Zweiter Witz"));
+    CHECK_EQ(app.messages()[1].siblings.size(), size_t{2});
+    CHECK_EQ(app.messages()[1].branch, 1);
+    CHECK(app.messages()[0].siblings.empty());
+    app.SwitchBranch("a2", +1);  // schon die letzte: nichts
+    CHECK(!app.refreshing());
+    app.SwitchBranch("a2", -1);
+    auto* g = f.http.Find("/api/v1/chats/c-b");
+    CHECK(g != nullptr);
+    if (g) f.http.Respond(g->id, 200, "application/json", {json});
+    CHECK_EQ(app.messages().size(), size_t{4});  // Zweig über a1 bis zur neuesten Antwort darunter
+    if (app.messages().size() == 4) {
+        CHECK_EQ(app.messages()[1].text, std::string("Erster Witz"));
+        CHECK_EQ(app.messages()[1].branch, 0);
+        CHECK_EQ(app.messages()[3].text, std::string("Dritter Witz"));
+    }
+    // Nachladen bleibt auf dem gewählten Zweig
+    app.RefreshChat();
+    if (auto* r = f.http.Find("/api/v1/chats/c-b")) f.http.Respond(r->id, 200, "application/json", {json});
+    CHECK_EQ(app.messages().size(), size_t{4});
+    // eigene Frage hängt am gewählten Zweig an
+    app.SubmitText("Und noch?");
+    if (auto* c = f.http.Find("/api/chat/completions")) f.http.Respond(c->id, 200, "text/event-stream", {Sse("Gut."), kSseEnd});
+    auto* save = f.http.Find("/api/v1/chats/c-b");
+    CHECK(save && Contains(save->req.body, "\"parentId\":\"a3\""));
 }
 
 static void TestLateSaveAfterNewChat() {
@@ -1242,6 +1297,7 @@ int main() {
     TestToolsHiddenAndSent();
     TestHistoryOpenAndContinue();
     TestChatRefresh();
+    TestChatBranches();
     TestLateSaveAfterNewChat();
     TestQuickActions();
     TestNativeTurn();

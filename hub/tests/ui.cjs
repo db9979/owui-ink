@@ -245,6 +245,8 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.click('#wfilt button[data-f="alle"]');
 
   // Inhalte → Mitteilungen: Kanäle aus OpenWebUI, Auswahl speichern, Abruf
+  // Ausgangszustand selbst herstellen (kein Kanal gewählt), damit der Test auch mit alten Hub-Daten gilt
+  await fetch(base + 'api/inbox/settings', {method: 'PUT', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({channel_ids: []})});
   await page.goto(base + '#inhalte/mitteilungen'); await page.waitForTimeout(800);
   await page.waitForSelector('#ib_channels input[value="ch-familie"]', {timeout: 8000}).catch(() => {});
   check(await page.isVisible('#ib_channels input[value="ch-familie"]'), 'Mitteilungen: Kanäle aus OpenWebUI');

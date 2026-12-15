@@ -370,6 +370,22 @@ void Ui::Impl::KeyShort(Key k) {
             }
             if (screen != Screen::Conversation) { screen = HomeScreen(); Build(); }
             else if (dev.docked) { screen = Screen::Dock; Build(); }
+            else if (!app.messages().empty()) {
+                // aus dem Chat zum Start; der Chat steht dort unter „Weiter“ (HOME zweimal öffnet ihn wieder)
+                app.NewChat();
+                last_home_ms = -1;
+                return;
+            }
+            else if (last_home_ms >= 0 && now - last_home_ms < 700) {
+                // HOME zweimal auf dem Start: weiter im zuletzt geänderten Chat
+                const ChatSummary* top = nullptr;
+                for (const auto& c : app.chats())
+                    if (!top || c.updated_at > top->updated_at) top = &c;
+                if (top) app.OpenChat(top->id);
+                last_home_ms = -1;
+                return;
+            }
+            last_home_ms = now;
             return;
         case Key::Next:
         case Key::Prev: {

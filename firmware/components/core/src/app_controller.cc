@@ -244,12 +244,42 @@ void AppController::SubmitText(std::string text) {
     }
     if (fsm_.state() == ConvState::Answering || fsm_.state() == ConvState::Thinking) AbortTurn();
     if (fsm_.state() != ConvState::Idle && fsm_.state() != ConvState::Error) fsm_.Handle(ConvEvent::Cancel);
+    if (link_ == NetLink::None && !photo_) {  // ohne Netz: Frage merken, mit dem Netz senden
+        QueueQuestion(std::move(text));
+        return;
+    }
     if (!CheckNetwork()) return;
+    DropQueuedQuestion();
     error_.reset();
     turn_start_ = p_.system.NowMs();
     latency_ = {};
     fsm_.Handle(ConvEvent::TextSubmitted);
     StartTurn(std::move(text));
+}
+
+void AppController::QueueQuestion(std::string text) {
+    DropQueuedQuestion();
+    queued_q_ = text;
+    queued_web_ = force_web_;
+    messages_.push_back({kQueuedId, "user", std::move(text), {}, false, false, {}, {}, {}, 0});
+    SetNotice(Tr(StrId::QuestionQueued));
+    Notify(kDirtyMessages | kDirtyState);
+}
+
+void AppController::DropQueuedQuestion() {
+    if (queued_q_.empty()) return;
+    queued_q_.clear();
+    if (!messages_.empty() && messages_.back().id == kQueuedId) messages_.pop_back();
+    Notify(kDirtyMessages | kDirtyState);
+}
+
+void AppController::SendQueuedQuestion() {
+    if (queued_q_.empty() || link_ == NetLink::None || fsm_.state() != ConvState::Idle) return;
+    std::string q = queued_q_;
+    bool web = queued_web_;
+    DropQueuedQuestion();
+    SetNotice(Tr(StrId::QuestionSending));
+    Ask(std::move(q), web);  // still, wie getippt (Vorlesen nach Einstellung)
 }
 
 void AppController::Ask(std::string text, bool force_web) {
@@ -341,16 +371,16 @@ void AppController::StartTurn(std::string text) {
     live_msg_id_ = assistant_id;
     poll_failures_ = 0;
     if (turn_display_.empty()) {
-        messages_.push_back({user_id, "user", std::move(text), {}, false, false, {}, {}});
+        messages_.push_back({user_id, "user", std::move(text), {}, false, false, {}, {}, {}, 0});
     } else {
-        messages_.push_back({user_id, "user", std::move(turn_display_), {}, false, false, std::move(text), {}});
+        messages_.push_back({user_id, "user", std::move(turn_display_), {}, false, false, std::move(text), {}, {}, 0});
         turn_display_.clear();
     }
     if (photo) {  // Vorschau über der Frage; im Hub verwerfen, damit es nicht noch einmal mitgeht
         messages_.back().images.push_back({photo->preview, Tr(StrId::PhotoReady)});
         DropPhoto();
     }
-    messages_.push_back({assistant_id, "assistant", "", {}, true, false, {}, {}});
+    messages_.push_back({assistant_id, "assistant", "", {}, true, false, {}, {}, {}, 0});
     Notify(kDirtyMessages | kDirtyFollowUps | kDirtyError);
 
     sse_.Reset();
@@ -531,6 +561,8 @@ void AppController::NewChat() {
     base_parent_.clear();
     native_parent_.clear();
     remote_running_ = false;
+    branch_chosen_.clear();
+    queued_q_.clear();
     if (refresh_req_) { p_.http.Cancel(refresh_req_); refresh_req_ = 0; }
     StopNative(false);
     save_pending_ = false;
@@ -786,6 +818,7 @@ void AppController::SaveChat() {
              }
              if (e == HttpError::None && head->status == 200 && is_new)
                  if (auto id = ParseChatId(*resp)) chat_id_ = *id;
+             if (e == HttpError::None && head->status == 200) MarkChatSeen();
              // Fehler beim Speichern stören das Gespräch nicht; nächster Durchlauf speichert erneut.
              if (save_pending_) SaveChat();
          }});
@@ -969,6 +1002,7 @@ void AppController::FinishNativeTurn() {
     if (speech_this_turn_) splitter_.Flush();
     stream_done_ = true;
     native_parent_ = a.id;
+    MarkChatSeen();
     Notify(kDirtyMessages | kDirtyState);
     fsm_.Handle(ConvEvent::StreamDone);
     MaybeSpeechDone();
@@ -1607,6 +1641,7 @@ void AppController::OpenChat(const std::string& id) {
              NewChat();  // laufendes Gespräch beenden, Zustand leeren
              chat_id_ = chat->id;
              MergeLoaded(*chat);
+             MarkChatSeen();
              // Assistent des Chats übernehmen, wenn es ihn auf der Instanz (noch) gibt
              for (const auto& mi : models_)
                  if (mi.id == chat->model && cfg_.model != mi.id) {
@@ -1620,7 +1655,10 @@ void AppController::OpenChat(const std::string& id) {
 
 UiMessage AppController::FromLoaded(const LoadedMessage& m) {
     std::string text = m.role == "assistant" ? StripHiddenBlocks(m.content) : m.content;
-    return {m.id, m.role, std::move(text), {}, false, false, {}, TakeEmbedImages(m.id, m.embed_images)};
+    UiMessage u{m.id, m.role, std::move(text), {}, false, false, {}, TakeEmbedImages(m.id, m.embed_images), {}, 0};
+    u.siblings = m.siblings;
+    u.branch = m.branch;
+    return u;
 }
 
 bool AppController::MergeLoaded(const LoadedChat& chat) {
@@ -1632,6 +1670,7 @@ bool AppController::MergeLoaded(const LoadedChat& chat) {
         if (l.id != u.id) break;
         if (l.role == "assistant" && StripHiddenBlocks(l.content) != u.text) break;
         if (l.embed_images.size() != u.images.size()) break;
+        if (l.siblings != u.siblings) break;
     }
     bool running = !chat.path.empty() && chat.path.back().role == "assistant" && !chat.path.back().done;
     bool changed = i < chat.path.size() || i < messages_.size();
@@ -1658,19 +1697,39 @@ bool AppController::MergeLoaded(const LoadedChat& chat) {
     return changed;
 }
 
+void AppController::MarkChatSeen() {
+    if (chat_id_.empty()) return;
+    p_.storage.Set("chat_seen", chat_id_ + "\n" + std::to_string(p_.system.UnixSeconds()));
+}
+
 bool AppController::can_refresh() const {
     return !chat_id_.empty() && fsm_.state() == ConvState::Idle && !native_turn_ && !save_req_ && !save_pending_ &&
            !open_req_ && !refresh_req_;
 }
 
 void AppController::RefreshChat() {
+    if (can_refresh()) ReloadChat({});
+}
+
+void AppController::SwitchBranch(const std::string& msg_id, int dir) {
     if (!can_refresh()) return;
+    for (const auto& m : messages_) {
+        if (m.id != msg_id) continue;
+        int n = static_cast<int>(m.siblings.size());
+        int to = m.branch + dir;
+        if (n < 2 || to < 0 || to >= n) return;
+        ReloadChat(m.siblings[static_cast<size_t>(to)]);
+        return;
+    }
+}
+
+void AppController::ReloadChat(const std::string& via) {
     auto head = std::make_shared<HttpHead>();
     auto resp = std::make_shared<std::string>();
     refresh_req_ = Send(MakeRequest("GET", "/api/v1/chats/" + chat_id_),
         {[head](const HttpHead& h) { *head = h; },
          [resp](std::string_view d) { if (resp->size() < (16u << 20)) resp->append(d); },
-         [this, head, resp, gen = chat_gen_, id = chat_id_](HttpError e) {
+         [this, head, resp, via, gen = chat_gen_, id = chat_id_](HttpError e) {
              refresh_req_ = 0;
              Notify(kDirtyState);
              // Inzwischen anderer Chat, eigene Frage oder Speichern: Ergebnis verwerfen
@@ -1678,9 +1737,14 @@ void AppController::RefreshChat() {
                  save_req_ || save_pending_)
                  return;
              if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) return;
-             auto chat = ParseChat(*resp);  // Nachladen ist still: Fehler stören das Gespräch nicht
+             // Zweig gewählt: diesem folgen; sonst den bisher gezeigten Zweig halten, falls er noch existiert
+             std::string path_via = via;
+             if (path_via.empty() && !messages_.empty() && !branch_chosen_.empty()) path_via = branch_chosen_;
+             auto chat = ParseChat(*resp, path_via);  // Nachladen ist still: Fehler stören das Gespräch nicht
              if (!chat || chat->id != chat_id_) return;
+             if (!via.empty()) branch_chosen_ = via;
              if (MergeLoaded(*chat)) Notify(kDirtyMessages | kDirtyFollowUps);
+             MarkChatSeen();
          }});
     Notify(kDirtyState);
 }
@@ -1712,7 +1776,10 @@ void AppController::SetLinkState(const LinkState& s) {
     if (link_ != before) urls_.OnLinkChanged();
     policy_ = MakeTransferPolicy(link_, cfg_.data_saver);
     Notify(kDirtyNet);
-    if (before == NetLink::None && link_ != NetLink::None) FlushNotes();  // offline gemerkte Notizen nachreichen
+    if (before == NetLink::None && link_ != NetLink::None) {
+        FlushNotes();          // offline gemerkte Notizen nachreichen
+        SendQueuedQuestion();  // und die offline gestellte Frage
+    }
 }
 
 void AppController::SetNetMode(NetMode m) {

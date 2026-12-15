@@ -45,7 +45,8 @@ struct Ui::Impl {
     lv_obj_t* strip_stop = nullptr;
     lv_obj_t* strip_refresh = nullptr;  // offener Chat: aus OpenWebUI nachladen
     Screen built_screen = Screen::Sleep;
-    int64_t start_chats_at = -1;  // Startbildschirm: Chat-Liste zuletzt still geladen (ms)  // zuletzt aufgebauter Bildschirm (Rückkehr in den Chat erkennen)
+    int64_t start_chats_at = -1;
+    int64_t last_home_ms = -1;  // HOME zweimal auf dem Start = letzter Chat  // Startbildschirm: Chat-Liste zuletzt still geladen (ms)  // zuletzt aufgebauter Bildschirm (Rückkehr in den Chat erkennen)
     lv_obj_t* page_label = nullptr;
     lv_obj_t* listen = nullptr;
     lv_obj_t* error_box = nullptr;
@@ -177,6 +178,7 @@ struct Ui::Impl {
     bool ws_accept_armed = false;    // „Übernehmen“ einmal getippt: zweiter Tipp übernimmt
     bool ws_show_done = false;       // Werkstatt-Liste: erledigte Aufträge aufgeklappt
     bool ws_qr = false;              // QR-Code zur Vorschau zeigen
+    void BranchBar(lv_obj_t* parent, const UiMessage& m);
     void OpenWorkshop();
     void OpenWorkshopTask(const std::string& id);
     void BuildWorkshop();

@@ -424,7 +424,7 @@ std::string WithFileImages(const cJSON* m, std::string content) {
 }
 }  // namespace
 
-std::optional<LoadedChat> ParseChat(std::string_view json) {
+std::optional<LoadedChat> ParseChat(std::string_view json, std::string_view via) {
     Json j = Parse(json);
     LoadedChat out;
     out.id = Str(j.get(), "id");
@@ -436,13 +436,57 @@ std::optional<LoadedChat> ParseChat(std::string_view json) {
         out.model = cJSON_GetArrayItem(models, 0)->valuestring;
     const cJSON* map = Path(chat, {"history", "messages"});
     std::string id = Str(Path(chat, {"history"}), "currentId");
+    if (!via.empty() && cJSON_GetObjectItemCaseSensitive(map, std::string(via).c_str())) {
+        // vom gewählten Zweig bis zum jüngsten Kind absteigen (wie die Weboberfläche beim Umschalten)
+        id = std::string(via);
+        for (size_t guard = 0; guard < 10000; ++guard) {
+            const cJSON* kids = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(map, id.c_str()), "childrenIds");
+            int n = cJSON_IsArray(kids) ? cJSON_GetArraySize(kids) : 0;
+            const cJSON* last = n > 0 ? cJSON_GetArrayItem(kids, n - 1) : nullptr;
+            if (!cJSON_IsString(last) || !cJSON_GetObjectItemCaseSensitive(map, last->valuestring)) break;
+            id = last->valuestring;
+        }
+    }
     // Vom aktuellen Blatt zur Wurzel laufen (das ist der Zweig, den die Weboberfläche zeigt)
     std::vector<LoadedMessage> rev;
     for (size_t guard = 0; !id.empty() && guard < 10000; ++guard) {
         const cJSON* m = cJSON_GetObjectItemCaseSensitive(map, id.c_str());
         if (!m) break;
-        LoadedMessage lm{id, Str(m, "role"), WithFileImages(m, Str(m, "content")), MessageEmbedImages(m)};
+        LoadedMessage lm{id, Str(m, "role"), Str(m, "content"), MessageEmbedImages(m), true, {}, 0};
+        if (lm.role == "user") {
+            // Fotos der Frage (files[] oder als Markdown-Bild im Text) als Bilder führen, nie als Text zeigen
+            const cJSON* f;
+            cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(m, "files")) {
+                std::string url = Str(f, "url");
+                if (Str(f, "type") == "image" && !url.empty()) lm.embed_images.push_back({std::move(url), {}});
+            }
+            for (size_t a; (a = lm.content.find("![")) != std::string::npos;) {
+                size_t mid = lm.content.find("](", a), end = mid == std::string::npos ? mid : lm.content.find(')', mid);
+                if (end == std::string::npos) break;
+                std::string src = lm.content.substr(mid + 2, end - mid - 2);
+                if (src.rfind("data:image/", 0) != 0 && src.rfind("http", 0) != 0 && src.rfind("/", 0) != 0) break;
+                bool dup = false;
+                for (const auto& e : lm.embed_images) dup = dup || e.src == src;
+                if (!dup) lm.embed_images.push_back({std::move(src), {}});
+                lm.content.erase(a, end + 1 - a);
+            }
+            while (!lm.content.empty() && (lm.content.back() == '\n' || lm.content.back() == ' ')) lm.content.pop_back();
+        } else {
+            lm.content = WithFileImages(m, std::move(lm.content));
+        }
         if (const cJSON* d = cJSON_GetObjectItemCaseSensitive(m, "done"); cJSON_IsBool(d)) lm.done = cJSON_IsTrue(d);
+        std::string parent = Str(m, "parentId");
+        if (const cJSON* p = parent.empty() ? nullptr : cJSON_GetObjectItemCaseSensitive(map, parent.c_str())) {
+            const cJSON* k;
+            cJSON_ArrayForEach(k, cJSON_GetObjectItemCaseSensitive(p, "childrenIds")) {
+                if (!cJSON_IsString(k)) continue;
+                const cJSON* km = cJSON_GetObjectItemCaseSensitive(map, k->valuestring);
+                if (!km || Str(km, "role") != lm.role) continue;
+                if (id == k->valuestring) lm.branch = static_cast<int>(lm.siblings.size());
+                lm.siblings.emplace_back(k->valuestring);
+            }
+            if (lm.siblings.size() < 2) lm.siblings.clear(), lm.branch = 0;
+        }
         if (lm.role == "assistant" && out.model.empty()) out.model = Str(m, "model");
         if (lm.role == "user" || lm.role == "assistant") rev.push_back(std::move(lm));
         id = Str(m, "parentId");

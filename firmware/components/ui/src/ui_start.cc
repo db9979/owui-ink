@@ -122,7 +122,7 @@ lv_obj_t* StartSection(lv_obj_t* parent, const char* text) {
 lv_obj_t* Chip(lv_obj_t* parent, const std::string& text, bool dark) {
     lv_obj_t* c = Box(parent);
     lv_obj_set_size(c, LV_SIZE_CONTENT, 48);
-    lv_obj_set_style_pad_hor(c, 14, 0);
+    lv_obj_set_style_pad_hor(c, 12, 0);
     lv_obj_set_style_radius(c, 24, 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(c, dark ? Ink() : Wash(), 0);
@@ -176,7 +176,12 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
             book_n = std::atoi(lb.c_str() + b + 1);
         }
     }
-    if (!chats.empty() || !book_id.empty()) {
+    // Werkstatt: der Auftrag, der auf dich wartet (bereit zum Übernehmen oder Plan zum Freigeben)
+    const WorkshopTask* ws = nullptr;
+    if (app.workshop_available())
+        for (const auto& t : app.workshop_tasks())
+            if (t.state == "bereit" || t.state == "geplant") { ws = &t; break; }
+    if (!chats.empty() || !book_id.empty() || ws) {
         lv_obj_t* box = Box(parent);
         lv_obj_set_size(box, lv_pct(100), LV_SIZE_CONTENT);
         lv_obj_set_style_border_width(box, 3, 0);
@@ -205,6 +210,8 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
             lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
             lv_obj_align(t, LV_ALIGN_TOP_LEFT, 62, 10);
             lv_obj_t* st = Label(r, sub, F().small, Muted());
+            lv_obj_set_size(st, pct >= 0 ? kW - 2 * kPadX - 340 : kW - 2 * kPadX - 150, lv_font_get_line_height(F().small));
+            lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_DOTS);
             lv_obj_align(st, LV_ALIGN_TOP_LEFT, 62, 44);
             if (pct >= 0) {  // Lesefortschritt als dünne Leiste
                 lv_obj_t* bar = Box(r);
@@ -225,11 +232,26 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
             lv_obj_align(go, LV_ALIGN_RIGHT_MID, 0, 0);
             OnClick(r, std::move(fn));
         };
+        if (ws) {
+            std::string id = ws->id;
+            std::string sub = Tr(ws->state == "bereit" ? StrId::WsStateReady : StrId::WsStatePlanned);
+            if (!ws->detail.empty()) sub += " · " + ws->detail;
+            row(Icon::Workshop, Tr(StrId::StartWorkshop) + ws->title, sub, -1,
+                [this, id] { from_settings = false; OpenWorkshopTask(id); });
+        }
         if (!chats.empty()) {
             const ChatSummary& c = chats.front();
             std::string id = c.id;
+            std::string sub = ChatDate(c.updated_at, now_s);
+            // Zuletzt am Gerät gesehen und seitdem in OpenWebUI geändert?
+            std::string seen = app.platform().storage.Get("chat_seen", "");
+            size_t nl = seen.find('\n');
+            int64_t upd = c.updated_at > 100000000000LL ? c.updated_at / 1000000000 : c.updated_at;
+            if (nl != std::string::npos && seen.compare(0, nl, c.id) == 0 &&
+                upd > std::atoll(seen.c_str() + nl + 1) + 30)
+                sub += Tr(StrId::StartWebContinued);
             row(Icon::Chats, Tr(StrId::StartContinue) + (c.title.empty() ? std::string("…") : c.title),
-                ChatDate(c.updated_at, now_s), -1, [this, id] { app.OpenChat(id); });
+                sub, -1, [this, id] { app.OpenChat(id); });
         }
         if (!book_id.empty()) {
             int ch = std::atoi(app.platform().storage.Get("book:" + book_id, "0").c_str());
@@ -257,11 +279,16 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
         lv_obj_t* grid = Box(parent);
         lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
         lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-        lv_obj_set_style_pad_column(grid, 10, 0);
-        lv_obj_set_style_pad_row(grid, 10, 0);
+        lv_obj_set_style_pad_column(grid, 8, 0);
+        lv_obj_set_style_pad_row(grid, 8, 0);
         for (size_t i = 0; i < qa.size(); ++i) {
             const QuickAction q = qa[i];
             lv_obj_t* t = Chip(grid, q.label + (q.edit ? "…" : ""), false);
+            lv_obj_set_width(t, (kW - 2 * kPadX - 8) / 2);  // zwei gleich breite Spalten, ruhiges Raster
+            lv_obj_t* tl = lv_obj_get_child(t, 0);
+            lv_obj_set_width(tl, (kW - 2 * kPadX - 8) / 2 - 24);
+            lv_label_set_long_mode(tl, LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_style_text_align(tl, LV_TEXT_ALIGN_CENTER, 0);
             OnClick(t, [this, q] {
                 if (q.edit) {
                     kb_draft = q.prompt;
@@ -324,7 +351,13 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
         tile(Icon::Workshop, Tr(StrId::Workshop), app.workshop_attention(), [this] { from_settings = false; OpenWorkshop(); });
 
     // Letzte Chats (ohne den unter „Weiter“); weniger, wenn oben eine Mitteilung oder ein Foto steht
-    size_t max_recent = card || app.photo() ? 1 : 3;
+    size_t max_recent = card || app.photo() ? 1 : ws ? 2 : 3;
+    if (chats.empty() && book_id.empty() && !ws && !card) {  // neu eingerichtet: erklären statt Leere
+        lv_obj_t* h = Label(parent, Tr(StrId::StartEmptyHint), F().body, Muted());
+        lv_obj_set_width(h, lv_pct(100));
+        lv_label_set_long_mode(h, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_pad_top(h, 18, 0);
+    }
     if (chats.size() > 1) {
         StartSection(parent, Tr(StrId::StartRecentChats));
         lv_obj_t* lst = Box(parent);

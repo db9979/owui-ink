@@ -60,6 +60,8 @@ struct UiMessage {
     std::string sent;  // tatsächlich gesendeter Text, falls er von text abweicht (z. B. Meeting-Transkript)
     struct Image { std::string key, alt; };
     std::vector<Image> images;  // Bilder aus Werkzeug-Einbettungen (Galerie), stehen über dem Text
+    std::vector<std::string> siblings;  // Zweige aus OpenWebUI (z. B. neu erzeugte Antworten); leer = keine
+    int branch = 0;                     // Position in siblings
 };
 
 // Meeting-Aufnahme: Abschnitte werden laufend transkribiert, ohne Netz später nachgereicht
@@ -165,8 +167,13 @@ public:
     // Offenen Chat neu aus OpenWebUI holen (dort weitergeführt). Nur im Ruhezustand, ohne Vorlesen.
     void RefreshChat();
     bool can_refresh() const;
+    // Anderen Zweig an dieser Nachricht zeigen (dir −1/+1); lädt den Chat und folgt dem Zweig bis zur neuesten Antwort
+    void SwitchBranch(const std::string& msg_id, int dir);
     bool refreshing() const { return refresh_req_ != 0; }
-    bool remote_running() const { return remote_running_; }  // letzte Antwort entsteht noch in OpenWebUI
+    bool remote_running() const { return remote_running_; }
+    const std::string& queued_question() const { return queued_q_; }  // ohne Netz gestellt, wartet aufs Netz
+    void DropQueuedQuestion();
+    static constexpr const char* kQueuedId = "queued";  // letzte Antwort entsteht noch in OpenWebUI
     // Notizen in OpenWebUI (/api/v1/notes). Ohne Netz gespeicherte Notizen warten in der Warteschlange.
     void LoadNotes();
     void SearchNotes(std::string query);
@@ -329,7 +336,11 @@ private:
     std::string turn_display_;          // Anzeigetext für die nächste Frage (leer = gesendeter Text)
     std::vector<UiMessage::Image> TakeEmbedImages(const std::string& msg_id, const std::vector<EmbedImage>& in);
     UiMessage FromLoaded(const LoadedMessage& m);  // geladene Nachricht → Anzeige (ohne verborgene Blöcke)
-    bool MergeLoaded(const LoadedChat& chat);     // geladenen Zweig übernehmen; true = etwas geändert
+    bool MergeLoaded(const LoadedChat& chat);
+    void MarkChatSeen();
+    void QueueQuestion(std::string text);
+    void SendQueuedQuestion();
+    void ReloadChat(const std::string& via);  // GET des offenen Chats; via = gewählter Zweig  // Stand des offenen Chats auf dem Gerät gesehen (Start: „im Web weitergeführt“)     // geladenen Zweig übernehmen; true = etwas geändert
     void DropPinnedImages();
     void PumpImages();
     void StartImage(const std::string& url);
@@ -414,6 +425,9 @@ private:
     std::string chat_query_;
     uint32_t chats_req_ = 0, pinned_req_ = 0, open_req_ = 0, refresh_req_ = 0;
     bool remote_running_ = false;
+    std::string branch_chosen_;
+    std::string queued_q_;
+    bool queued_web_ = false;  // am Gerät gewählter Zweig (Nachladen bleibt darauf)
     void MergeChats();
     int chats_page_ = 0;
     bool chats_more_ = false;

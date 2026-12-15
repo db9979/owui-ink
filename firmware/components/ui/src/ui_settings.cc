@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Einstellungen am Gerät, Schnelleinstellungen, Licht/Lautstärke, Standby und Ausschalten.
 #include <cstdio>
+#include <cstdlib>
 
 #include "ui_impl.h"
 
@@ -509,6 +510,48 @@ void Ui::Impl::BuildSleep() {
     lv_obj_set_size(catcher, kW, kH);
     lv_obj_add_flag(catcher, LV_OBJ_FLAG_CLICKABLE);
     OnClick(catcher, [this] { Wake(); });
+    // Was zuletzt war: Buch und Chat; Tippen weckt und setzt dort fort (bleibt stromlos stehen)
+    lv_obj_t* last = Box(root);
+    lv_obj_set_size(last, kW - 4 * kPadX, LV_SIZE_CONTENT);
+    SetFlexCol(last, 10);
+    lv_obj_align(last, LV_ALIGN_BOTTOM_MID, 0, -150);
+    char buf[160];
+    std::string lb = app.has_hub() ? app.platform().storage.Get("last_book", "") : "";
+    size_t a = lb.find('\n'), b = a == std::string::npos ? a : lb.find('\n', a + 1);
+    if (b != std::string::npos) {
+        std::string id = lb.substr(0, a), title = lb.substr(a + 1, b - a - 1);
+        int n = std::atoi(lb.c_str() + b + 1);
+        int ch = std::atoi(app.platform().storage.Get("book:" + id, "0").c_str());
+        std::snprintf(buf, sizeof buf, Tr(StrId::SleepReading), title.c_str(), ch + 1, n > 0 ? n : 1);
+        lv_obj_t* l = Label(last, buf, F().body, Text());
+        lv_obj_set_size(l, lv_pct(100), lv_font_get_line_height(F().body));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_CLICKABLE);
+        OnClick(l, [this, id] {
+            Wake();
+            screen = Screen::Reader;  // Rücksprung zum Start statt zur Bibliothek
+            reader_back = Screen::Conversation;
+            reader_return_scroll = -1;
+            OpenBook(id);
+        });
+    }
+    const ChatSummary* top = nullptr;
+    for (const auto& c : app.chats())
+        if (!top || c.updated_at > top->updated_at) top = &c;
+    if (top && !top->title.empty()) {
+        std::snprintf(buf, sizeof buf, Tr(StrId::SleepLastChat), top->title.c_str());
+        lv_obj_t* l = Label(last, buf, F().body, Text());
+        lv_obj_set_size(l, lv_pct(100), lv_font_get_line_height(F().body));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_add_flag(l, LV_OBJ_FLAG_CLICKABLE);
+        std::string id = top->id;
+        OnClick(l, [this, id] {
+            Wake();
+            app.OpenChat(id);
+        });
+    }
 }
 
 void Ui::Impl::BuildPowerMenu() {

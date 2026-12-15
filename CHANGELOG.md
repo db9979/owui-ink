@@ -2,6 +2,29 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.24.0] – 2026-12-15
+
+### Behoben
+- **Foto-Frage zeigte beim erneuten Öffnen den Bildcode** (`![](data:image/…)`) statt des Bildes. Bilder in eigenen Fragen
+  werden jetzt als Bild gezeigt, der Code wird aus dem Text entfernt.
+- **HOME im Chat ohne Wirkung:** HOME führt aus einem Chat jetzt zum Startbildschirm. HOME zweimal schnell am Start öffnet
+  den letzten Chat wieder.
+
+### Neu
+- **Zweige wie im Web:** Unter neu erzeugten Antworten bzw. bearbeiteten Fragen steht „‹ Antwort 2 / 3 ›“. Die Pfeile
+  schalten um.
+- **Ohne Netz fragen:** Eine getippte Frage wartet im Chat („Wartet auf Netz …“) und geht ab, sobald das Netz wieder da ist.
+- **Start:** Die Karte „Weiter“ zeigt „im Web weitergeführt“, wenn der Chat seit dem letzten Blick am Gerät weiterging.
+  Dazu kommt eine Zeile für den ersten Werkstatt-Auftrag, der bereit oder geplant ist. Ein leerer Start zeigt einen
+  Hinweis. Die Schnellstart-Marken stehen in zwei gleich breiten Spalten.
+- **Standby ohne Mitteilungen:** „Du liest: … · Kapitel x / y“ und „Zuletzt: <Chat>“. Antippen weckt und setzt fort.
+
+### Intern
+- `ParseChat(json, via)` liefert Geschwister und Zweig. `SwitchBranch`, `ReloadChat`, `MarkChatSeen` (`chat_seen`).
+- Offline-Warteschlange `QueueQuestion` und `SendQueuedQuestion`.
+- Tests robuster: e2e öffnet Bücher mit Wiederholung und wartet auf das PDF-Seitenbild; `ui.cjs` setzt die Kanalwahl selbst zurück.
+- Tests `TestChatBranches` und `TestChatUserPhoto`. Neue Sim-Szenen: 20c–20e (Zweige, Foto-Frage), 81y (Standby).
+
 ## [0.23.0] – 2026-12-15
 
 ### Geändert

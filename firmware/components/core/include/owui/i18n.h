@@ -298,6 +298,16 @@ enum class StrId : unsigned {
     StartReadyCount,
     StartRecentChats,
     StartAllChats,
+    StartWorkshop,
+    StartEmptyHint,
+    StartWebContinued,
+    BranchAnswer,
+    BranchQuestion,
+    SleepLastChat,
+    SleepReading,
+    QuestionQueued,
+    QuestionWaiting,
+    QuestionSending,
     Count  // muss letzter Eintrag bleiben
 };
 

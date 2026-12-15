@@ -214,12 +214,16 @@ struct LoadedMessage {
     std::string id, role, content;  // content unverändert (kann <details>-Blöcke enthalten)
     std::vector<EmbedImage> embed_images;
     bool done = true;  // Assistent: false, solange OpenWebUI die Antwort noch schreibt
+    // Zweige: Geschwister mit demselben Vorgänger (z. B. neu erzeugte Antworten), in OpenWebUI-Reihenfolge
+    std::vector<std::string> siblings;  // leer = keine Alternativen
+    int branch = 0;                     // Position dieser Nachricht in siblings
 };
 struct LoadedChat {
     std::string id, title, model;
     std::vector<LoadedMessage> path;
 };
-std::optional<LoadedChat> ParseChat(std::string_view json);
+// via: statt des aktuellen Zweigs (currentId) den Zweig über diese Nachricht, bis zur neuesten Antwort darunter
+std::optional<LoadedChat> ParseChat(std::string_view json, std::string_view via = {});
 
 // Antwort von /api/v1/chats/new → chat_id.
 std::optional<std::string> ParseChatId(std::string_view json);

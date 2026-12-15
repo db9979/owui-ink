@@ -38,6 +38,28 @@ function check(cond, what) {
       await page.waitForTimeout(100);
     }
   };
+  // Wie waitFor, aber ohne Fehler bei Zeitüberschreitung (für Wiederholungen); null bei Zeitüberschreitung
+  const poll = async (fn, ms) => {
+    const t0 = Date.now();
+    for (;;) {
+      const s = await state();
+      if (fn(s)) return s;
+      if (Date.now() - t0 > ms) return null;
+      await page.waitForTimeout(100);
+    }
+  };
+  // Buch aus der Bücherliste öffnen; der Hub liefert Liste und Darstellung asynchron, daher bis zu drei Versuche
+  const openFirstBook = async (fn, what) => {
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => window.owuiDevice.show(17));
+      if (!await poll((s) => s.screen === 'library' && s.books >= 1, 8000)) continue;
+      await page.waitForTimeout(800 + 700 * i);  // neue Bücherliste abwarten
+      await tap(200, 56 + 96 + 50);
+      const s = await poll(fn, 8000);
+      if (s) { check(true, what + (i ? ` (Versuch ${i + 1})` : '')); return s; }
+    }
+    return waitFor(fn, what, 100);
+  };
   // Tippt auf eine Stelle des 684×1216-Displays
   const tap = async (x, y) => {
     const box = await page.locator('#screen').boundingBox();
@@ -383,35 +405,32 @@ function check(cond, what) {
   check(up.ok, `PDF hochgeladen (${JSON.stringify(pbook)})`);
   up = await fetch(hubBase + 'api/books/' + pbook.id, {method: 'PATCH', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({mode: 'seiten'})});
   check(up.ok, 'Darstellung „Seiten“ gesetzt');
-  await page.evaluate(() => window.owuiDevice.show(17));
-  s = await waitFor((s) => s.screen === 'library' && s.books >= 1, 'PDF in den Büchern');
-  await tap(200, 56 + 96 + 50);
-  s = await waitFor((s) => s.screen === 'reader' && s.chapter_chars > 0 && s.pages === 3 && s.page === 1, 'Seitenansicht: Seite 1 von 3');
-  await page.waitForTimeout(1500);
-  await shot('e2e_21_pdf_seite');
-  const dark = await page.locator('#screen').evaluate((el) => {
+  s = await openFirstBook((s) => s.screen === 'reader' && s.chapter_chars > 0 && s.pages === 3 && s.page === 1, 'Seitenansicht: Seite 1 von 3');
+  const darkness = () => page.locator('#screen').evaluate((el) => {
     const c = el.tagName === 'CANVAS' ? el : el.querySelector('canvas');
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     let n = 0;
     for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++;
     return n / (d.length / 4);
   });
+  let dark = 0;
+  for (let t0 = Date.now(); Date.now() - t0 < 10000; ) {  // Seitenbild kommt nachträglich vom Hub
+    dark = await darkness();
+    if (dark > 0.01) break;
+    await page.waitForTimeout(250);
+  }
+  await shot('e2e_21_pdf_seite');
   check(dark > 0.01, `Seitenbild gezeichnet (${(dark * 100).toFixed(1)} % dunkel)`);
   await tap(600, 600);
   s = await waitFor((s) => s.screen === 'reader' && s.page === 2, 'Tippen rechts: Seite 2');
-  const reopen = async (mode) => {
+  const reopen = async (mode, fn, what) => {
     await fetch(hubBase + 'api/books/' + pbook.id, {method: 'PATCH', headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'}, body: JSON.stringify({mode})});
-    await page.evaluate(() => window.owuiDevice.show(17));
-    await waitFor((s) => s.screen === 'library' && s.books >= 1, 'Bücher für ' + mode);
-    await page.waitForTimeout(800);  // neue Bücherliste (mit der neuen Darstellung) abwarten
-    await tap(200, 56 + 96 + 50);
+    return openFirstBook(fn, what);
   };
-  await reopen('quer');
-  s = await waitFor((s) => s.screen === 'reader' && s.chapter_chars > 0 && s.pages === 6, 'Quer: zwei Hälften je Seite');
+  s = await reopen('quer', (s) => s.screen === 'reader' && s.chapter_chars > 0 && s.pages === 6, 'Quer: zwei Hälften je Seite');
   await page.waitForTimeout(1500);
   await shot('e2e_22_pdf_quer');
-  await reopen('text');
-  s = await waitFor((s) => s.screen === 'reader' && s.chapter_chars > 500 && s.images >= 1, 'Text mit Abbildung');
+  s = await reopen('text', (s) => s.screen === 'reader' && s.chapter_chars > 500 && s.images >= 1, 'Text mit Abbildung');
   await page.waitForTimeout(1500);
   await shot('e2e_23_pdf_text');
   await fetch(hubBase + 'api/books/' + pbook.id, {method: 'DELETE', headers: {'X-OWUI-Ink': '1'}});
