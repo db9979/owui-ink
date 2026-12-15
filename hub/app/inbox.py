@@ -103,9 +103,15 @@ def _last_answer(chat: dict) -> str:
 class Inbox:
     """Feed auf der Platte (`inbox/feed.json`) plus Einstellungen (`settings/inbox.json`)."""
 
-    def __init__(self, data_dir: Path):
-        self.feed_file = Path(data_dir) / "inbox" / "feed.json"
-        self.settings_file = Path(data_dir) / "settings" / "inbox.json"
+    def __init__(self, data_dir: Path, user_key: str = ""):
+        """Ohne user_key: der Feed des Hubs (Hub-Schlüssel). Mit Konten: je Nutzer ein eigener Feed unter
+        inbox/users/<user_key>/ – abgefragt mit dem OpenWebUI-Zugang dieser Person."""
+        if user_key:
+            base = Path(data_dir) / "inbox" / "users" / user_key
+            self.feed_file, self.settings_file = base / "feed.json", base / "settings.json"
+        else:
+            self.feed_file = Path(data_dir) / "inbox" / "feed.json"
+            self.settings_file = Path(data_dir) / "settings" / "inbox.json"
         self.last_poll = 0.0
         self.last_error = ""
         self.me = ""

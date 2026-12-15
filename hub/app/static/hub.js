@@ -901,6 +901,9 @@ let ibdata = null;
 async function ibload() {
   try { ibdata = await api('/api/inbox'); } catch (e) { $('ib_state').textContent = e.message; return; }
   const s = ibdata.settings;
+  $('ib_who').hidden = !(ME && ME.accounts);
+  $('ib_who').textContent = ibdata.personal ? 'Deine eigenen Mitteilungen, abgerufen mit deinem OpenWebUI-Zugang. Andere Personen im Hub sehen sie nicht.'
+    : 'Mitteilungen des Hub-Zugangs (OWUI_API_KEY), für Geräte ohne Konto. Deine eigenen siehst du nach der Anmeldung mit deinem OpenWebUI-Konto.';
   $('ib_auto').checked = s.automations; $('ib_inbox').checked = s.inbox; $('ib_chan').checked = s.channels;
   $('ib_qf').value = s.quiet_from || ''; $('ib_qt').value = s.quiet_to || '';
   const sel = new Set(s.channel_ids);
@@ -967,8 +970,8 @@ async function secload() {
 }
 $('sec-reload').onclick = secload;
 // ---------------------------------------------------------------- Konten: Anmeldung, Zugang, Geräte koppeln
-function showLogin() {
-  $('login').hidden = false; $('l-err').hidden = true;
+function showLogin(cancel = false) {
+  $('login').hidden = false; $('l-err').hidden = true; $('l-cancel').hidden = !cancel;
   setTimeout(() => $('l-email').focus(), 0);
 }
 $('login-form').onsubmit = async (e) => {
@@ -980,8 +983,13 @@ $('login-form').onsubmit = async (e) => {
   } catch (err) { $('l-err').hidden = false; $('l-err').textContent = err.message || 'Anmeldung fehlgeschlagen.'; }
   finally { $('l-go').disabled = false; }
 };
+$('l-cancel').onclick = () => { $('login').hidden = true; };
+$('k-signin').onclick = () => showLogin(true);
 $('k-logout').onclick = async () => { await api('/api/auth/logout', {method: 'POST'}).catch(() => {}); location.reload(); };
 function kshow() {
+  const basic = !!(ME && ME.accounts && !ME.user && ME.via === 'basic');
+  $('k-basic').hidden = !basic; $('k-mine').hidden = basic; $('k-logout').hidden = basic;
+  if (basic) $('k-who').textContent = 'Nicht mit einem OpenWebUI-Konto angemeldet.';
   if (!ME || !ME.user) return;
   const u = ME.user;
   $('k-who').textContent = 'Angemeldet als ' + (u.name || u.email) + ' (' + u.email + ')' + (ME.admin ? ' · Admin' : '') + '.';
@@ -1036,13 +1044,12 @@ async function boot() {
   try { ME = await api('/api/me'); }
   catch (e) { if (e.status === 401) { ME = {accounts: true}; showLogin(); return; } ME = null; }
   const user = ME && ME.user, admin = !ME || ME.admin;
-  document.querySelector('#nav a[data-s="konto"]').hidden = !user;
+  document.querySelector('#nav a[data-s="konto"]').hidden = !(user || (ME && ME.accounts && ME.via === 'basic'));
   for (const s of ['einrichtung', 'system']) document.querySelector(`#nav a[data-s="${s}"]`).hidden = !admin;
-  if (!admin) {   // Verwaltung nur für Admins (der Hub prüft das ohnehin)
-    for (const b of document.querySelectorAll('[data-t="mitteilungen"],[data-t="schnellstart"]')) b.hidden = true;
-    $('o-werk-tile').hidden = true;
-  }
-  if (user) kshow();
+  // Verwaltung nur für Admins (der Hub prüft das ohnehin); Mitteilungen hat jede Person selbst
+  for (const b of document.querySelectorAll('[data-t="schnellstart"]')) b.hidden = !admin;
+  if (!admin) $('o-werk-tile').hidden = true;
+  kshow();
   if (!admin) fetch('/health').then((r) => r.json()).then((d) => { $('hubver').textContent = 'Hub ' + d.version; }).catch(() => {});
   check();
   mload().then(rload);

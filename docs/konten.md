@@ -13,8 +13,8 @@ Im Stack setzen:
 | `OWUI_INK_ACCOUNTS` | `on` | Konten einschalten |
 | `OWUI_INK_SECRET_KEY_FILE` | z. B. `/run/secrets/owui_ink_secret` | Schlüssel, mit dem der Hub die OpenWebUI-Zugänge verschlüsselt (empfohlen als Docker-Secret, beliebiger langer Text). Alternativ `OWUI_INK_SECRET_KEY`. Ohne beides legt der Hub `settings/secret.key` im Datenvolume an (nur für den Hub lesbar) |
 
-`OWUI_API_KEY` bleibt nötig. Den Hub-Schlüssel nutzen weiterhin Admins (Mitteilungen, Verbindungsprüfung) und alte
-Geräte, die noch ohne Konto gekoppelt sind. `OWUI_INK_HUB_PASSWORD` gilt weiter als Zugang für die Verwaltung
+`OWUI_API_KEY` bleibt nötig. Den Hub-Schlüssel nutzen weiterhin die Verbindungsprüfung, die Anmeldung mit dem
+Hub-Passwort und alte Geräte, die noch ohne Konto gekoppelt sind. `OWUI_INK_HUB_PASSWORD` gilt weiter als Zugang für die Verwaltung
 (Benutzer `admin`).
 
 **Den Hub nur über https erreichbar machen.** Die Anmeldung schickt das OpenWebUI-Passwort an den Hub. Der Hub setzt das
@@ -51,8 +51,13 @@ Sitzungs-Cookie nur über https als `Secure`. Hinter einem Reverse-Proxy muss di
 | Fotos vom Handy | nur an die eigenen Geräte | ja |
 | Bücher lesen | ja (gemeinsame Bibliothek) | ja |
 | Bücher hochladen, Ordner, Schnellstart-Kacheln | nein | ja |
-| Mitteilungen (laufen über den Hub-Schlüssel) | nein | ja |
+| Mitteilungen: eigene Quellen, Kanäle, Ruhezeit | ja (die eigenen) | ja (die eigenen) |
 | Werkstatt, System, Updates, Einrichtung alter Geräte | nein | ja |
+
+**Mitteilungen je Person:** Der Hub fragt OpenWebUI für jedes Konto mit hinterlegtem Zugang einzeln ab, mit dem
+Zugang dieser Person. Jede Person bekommt damit ihre eigenen Automationen, Kanäle und ihren eigenen Posteingang,
+auf ihren Geräten und im Hub unter *Inhalte → Mitteilungen*. „Gelesen“ und Antworten in Kanälen gehen mit ihrem
+Zugang an OpenWebUI. Ohne Zugang bleibt die Liste leer.
 
 Admin ist, wer in OpenWebUI die Rolle *admin* hat, oder wer sich mit dem Hub-Passwort meldet. Eine geänderte Rolle in
 OpenWebUI gilt im Hub ab der nächsten Anmeldung.
@@ -81,9 +86,20 @@ OpenWebUI gilt im Hub ab der nächsten Anmeldung.
   (ohne Geheimnisse).
 - **Gerät verloren:** Im Hub entfernen. Das Gerät hat keinen OpenWebUI-Schlüssel, der weiter gälte.
 
+## Vom Hub-Passwort zum eigenen Konto
+
+Wer den Hub vorher mit dem Hub-Passwort (`admin`) geöffnet hat, ist im Browser weiter so angemeldet. Der Browser
+schickt das Passwort mit, bis er geschlossen wird. Unter **Konto** steht dann „Mit dem Hub-Passwort angemeldet“.
+
+- **Mit OpenWebUI-Konto anmelden** öffnet die Anmeldung. Die Konto-Sitzung geht danach vor; der Hub zeigt deine
+  Geräte, Chats und Mitteilungen. OpenWebUI-Admins behalten dabei die Verwaltung.
+- **Abmelden** beendet die Konto-Sitzung. Schickt der Browser noch das Hub-Passwort, bist du danach wieder als
+  `admin` in der Verwaltung.
+- **Ganz abmelden** (auch vom Hub-Passwort): Browser schließen oder den Hub in einem privaten Fenster öffnen. Ein
+  Hub-Passwort lässt sich von der Seite aus nicht löschen; das verwaltet der Browser.
+
 ## Grenzen (noch offen)
 
-- **Mitteilungen** laufen noch über den Hub-Schlüssel und sind deshalb nur für Admins. Mitteilungen je Nutzer folgen.
 - **Bücher** sind eine gemeinsame Bibliothek; der Lesestand gilt je Gerät.
 - **Alte Geräte** (vor den Konten gekoppelt) gelten weiter als Geräte der Verwaltung mit dem Hub-Schlüssel. Wer sie
   einer Person zuordnen will, koppelt sie neu: Einrichtung zurücksetzen, dann wie oben beschrieben.

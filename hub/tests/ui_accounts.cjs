@@ -95,6 +95,14 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(/64 %/.test(await page.textContent('#dstatus')), 'Zustand der Küche angezeigt');
   await shot('acc_geraet');
 
+  // Mitteilungen: auch für Nutzer, mit dem eigenen Zugang
+  await page.click('#nav a[data-s="inhalte"]'); await page.waitForTimeout(300);
+  check(await page.isVisible('[data-t="mitteilungen"]'), 'Nutzer sieht den Tab Mitteilungen');
+  await page.click('[data-t="mitteilungen"]');
+  await page.waitForSelector('#ib_who:not([hidden])');
+  check(/Deine eigenen Mitteilungen/.test(await page.textContent('#ib_who')), 'Mitteilungen sind die eigenen');
+  await shot('acc_mitteilungen');
+
   // Abmelden
   await page.click('#nav a[data-s="konto"]'); await page.waitForTimeout(300);
   await page.click('#k-logout');
@@ -107,6 +115,26 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(await page.isVisible('#nav a[data-s="system"]'), 'Admin sieht System');
   const devs = await page.evaluate(async () => (await (await fetch('/api/devices', {headers: {'X-OWUI-Ink': '1'}})).json()).devices.map((d) => d.name));
   check(!devs.includes('Küche'), `Admin sieht Bens Gerät nicht (${devs.join(', ')})`);
+
+  // Mit dem Hub-Passwort angemeldet (Browser schickt es weiter): Konto-Anmeldung geht vor, Abmelden führt zurück
+  const ctx3 = await browser.newContext({viewport: {width: 1280, height: 900},
+    extraHTTPHeaders: {Authorization: 'Basic ' + Buffer.from('admin:geheim').toString('base64')}});
+  const p3 = await ctx3.newPage();
+  await p3.goto(base); await p3.waitForTimeout(800);
+  check(await p3.isHidden('#login') && await p3.isVisible('#nav a[data-s="system"]'), 'Hub-Passwort: Verwaltung ohne Konto');
+  await p3.click('#nav a[data-s="konto"]'); await p3.waitForTimeout(300);
+  check(await p3.isVisible('#k-basic') && await p3.isHidden('#k-mine'), 'Konto: Hinweis „mit dem Hub-Passwort angemeldet“');
+  await shot2(p3, 'acc_basic');
+  await p3.click('#k-signin');
+  check(await p3.isVisible('#login') && await p3.isVisible('#l-cancel'), 'Anmeldung mit Zurück-Knopf');
+  await p3.fill('#l-email', 'ben@mock.test'); await p3.fill('#l-pass', 'mock-pass'); await p3.click('#l-go');
+  await p3.waitForSelector('#login', {state: 'hidden'}); await p3.waitForTimeout(500);
+  check(/Ben/.test(await p3.textContent('#k-who')) && await p3.isHidden('#k-basic'), 'Konto-Anmeldung geht vor das Hub-Passwort');
+  check(await p3.isHidden('#nav a[data-s="system"]'), 'Als Ben: keine Verwaltung');
+  await p3.click('#k-logout'); await p3.waitForTimeout(1200);
+  await p3.click('#nav a[data-s="konto"]').catch(() => {}); await p3.waitForTimeout(300);
+  check(await p3.isVisible('#k-basic'), 'Nach dem Abmelden: wieder Verwaltung mit Hub-Passwort');
+  await ctx3.close();
 
   // Fremder Browser: 5 falsche Anmeldungen sperren die Adresse; Annas Sitzung läuft weiter, sie gibt frei
   const ctx2 = await browser.newContext({viewport: {width: 1280, height: 900}});

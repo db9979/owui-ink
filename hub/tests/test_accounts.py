@@ -51,6 +51,18 @@ def owui(request: httpx.Request) -> httpx.Response:
     if path == "/api/v1/auths/":
         uid = KEYS.get(auth[7:])
         return httpx.Response(200, json={"id": uid}) if uid else httpx.Response(401)
+    if path == "/api/v1/notifications/inbox":
+        uid = KEYS.get(auth[7:])
+        if not uid:
+            return httpx.Response(401)
+        name = uid.split("-")[1].capitalize()
+        return httpx.Response(200, json={"items": [{
+            "id": "n-" + uid, "event_type": "system.announcement", "created_at": str(time.time_ns()), "read_at": None,
+            "title": "", "preview": "Nur für " + name, "actor": None, "data": {}, "resource_type": None,
+            "object_type": None}]})
+    if path.startswith("/api/v1/notifications/inbox/") and request.method == "PATCH":
+        seen.append(("read", path, auth))
+        return httpx.Response(200, json={})
     if path == "/api/models":
         seen.append(auth)
         body = json.dumps({"data": []}).encode()   # wie ein echter Server: als Strom (der Hub reicht ihn durch)
@@ -67,6 +79,7 @@ class AccountsTest(unittest.TestCase):
         main.accounts = acc_mod.Accounts(self.tmp, "http://owui.test")
         self.saved_block = main.ipblock
         main.ipblock = IpBlock(self.tmp)
+        main._inbox_state["users"].clear()
         client = httpx.AsyncClient(transport=httpx.MockTransport(owui))
         main._owui_client = lambda: client
         main.DEVICES_FILE = self.tmp / "settings" / "devices.json"
@@ -151,7 +164,7 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(a.put("/api/device/quick", headers=H, json={"actions": []}).status_code, 403)
         self.assertEqual(a.delete("/api/books/abcdefabcdef", headers=H).status_code, 403)
         self.assertEqual(a.get("/api/books").status_code, 200)
-        self.assertEqual(a.get("/api/device/inbox", headers=H).json()["items"], [])
+        self.assertEqual(a.get("/api/device/inbox", headers=H).json()["items"], [])   # noch kein Zugang: leer
         ad = self.login("admin@x.de")
         self.assertTrue(ad.get("/api/me").json()["admin"])
         self.assertEqual(ad.get("/api/pair").status_code, 200)
@@ -224,6 +237,38 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(a.get("/api/me").status_code, 200)
         main.ipblock.unblock("testclient")
         self.assertEqual(self.c.post("/api/device/pair", headers=H, json={"code": "123456"}).status_code, 410)  # alter Weg aus
+
+    def test_inbox_per_user(self):
+        a, b = self.login("alice@x.de"), self.login("bob@x.de")
+        a.post("/api/me/access", headers=H, json={"mode": "create"})
+        r = a.get("/api/inbox")
+        self.assertEqual(r.status_code, 200)   # Mitteilungen gibt es jetzt für alle, nicht nur Admins
+        self.assertTrue(r.json()["personal"])
+        self.assertIn("kein OpenWebUI-Zugang", b.get("/api/inbox").json()["error"])
+        self.assertEqual(b.post("/api/inbox/poll", headers=H).status_code, 409)
+        b.post("/api/me/access", headers=H, json={"mode": "paste", "api_key": "sk-bob-own-key"})
+        import asyncio
+        real = httpx.AsyncClient
+        httpx.AsyncClient = lambda *a, **k: real(transport=httpx.MockTransport(owui))
+        self.addCleanup(setattr, httpx, "AsyncClient", real)
+        asyncio.run(main._inbox_poll())      # Hintergrundrunde: jedes Konto mit seinem eigenen Zugang
+        ia = a.get("/api/device/inbox", headers=H).json()["items"]
+        ib = b.get("/api/device/inbox", headers=H).json()["items"]
+        self.assertEqual([i["text"] for i in ia], ["Nur für Alice"])
+        self.assertEqual([i["text"] for i in ib], ["Nur für Bob"])
+        # Gerät von Alice sieht Alices Mitteilungen; gelesen wird mit Alices Schlüssel
+        token, _dev = self.pair(a)
+        dev = {**H, "Authorization": "Bearer " + token}
+        d = TestClient(main.app)
+        self.assertEqual([i["text"] for i in d.get("/api/device/inbox", headers=dev).json()["items"]], ["Nur für Alice"])
+        self.assertEqual(d.post("/api/device/inbox/n:n-u-bob/read", headers=dev).status_code, 404)   # nicht ihre
+        self.assertEqual(d.post("/api/device/inbox/n:n-u-alice/read", headers=dev).status_code, 200)
+        self.assertIn(("read", "/api/v1/notifications/inbox/n-u-alice", "Bearer sk-new-u-alice"), seen)
+        self.assertFalse(b.get("/api/device/inbox", headers=H).json()["items"][0]["read"])
+        # Einstellungen sind je Person
+        a.put("/api/inbox/settings", headers=H, json={"automations": False, "channels": True, "inbox": True})
+        self.assertFalse(a.get("/api/inbox").json()["settings"]["automations"])
+        self.assertTrue(b.get("/api/inbox").json()["settings"]["automations"])
 
 
 def _png() -> bytes:

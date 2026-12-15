@@ -17,6 +17,7 @@
     <label class="field"><span>Passwort</span><input class="input" id="l-pass" type="password" autocomplete="current-password" required></label>
     <div class="note warn" id="l-err" hidden></div>
     <button class="btn primary" id="l-go" type="submit">Anmelden</button>
+    <button class="btn" id="l-cancel" type="button" hidden>Zurück zur Verwaltung</button>
   </form>
 </div>
 <div class="app">
@@ -150,6 +151,7 @@
         <div class="card">
           <h2>Mitteilungen am Gerät</h2>
           <p class="muted" style="margin:6px 0 14px">Was OpenWebUI von sich aus erzeugt, erscheint am Gerät als Hinweis, in der Kachel <b>Mitteilungen</b> und auf dem Standby-Bildschirm. Der Hub fragt OpenWebUI dafür regelmäßig ab.</p>
+          <p class="note" id="ib_who" style="margin-bottom:12px" hidden></p>
           <div class="list">
             <label class="switch"><input type="checkbox" id="ib_auto"> Automationen (z. B. Morgen-Briefing)</label>
             <label class="switch" style="margin-top:10px"><input type="checkbox" id="ib_inbox"> Posteingang von OpenWebUI (Erwähnungen, Antworten, Termine, Ankündigungen)</label>
@@ -222,6 +224,14 @@
     <section id="s-konto" data-section hidden>
       <header class="page-head"><div><h1>Konto</h1><p id="k-who">Angemeldet mit deinem OpenWebUI-Konto.</p></div>
         <button class="btn" id="k-logout">Abmelden</button></header>
+      <div class="card" id="k-basic" hidden><div class="card-head"><div><h2>Mit dem Hub-Passwort angemeldet</h2>
+        <p class="muted small">Du bist gerade als <b>admin</b> mit dem Hub-Passwort angemeldet. Das reicht für die Verwaltung,
+          aber nicht für eigene Geräte, Chats und Mitteilungen. Dafür mit deinem OpenWebUI-Konto anmelden. Die Konto-Anmeldung
+          geht dann vor.</p></div></div>
+        <div class="row"><button class="btn primary" id="k-signin">Mit OpenWebUI-Konto anmelden</button></div>
+        <p class="muted tiny" style="margin-top:10px">Das Hub-Passwort merkt sich der Browser, bis er geschlossen wird. Ganz abmelden:
+          Browser schließen, oder den Hub in einem privaten Fenster öffnen.</p></div>
+      <div id="k-mine">
       <div class="card"><div class="card-head"><h2>Zugang für deine Geräte <span class="pill" id="k-acc-pill">–</span></h2></div>
         <p class="muted small" id="k-acc">Deine Geräte sprechen über den Hub mit OpenWebUI. Der Zugang dafür bleibt verschlüsselt im Hub; auf dem Gerät liegt nur ein eigener Hub-Schlüssel, den du hier jederzeit sperren kannst.</p>
         <div class="row wrap" style="margin-top:12px;gap:8px">
@@ -245,6 +255,7 @@
         <div class="row" style="margin-top:12px"><button class="btn primary" id="k-pair">Koppeln</button><span class="muted small" id="k-pair-msg" aria-live="polite"></span></div></div>
       <div class="section-title">Meine Geräte</div>
       <div class="card" style="padding:8px 22px"><div id="k-devs" class="list"></div></div>
+      </div>
     </section>
 
     <!-- System -->

@@ -133,7 +133,7 @@ accounts = Accounts(DATA_DIR, OWUI_URL) if ACCOUNTS_ON else None
 ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login")   # Kopplung: start, poll (alter Weg: 410)
 # Nur für Admins (Hub-Passwort oder OpenWebUI-Admin); Geräte nur, wenn sie einem Admin gehören
 ADMIN_PREFIXES = ("/api/status", "/api/update/", "/api/pair/code", "/api/pair/devices", "/api/selftest",
-                  "/api/werkstatt/", "/vorschau", "/api/inbox", "/api/security/")
+                  "/api/werkstatt/", "/vorschau", "/api/security/")
 
 # IP-Sperre nach 5 Fehlanmeldungen (ipblock.py); gilt mit und ohne Konten
 ipblock = IpBlock(DATA_DIR)
@@ -209,6 +209,13 @@ def _token_device(auth: str) -> dict | None:
 def _identify(request: Request) -> dict:
     """Wer fragt: {"admin": bool, "user": OpenWebUI-Nutzer-ID|None, "device": Geräteeintrag|None, "via": …}"""
     auth = request.headers.get("authorization", "")
+    if accounts is not None:
+        # Eine Konto-Sitzung geht vor: der Browser schickt ein früher eingegebenes Hub-Passwort sonst immer weiter
+        sid = request.cookies.get(SESSION_COOKIE, "")
+        e = accounts.session(sid) if sid else None
+        if e:
+            u = accounts.user(e["user"]) or {}
+            return {"admin": u.get("role") == "admin", "user": e["user"], "device": None, "via": "session", "sid": sid}
     if HUB_PASSWORD and _authorized(auth):
         return {"admin": True, "user": None, "device": None, "via": "basic"}
     dev = _token_device(auth)
@@ -219,11 +226,6 @@ def _identify(request: Request) -> dict:
         u = accounts.user(uid) or {}
         return {"admin": u.get("role") == "admin", "user": uid, "device": dev, "via": "device", "known": bool(u)}
     if accounts is not None:
-        sid = request.cookies.get(SESSION_COOKIE, "")
-        e = accounts.session(sid)
-        if e:
-            u = accounts.user(e["user"]) or {}
-            return {"admin": u.get("role") == "admin", "user": e["user"], "device": None, "via": "session", "sid": sid}
         return {"admin": False, "user": None, "device": None, "via": None}
     # ohne Konten: offen bzw. mit Hub-Passwort (dann hat die Middleware schon geprüft)
     return {"admin": True, "user": None, "device": None, "via": "open"}
@@ -1682,12 +1684,12 @@ def auth_logout(request: Request):
 def me(request: Request):
     who = _who(request)
     if accounts is None or not who.get("user"):
-        return {"accounts": accounts is not None, "admin": bool(who.get("admin")), "user": None}
+        return {"accounts": accounts is not None, "admin": bool(who.get("admin")), "user": None, "via": who.get("via")}
     uid = who["user"]
     devs = [{"id": d.get("id"), "name": d.get("name"), "created": d.get("created")}
             for d in _devices() if d.get("user") == uid]
     return {"accounts": True, "admin": bool(who.get("admin")), "user": accounts.public_user(uid), "devices": devs,
-            "web_device": _web_device(uid)}
+            "web_device": _web_device(uid), "via": who.get("via")}
 
 
 @app.post("/api/me/access")
@@ -1886,9 +1888,9 @@ def vorschau(path: str):
 
 # ------------------------------------------------------------------ Mitteilungen (inbox.py)
 
-INBOX = Inbox(DATA_DIR)
+INBOX = Inbox(DATA_DIR)   # Feed des Hubs (Hub-Schlüssel): ohne Konten, Hub-Passwort und alte Geräte
 INBOX_POLL_S = max(15, int(os.environ.get("OWUI_INK_INBOX_POLL_S", "60") or 60))
-_inbox_state: dict = {"task": None, "key": "", "lock": None}
+_inbox_state: dict = {"task": None, "key": "", "locks": {}, "users": {}}
 
 
 def _inbox_key() -> str:
@@ -1896,14 +1898,44 @@ def _inbox_key() -> str:
     return _inbox_state["key"] or DEVICE_API_KEY or OWUI_API_KEY
 
 
-async def _inbox_poll() -> int:
-    if not (OWUI_URL and _inbox_key()):
+def _user_inbox(uid: str) -> Inbox:
+    """Mit Konten: eigener Feed je Person, abgefragt mit ihrem eigenen OpenWebUI-Zugang."""
+    box = _inbox_state["users"].get(uid)
+    if box is None:
+        box = _inbox_state["users"][uid] = Inbox(accounts.dir.parent, hashlib.sha256(("inbox:" + uid).encode()).hexdigest()[:16])
+    return box
+
+
+def _inbox_ctx(request: Request) -> tuple[Inbox, str, str]:
+    """(Feed, OpenWebUI-Zugang, Name) für den, der fragt."""
+    uid = _who(request).get("user") if accounts is not None else None
+    if uid:
+        return _user_inbox(uid), accounts.credential(uid), uid
+    return INBOX, _inbox_key(), ""
+
+
+async def _poll_box(box: Inbox, key: str, name: str) -> int:
+    if not (OWUI_URL and key):
         return 0
-    if _inbox_state["lock"] is None:
-        _inbox_state["lock"] = asyncio.Lock()
-    async with _inbox_state["lock"]:
+    lock = _inbox_state["locks"].setdefault(name, asyncio.Lock())
+    async with lock:
         async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=5)) as client:
-            return await INBOX.poll(client, OWUI_URL, _inbox_key())
+            return await box.poll(client, OWUI_URL, key)
+
+
+async def _inbox_poll() -> int:
+    """Eine Runde: der Feed des Hubs und je Konto mit hinterlegtem Zugang der eigene Feed."""
+    new = await _poll_box(INBOX, _inbox_key(), "")
+    if accounts is not None:
+        for uid in list(accounts.users()):
+            key = accounts.credential(uid)
+            if not key:
+                continue
+            try:
+                new += await _poll_box(_user_inbox(uid), key, uid)
+            except Exception as e:  # ein Konto darf die anderen nicht aufhalten
+                _user_inbox(uid).last_error = type(e).__name__
+    return new
 
 
 async def _inbox_loop():
@@ -1927,17 +1959,18 @@ def _remember_device_key(request: Request) -> None:
         _inbox_state["key"] = k
 
 
+NO_ACCESS = "Für dein Konto ist im Hub noch kein OpenWebUI-Zugang hinterlegt (Hub → Konto → Zugang)."
+
+
 @app.get("/api/device/inbox")
 def device_inbox(request: Request, since: int | None = None):
-    """Mitteilungen für das Gerät; 304 ohne Änderung seit `since` (rev)."""
+    """Mitteilungen für das Gerät; 304 ohne Änderung seit `since` (rev). Mit Konten: die eigenen."""
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
-    if accounts is not None and _who(request).get("user") and not _who(request).get("admin"):
-        # Mitteilungen laufen bisher über den Zugang des Hubs (Admin) – andere Konten bekommen sie nicht
-        return {"rev": 0, "unread": 0, "quiet": False, "items": []}
     if accounts is None:
         _remember_device_key(request)
-    v = INBOX.view(since)
+    box, _key, _name = _inbox_ctx(request)
+    v = box.view(since)
     if v is None:
         return Response(status_code=304)
     return v
@@ -1947,83 +1980,90 @@ def device_inbox(request: Request, since: int | None = None):
 async def device_inbox_read(request: Request, item_id: str):
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
-    if accounts is not None and _who(request).get("user") and not _who(request).get("admin"):
-        raise HTTPException(403, "Mitteilungen sind nur für Admins eingerichtet")
-    item = INBOX.mark_read(item_id)
+    box, key, _name = _inbox_ctx(request)
+    item = box.mark_read(item_id)
     if item is None:
         raise HTTPException(404, "Mitteilung nicht gefunden")
-    if item.get("notif_id") and OWUI_URL and _inbox_key():
+    if item.get("notif_id") and OWUI_URL and key:
         try:
             async with httpx.AsyncClient(timeout=10) as client:
-                await INBOX.forward_read(client, OWUI_URL, _inbox_key(), item)
+                await box.forward_read(client, OWUI_URL, key, item)
         except httpx.HTTPError:
             pass  # am Gerät gelesen; OpenWebUI holt das beim nächsten Öffnen nach
-    return {"ok": True, "rev": INBOX.load()["rev"]}
+    return {"ok": True, "rev": box.load()["rev"]}
 
 
 @app.post("/api/device/inbox/{item_id}/reply")
 async def device_inbox_reply(request: Request, item_id: str):
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
-    if accounts is not None and _who(request).get("user") and not _who(request).get("admin"):
-        raise HTTPException(403, "Mitteilungen sind nur für Admins eingerichtet")
     body = await _json_body(request)
     text = str((body or {}).get("text") or "").strip()
     if not text or len(text) > 8000:
         raise HTTPException(400, "Text fehlt oder ist zu lang")
-    item = INBOX.find(item_id)
+    box, key, name = _inbox_ctx(request)
+    item = box.find(item_id)
     if item is None:
         raise HTTPException(404, "Mitteilung nicht gefunden")
     if not item.get("channel_id"):
         raise HTTPException(409, "Auf diese Mitteilung kann man nur im Chat antworten.")
-    if not (OWUI_URL and _inbox_key()):
-        return _device_error("not-configured", "Im Hub ist keine OpenWebUI eingerichtet.", 503)
+    if not (OWUI_URL and key):
+        return _device_error("not-configured", NO_ACCESS if name else "Im Hub ist keine OpenWebUI eingerichtet.", 503)
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            msg = await INBOX.reply(client, OWUI_URL, _inbox_key(), item, text)
+            msg = await box.reply(client, OWUI_URL, key, item, text)
     except httpx.HTTPStatusError as e:
         raise HTTPException(502, f"OpenWebUI hat die Antwort abgelehnt ({e.response.status_code})")
     except httpx.HTTPError as e:
         return _device_error("unreachable", f"OpenWebUI nicht erreichbar ({type(e).__name__})")
-    INBOX.mark_read(item_id)
+    box.mark_read(item_id)
     return {"ok": True, "id": msg.get("id")}
 
 
 @app.get("/api/inbox")
-async def inbox_admin():
-    """Hub-Seite Inhalte → Mitteilungen: Einstellungen, Kanäle zur Auswahl, letzte Einträge."""
+async def inbox_admin(request: Request):
+    """Hub-Seite Inhalte → Mitteilungen: Einstellungen, Kanäle zur Auswahl, letzte Einträge (mit Konten: die eigenen)."""
+    box, key, name = _inbox_ctx(request)
     channels, err = [], ""
-    if OWUI_URL and _inbox_key():
+    if OWUI_URL and key:
         try:
             async with httpx.AsyncClient(timeout=10) as client:
-                channels = await INBOX.channels(client, OWUI_URL, _inbox_key())
+                channels = await box.channels(client, OWUI_URL, key)
         except httpx.HTTPError as e:
             err = f"Kanäle nicht abrufbar ({type(e).__name__})"
     else:
-        err = "OWUI_URL oder API-Schlüssel fehlt"
-    d = INBOX.load()
-    return {"settings": INBOX.settings(), "channels": channels, "items": d["items"][:30], "rev": d["rev"],
-            "last_poll": int(INBOX.last_poll), "error": err or INBOX.last_error, "poll_s": INBOX_POLL_S}
+        err = NO_ACCESS if name else "OWUI_URL oder API-Schlüssel fehlt"
+    d = box.load()
+    return {"settings": box.settings(), "channels": channels, "items": d["items"][:30], "rev": d["rev"],
+            "last_poll": int(box.last_poll), "error": err or box.last_error, "poll_s": INBOX_POLL_S,
+            "personal": bool(name)}
 
 
 @app.put("/api/inbox/settings")
 async def inbox_settings(request: Request):
-    s = INBOX.save_settings(await _json_body(request))
-    return {"settings": s}
+    _require_header(request)
+    box, _key, _name = _inbox_ctx(request)
+    return {"settings": box.save_settings(await _json_body(request))}
 
 
 @app.post("/api/inbox/poll")
-async def inbox_poll_now():
+async def inbox_poll_now(request: Request):
+    _require_header(request)
+    box, key, name = _inbox_ctx(request)
+    if name and not key:
+        raise HTTPException(409, NO_ACCESS)
     try:
-        new = await _inbox_poll()
+        new = await _poll_box(box, key, name)
     except httpx.HTTPError as e:
         raise HTTPException(502, f"OpenWebUI nicht erreichbar ({type(e).__name__})")
-    return {"new": new, "rev": INBOX.load()["rev"], "error": INBOX.last_error}
+    return {"new": new, "rev": box.load()["rev"], "error": box.last_error}
 
 
 @app.delete("/api/inbox")
-def inbox_clear():
-    INBOX.clear()
+def inbox_clear(request: Request):
+    _require_header(request)
+    box, _key, _name = _inbox_ctx(request)
+    box.clear()
     return {"ok": True}
 
 

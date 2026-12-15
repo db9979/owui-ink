@@ -237,7 +237,8 @@ Der Hub fragt OpenWebUI jede Minute ab und sammelt alles (höchstens 100 Einträ
   - **Mitteilungen zeigen** (an/aus)
   - **Im Standby nach Mitteilungen sehen:** 5, 15, 30 oder 60 Minuten oder nie. Beides geht auch im Hub unter Gerät → Energie.
 
-**Im Hub (Inhalte → Mitteilungen):**
+**Im Hub (Inhalte → Mitteilungen):** Mit Konten (siehe [konten.md](konten.md)) hat jede Person ihre eigenen
+Mitteilungen und Einstellungen.
 - Quellen an/aus
 - Kanäle zum Ankreuzen. Neu gewählte Kanäle zählen ab jetzt, ohne alte Nachrichten.
 - Ruhezeit von/bis (dann kein Hinweis am Gerät, die Liste füllt sich trotzdem)
@@ -245,7 +246,7 @@ Der Hub fragt OpenWebUI jede Minute ab und sammelt alles (höchstens 100 Einträ
 - die letzten Einträge zur Kontrolle
 
 **In OpenWebUI muss eingeschaltet sein:**
-- Für Automationen: die Automationen selbst. Sie laufen im Konto des API-Schlüssels.
+- Für Automationen: die Automationen selbst. Sie laufen im Konto des API-Schlüssels (mit Konten: im eigenen Konto).
 - Für Kanäle: *Admin → Einstellungen → Allgemein → Kanäle*. Der Schlüssel muss Mitglied der Kanäle sein.
 - Für den Posteingang: *Admin → Einstellungen → Benachrichtigungen*. Ist das aus, überspringt der Hub den Posteingang still.
 

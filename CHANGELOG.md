@@ -2,6 +2,26 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.29.0] – 2026-12-15
+
+## [0.29.0] – 2026-12-15
+
+### Neu
+- **Mitteilungen je Person** (mit Konten): Der Hub fragt OpenWebUI für jedes Konto mit dem eigenen Zugang ab.
+  - **Eigenes:** Automationen, Kanäle und Posteingang gehören jeder Person selbst. Sie erscheinen auf ihren Geräten
+    und im Hub unter *Inhalte → Mitteilungen*.
+  - **Eigene Einstellungen:** Quellen, Kanäle und Ruhezeit stellt jede Person für sich ein.
+  - **Als diese Person:** „Gelesen“ und Antworten in Kanälen gehen mit ihrem Zugang an OpenWebUI.
+  - **Getrennt:** Andere Personen sehen nichts davon.
+  - Der Tab *Mitteilungen* ist jetzt für alle sichtbar, nicht mehr nur für Admins.
+- **Vom Hub-Passwort zum eigenen Konto:** Ist der Browser noch mit dem Hub-Passwort angemeldet, zeigt *Konto* das an.
+  - **Mit OpenWebUI-Konto anmelden:** Die Konto-Sitzung geht danach vor dem Hub-Passwort.
+  - **Abmelden:** führt zurück zur Verwaltung.
+
+### Sicherheit
+- **Mitteilungen ändern:** Abrufen, Leeren und Einstellungen brauchen jetzt den Header `X-OWUI-Ink`, wie alle anderen
+  Änderungen.
+
 ## [0.28.0] – 2026-12-15
 
 ## [0.28.0] – 2026-12-15

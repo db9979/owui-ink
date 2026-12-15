@@ -172,12 +172,12 @@ class InboxApiTest(unittest.TestCase):
 
     def test_device_flow_read_and_reply(self):
         self.c.put("/api/inbox/settings", headers=self.h, json={"channel_ids": ["ch1"]})
-        self.assertEqual(self.c.post("/api/inbox/poll").json()["new"], 1)  # Briefing
+        self.assertEqual(self.c.post("/api/inbox/poll", headers=self.h).json()["new"], 1)  # Briefing
         self.owui.add_message("ch1", "m1", "u-anna", "Anna", "Kommst du?")
         self.owui.inbox = [{"id": "n7", "event_type": "system.announcement", "created_at": str(time.time_ns()),
                             "read_at": None, "title": "", "preview": "", "actor": None,
                             "data": {"message": "Wartung heute Nacht"}, "resource_type": None, "object_type": None}]
-        self.assertEqual(self.c.post("/api/inbox/poll").json()["new"], 2)
+        self.assertEqual(self.c.post("/api/inbox/poll", headers=self.h).json()["new"], 2)
         r = self.c.get("/api/device/inbox", headers=self.h)
         self.assertEqual(r.status_code, 200)
         v = r.json()
