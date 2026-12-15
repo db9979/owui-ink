@@ -138,7 +138,7 @@ def _flag_on(v: str | None) -> bool:
 ACCOUNTS_ON = _flag_on(ACCOUNTS_RAW)
 accounts = Accounts(DATA_DIR, OWUI_URL) if ACCOUNTS_ON else None
 # Ohne Anmeldung erreichbar, wenn Konten an sind (die Seiten selbst enthalten keine Daten)
-ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login")   # Kopplung: start, poll (alter Weg: 410)
+ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login", "/api/auth/mfa")   # Kopplung: start, poll (alter Weg: 410)
 # Nur für Admins (Hub-Passwort oder OpenWebUI-Admin); Geräte nur, wenn sie einem Admin gehören
 ADMIN_PREFIXES = ("/api/status", "/api/update/", "/api/pair/code", "/api/pair/devices", "/api/selftest",
                   "/api/werkstatt/", "/vorschau", "/api/security/")
@@ -1672,13 +1672,33 @@ async def auth_login(request: Request):
     status, data = await acc.login(_owui_client(), str(body.get("email") or ""), str(body.get("password") or ""), ip)
     if status == 401 and ipblock.fail(ip, "OpenWebUI-Anmeldung"):
         return _blocked_response(ipblock.blocked(ip))
-    if status != 200:
-        return JSONResponse(data, status_code=status)
+    return _login_result(request, acc, status, data)
+
+
+def _login_result(request: Request, acc: Accounts, status: int, data: dict):
+    if status != 200 or data.get("mfa"):
+        return JSONResponse(data, status_code=status)   # Fehler oder zweiter Schritt (Code aus der App)
     acc.refresh_token_access(data["user"]["id"], data["session"])
     resp = JSONResponse({"user": acc.public_user(data["user"]["id"])})
     resp.set_cookie(SESSION_COOKIE, data["session"], max_age=SESSION_TTL_S, httponly=True, samesite="strict",
                     secure=_secure(request), path="/")
     return resp
+
+
+@app.post("/api/auth/mfa")
+async def auth_mfa(request: Request):
+    """Zweiter Schritt der Anmeldung, wenn OpenWebUI MFA verlangt."""
+    acc = _accounts_on()
+    _require_header(request)
+    body = await _json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Kein gültiges JSON")
+    ip = _client_ip(request)
+    status, data = await acc.login_mfa(_owui_client(), str(body.get("mfa_id") or ""), str(body.get("code") or ""),
+                                       bool(body.get("recovery")), ip)
+    if status == 401 and ipblock.fail(ip, "MFA-Code"):
+        return _blocked_response(ipblock.blocked(ip))
+    return _login_result(request, acc, status, data)
 
 
 @app.post("/api/auth/logout")

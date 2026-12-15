@@ -94,6 +94,7 @@ class Accounts:
         self.owui_url = owui_url.rstrip("/")
         self.fernet = Fernet(self._secret())
         self.login_limit = Limiter(LOGIN_WINDOW_S, LOGIN_MAX_FAILS)
+        self.mfa_pending: dict[str, dict] = {}   # zweiter Schritt der Anmeldung (nur im Speicher)
         self.approve_limit = Limiter(LOGIN_WINDOW_S, APPROVE_MAX_FAILS)
         self.pending: dict[str, dict] = {}   # Kopplungen: Hash des Gerätecodes → Eintrag
 
@@ -171,6 +172,7 @@ class Accounts:
 
     # ------------------------------------------------------------ Anmeldung
     async def login(self, client: httpx.AsyncClient, email: str, password: str, ip: str) -> tuple[int, dict]:
+        """Schritt 1: E-Mail und Passwort. Verlangt OpenWebUI MFA, kommt {"mfa": "verify", "mfa_id": …} zurück."""
         email = email.strip().lower()[:200]
         if not email or not password or len(password) > 1024:
             return 400, {"detail": "E-Mail und Passwort eingeben."}
@@ -181,6 +183,8 @@ class Accounts:
                                   timeout=httpx.Timeout(20, connect=5))
         except httpx.HTTPError:
             return 502, {"detail": "OpenWebUI ist nicht erreichbar."}
+        if r.status_code == 429:
+            return 429, {"detail": "OpenWebUI lässt gerade keine Anmeldung zu (zu viele Versuche). Bitte später noch einmal."}
         if r.status_code != 200:
             self.login_limit.fail("e:" + email)
             self.audit("login-failed", email=email, ip=ip)
@@ -189,6 +193,66 @@ class Accounts:
             d = r.json()
         except ValueError:
             return 502, {"detail": "Unerwartete Antwort von OpenWebUI."}
+        step = d.get("next_step") if isinstance(d, dict) else None
+        if step:
+            return self._mfa_step(step, d, email, ip)
+        return self._finish(d, email, ip)
+
+    def _mfa_step(self, step: str, d: dict, email: str, ip: str) -> tuple[int, dict]:
+        """OpenWebUI verlangt einen zweiten Faktor (OpenWebUI-MFA, TOTP)."""
+        if step == "pending":
+            return 403, {"detail": "Dein OpenWebUI-Konto ist noch nicht freigeschaltet."}
+        if step == "enroll":
+            return 403, {"detail": "OpenWebUI verlangt für dein Konto eine Zwei-Faktor-Anmeldung, die noch nicht "
+                                   "eingerichtet ist. Bitte zuerst in OpenWebUI anmelden und die Authenticator-App einrichten."}
+        if step == "recover":
+            return 403, {"detail": "Deine Zwei-Faktor-Anmeldung wurde zurückgesetzt. Bitte zuerst in OpenWebUI anmelden "
+                                   "und sie neu einrichten."}
+        token = str(d.get("challenge_token") or "")
+        if step != "verify" or not token:
+            return 502, {"detail": "Unerwartete Antwort von OpenWebUI."}
+        now = time.time()
+        self.mfa_pending = {k: v for k, v in self.mfa_pending.items() if v["exp"] > now}
+        mid = secrets.token_urlsafe(24)   # die Challenge von OpenWebUI bleibt im Hub
+        ttl = min(int(d.get("expires_in") or 300), 600)
+        self.mfa_pending[_hash(mid)] = {"challenge": token, "email": email, "ip": ip, "exp": now + ttl, "tries": 0}
+        return 200, {"mfa": "verify", "mfa_id": mid, "expires_in": ttl}
+
+    async def login_mfa(self, client: httpx.AsyncClient, mid: str, code: str, recovery: bool, ip: str) -> tuple[int, dict]:
+        """Schritt 2: Code aus der Authenticator-App (oder ein Wiederherstellungscode)."""
+        e = self.mfa_pending.get(_hash(mid or ""))
+        if not e or e["exp"] < time.time():
+            self.mfa_pending.pop(_hash(mid or ""), None)
+            return 410, {"detail": "Die Anmeldung ist abgelaufen. Bitte noch einmal mit E-Mail und Passwort beginnen."}
+        code = re.sub(r"\s+", "", code or "")
+        if not code or len(code) > 64:
+            return 400, {"detail": "Code eingeben."}
+        if self.login_limit.blocked("e:" + e["email"]):
+            return 429, {"detail": "Zu viele Fehlversuche. Bitte in 15 Minuten noch einmal."}
+        try:
+            r = await client.post(f"{self.owui_url}/api/v1/auths/mfa/verify",
+                                  json={"challenge_token": e["challenge"], "code": code, "recovery": bool(recovery)},
+                                  timeout=httpx.Timeout(20, connect=5))
+        except httpx.HTTPError:
+            return 502, {"detail": "OpenWebUI ist nicht erreichbar."}
+        if r.status_code == 429:
+            return 429, {"detail": "OpenWebUI lässt gerade keine Anmeldung zu (zu viele Versuche). Bitte später noch einmal."}
+        if r.status_code != 200:
+            e["tries"] += 1
+            self.login_limit.fail("e:" + e["email"])
+            self.audit("mfa-failed", email=e["email"], ip=ip)
+            if e["tries"] >= 3 or r.status_code == 401 and "expired" in r.text.lower():
+                self.mfa_pending.pop(_hash(mid), None)
+                return 401, {"detail": "Code falsch. Bitte noch einmal mit E-Mail und Passwort beginnen.", "restart": True}
+            return 401, {"detail": "Code falsch oder abgelaufen. Bitte den aktuellen Code eingeben."}
+        self.mfa_pending.pop(_hash(mid), None)
+        try:
+            d = r.json()
+        except ValueError:
+            return 502, {"detail": "Unerwartete Antwort von OpenWebUI."}
+        return self._finish(d, e["email"], ip, mfa=True)
+
+    def _finish(self, d: dict, email: str, ip: str, mfa: bool = False) -> tuple[int, dict]:
         uid, role, token = str(d.get("id") or ""), d.get("role"), d.get("token") or ""
         if not uid or not token:
             return 502, {"detail": "Unerwartete Antwort von OpenWebUI."}
@@ -202,7 +266,7 @@ class Accounts:
         sessions = self._sessions()
         sessions[_hash(sid)] = {"user": uid, "exp": int(time.time()) + SESSION_TTL_S, "jwt": self.seal(token)}
         _write(self.sessions_file, sessions)
-        self.audit("login", user=uid, ip=ip)
+        self.audit("login", user=uid, ip=ip, mfa=mfa)
         return 200, {"session": sid, "user": self.public_user(uid)}
 
     def _sessions(self) -> dict:

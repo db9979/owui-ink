@@ -13,8 +13,15 @@
     <div class="brand"><span class="logo" aria-hidden="true">◆</span><div><b>OWUI Ink</b><small>Hub</small></div></div>
     <h1>Anmelden</h1>
     <p class="muted small">Mit deinem OpenWebUI-Konto. Das Passwort geht nur zur Prüfung an deine OpenWebUI und wird nicht gespeichert.</p>
+    <div id="l-step1">
     <label class="field"><span>E-Mail</span><input class="input" id="l-email" type="email" autocomplete="username" required></label>
     <label class="field"><span>Passwort</span><input class="input" id="l-pass" type="password" autocomplete="current-password" required></label>
+    </div>
+    <div id="l-mfa" hidden>
+      <p class="small" style="margin-bottom:12px"><b>Zwei-Faktor-Anmeldung.</b> Gib den Code aus deiner Authenticator-App für OpenWebUI ein.</p>
+      <label class="field"><span id="l-code-label">Code aus der App</span><input class="input num" id="l-code" inputmode="numeric" autocomplete="one-time-code" maxlength="64"></label>
+      <label class="switch small"><input type="checkbox" id="l-rec"> Wiederherstellungscode verwenden</label>
+    </div>
     <div class="note warn" id="l-err" hidden></div>
     <button class="btn primary" id="l-go" type="submit">Anmelden</button>
     <button class="btn" id="l-cancel" type="button" hidden>Zurück zur Verwaltung</button>

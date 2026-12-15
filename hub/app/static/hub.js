@@ -953,7 +953,7 @@ loaders.werkstatt = () => {
 loaders.einrichtung = () => { pload(); };
 loaders.system = () => { secload(); };
 // ---------------------------------------------------------------- Gesperrte Adressen (nach Fehlanmeldungen)
-const REASONS = {'Hub-Passwort': 'falsches Hub-Passwort', 'OpenWebUI-Anmeldung': 'falsche Anmeldung', 'Kopplungscode': 'falsche Kopplungscodes'};
+const REASONS = {'Hub-Passwort': 'falsches Hub-Passwort', 'OpenWebUI-Anmeldung': 'falsche Anmeldung', 'Kopplungscode': 'falsche Kopplungscodes', 'MFA-Code': 'falsche Zwei-Faktor-Codes'};
 async function secload() {
   let d;
   try { d = await api('/api/security/blocked'); } catch (e) { $('sec').hidden = true; return; }
@@ -975,16 +975,36 @@ async function secload() {
 $('sec-reload').onclick = secload;
 // ---------------------------------------------------------------- Konten: Anmeldung, Zugang, Geräte koppeln
 function showLogin(cancel = false) {
-  $('login').hidden = false; $('l-err').hidden = true; $('l-cancel').hidden = !cancel;
+  $('login').hidden = false; $('l-err').hidden = true; $('l-cancel').hidden = !cancel; mfaMode(false);
   setTimeout(() => $('l-email').focus(), 0);
 }
+let mfaId = '';
+function mfaMode(on) {
+  mfaId = on || ''; $('l-mfa').hidden = !on; $('l-step1').hidden = !!on;
+  for (const id of ['l-email', 'l-pass']) $(id).required = !on;
+  $('l-code').required = !!on; $('l-code').value = '';
+  $('l-go').textContent = on ? 'Bestätigen' : 'Anmelden';
+  if (on) setTimeout(() => $('l-code').focus(), 0);
+}
+$('l-rec').onchange = () => {
+  const rec = $('l-rec').checked;
+  $('l-code-label').textContent = rec ? 'Wiederherstellungscode' : 'Code aus der App';
+  $('l-code').inputMode = rec ? 'text' : 'numeric';
+};
 $('login-form').onsubmit = async (e) => {
   e.preventDefault();
   $('l-go').disabled = true; $('l-err').hidden = true;
   try {
-    await api('/api/auth/login', {method: 'POST', body: {email: $('l-email').value, password: $('l-pass').value}});
-    $('l-pass').value = ''; $('login').hidden = true; boot();
-  } catch (err) { $('l-err').hidden = false; $('l-err').textContent = err.message || 'Anmeldung fehlgeschlagen.'; }
+    const r = mfaId
+      ? await api('/api/auth/mfa', {method: 'POST', body: {mfa_id: mfaId, code: $('l-code').value, recovery: $('l-rec').checked}})
+      : await api('/api/auth/login', {method: 'POST', body: {email: $('l-email').value, password: $('l-pass').value}});
+    $('l-pass').value = '';
+    if (r.mfa) { mfaMode(r.mfa_id); return; }
+    mfaMode(false); $('login').hidden = true; boot();
+  } catch (err) {
+    if (err.data && err.data.restart || err.status === 410) mfaMode(false);
+    $('l-err').hidden = false; $('l-err').textContent = err.message || 'Anmeldung fehlgeschlagen.';
+  }
   finally { $('l-go').disabled = false; }
 };
 $('l-cancel').onclick = () => { $('login').hidden = true; };

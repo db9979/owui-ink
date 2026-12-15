@@ -2,6 +2,21 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.30.0] – 2026-12-15
+
+## [0.30.0] – 2026-12-15
+
+### Neu
+- **Zwei-Faktor-Anmeldung (OpenWebUI-MFA) im Hub:** Verlangt OpenWebUI für ein Konto einen zweiten Faktor, fragt die
+  Anmeldung nach dem Passwort den Code aus der Authenticator-App ab. Ein Wiederherstellungscode geht auch.
+  - **Prüfung:** OpenWebUI prüft den Code. Seine Challenge bleibt im Hub und gilt nur einmal.
+  - **Falsche Codes:** zählen für die IP-Sperre; nach 3 falschen Codes beginnt die Anmeldung von vorn.
+  - **MFA noch nicht eingerichtet:** Der Hub sagt das, statt mit „Unerwartete Antwort“ abzubrechen.
+
+### Intern
+- `POST /api/auth/mfa`, `Accounts.login_mfa`. Mock-OpenWebUI: Konto `mara@mock.test` mit MFA. Neue Tests in
+  `test_accounts.py` und `ui_accounts.cjs`.
+
 ## [0.29.1] – 2026-12-15
 
 ## [0.29.1] – 2026-12-15

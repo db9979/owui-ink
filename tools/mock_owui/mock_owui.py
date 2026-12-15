@@ -207,7 +207,11 @@ MOCK_CHATS_START = json.loads(json.dumps(MOCK_CHATS))
 MOCK_ME = "mock-user"
 # Anmeldung für Konten im Hub: E-Mail → (Passwort, ID, Rolle, Name); Anmelde-Tokens gelten wie der API-Schlüssel
 MOCK_LOGINS = {"anna@mock.test": ("mock-pass", MOCK_ME, "admin", "Anna"),
-               "ben@mock.test": ("mock-pass", "mock-ben", "user", "Ben")}
+               "ben@mock.test": ("mock-pass", "mock-ben", "user", "Ben"),
+               "mara@mock.test": ("mock-pass", "mock-mara", "user", "Mara")}
+# Konten mit Zwei-Faktor-Anmeldung (OpenWebUI-MFA): Code aus der App bzw. Wiederherstellungscode
+MOCK_MFA = {"mara@mock.test": ("123456", "RECOVER-0001")}
+MOCK_CHALLENGES: dict[str, str] = {}
 MOCK_JWTS: dict[str, str] = {}
 
 
@@ -297,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
     def _denied(self):
         if not self.api_key or self.path in ("/api/version", "/health") or self.path.startswith("/mock/"):
             return False
-        if self.path.rstrip("/") == "/api/v1/auths/signin":
+        if self.path.rstrip("/") in ("/api/v1/auths/signin", "/api/v1/auths/mfa/verify"):
             return False
         auth = self.headers.get("Authorization", "")
         if auth == "Bearer " + self.api_key or auth[7:] in MOCK_JWTS:
@@ -453,7 +457,24 @@ class Handler(BaseHTTPRequestHandler):
             u = MOCK_LOGINS.get(str(d.get("email", "")).lower())
             if not u or u[0] != d.get("password"):
                 return self._json(400, {"detail": "The email or password provided is incorrect."})
+            email = str(d.get("email", "")).lower()
+            if email in MOCK_MFA:   # wie OpenWebUI: erst eine Challenge, das Token gibt es nach dem Code
+                tok = u[1] + "." + "c" * 32 + str(len(MOCK_CHALLENGES))
+                MOCK_CHALLENGES[tok] = email
+                return self._json(200, {"next_step": "verify", "challenge_token": tok, "expires_in": 300})
             return self._json(200, {"id": u[1], "email": d["email"], "name": u[3], "role": u[2], "token": _mock_jwt(u[1])})
+        if path == "/api/v1/auths/mfa/verify":
+            d = json.loads(raw or b"{}")
+            email = MOCK_CHALLENGES.get(str(d.get("challenge_token", "")))
+            if not email:
+                return self._json(401, {"detail": "This authentication step expired. Please start again."})
+            code, rec = MOCK_MFA[email]
+            if str(d.get("code", "")) != (rec if d.get("recovery") else code):
+                return self._json(400, {"detail": "Invalid authentication code."})
+            MOCK_CHALLENGES.pop(str(d.get("challenge_token", "")))
+            u = MOCK_LOGINS[email]
+            return self._json(200, {"id": u[1], "email": email, "name": u[3], "role": u[2], "token": _mock_jwt(u[1]),
+                                    "token_type": "Bearer"})
         if path == "/api/v1/auths/api_key":
             return self._json(200, {"api_key": self.api_key or "sk-mock"})
         if path.startswith("/api/v1/chats/") and path.endswith("/runs/cancel"):

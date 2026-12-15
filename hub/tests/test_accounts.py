@@ -28,7 +28,10 @@ def fake_jwt(uid: str, days: int = 28) -> str:
 USERS = {"alice@x.de": ("a-pass", "u-alice", "user", "Alice"),
          "bob@x.de": ("b-pass", "u-bob", "user", "Bob"),
          "carol@x.de": ("c-pass", "u-carol", "pending", "Carol"),
-         "admin@x.de": ("ad-pass", "u-admin", "admin", "Admin")}
+         "admin@x.de": ("ad-pass", "u-admin", "admin", "Admin"),
+         "dora@x.de": ("d-pass", "u-dora", "user", "Dora"),      # mit MFA
+         "eve@x.de": ("e-pass", "u-eve", "user", "Eve")}         # MFA verlangt, aber nicht eingerichtet
+MFA_CODES = {"u-dora": "654321"}
 KEYS = {"sk-new-u-alice": "u-alice", "sk-bob-own-key": "u-bob", "sk-new-u-admin": "u-admin"}
 seen = []
 
@@ -41,8 +44,21 @@ def owui(request: httpx.Request) -> httpx.Response:
         u = USERS.get(d.get("email"))
         if not u or u[0] != d.get("password"):
             return httpx.Response(400, json={"detail": "falsch"})
+        if u[1] == "u-dora":
+            return httpx.Response(200, json={"next_step": "verify", "challenge_token": "u-dora." + "x" * 30,
+                                             "expires_in": 300})
+        if u[1] == "u-eve":
+            return httpx.Response(200, json={"next_step": "enroll", "challenge_token": "u-eve." + "x" * 30,
+                                             "expires_in": 300})
         return httpx.Response(200, json={"id": u[1], "role": u[2], "name": u[3], "email": d["email"],
                                          "token": fake_jwt(u[1])})
+    if path == "/api/v1/auths/mfa/verify":
+        d = json.loads(request.content)
+        uid = d["challenge_token"].split(".")[0]
+        if d.get("code") != MFA_CODES.get(uid):
+            return httpx.Response(400, json={"detail": "Invalid authentication code."})
+        return httpx.Response(200, json={"id": uid, "role": "user", "name": "Dora", "email": "dora@x.de",
+                                         "token": fake_jwt(uid), "token_type": "Bearer"})
     if path == "/api/v1/auths/api_key" and request.method == "POST":
         uid = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==")).get("id")
         if uid == "u-bob":
@@ -269,6 +285,44 @@ class AccountsTest(unittest.TestCase):
         a.put("/api/inbox/settings", headers=H, json={"automations": False, "channels": True, "inbox": True})
         self.assertFalse(a.get("/api/inbox").json()["settings"]["automations"])
         self.assertTrue(b.get("/api/inbox").json()["settings"]["automations"])
+
+    def test_login_with_mfa(self):
+        c = TestClient(main.app)
+        r = c.post("/api/auth/login", headers=H, json={"email": "dora@x.de", "password": "d-pass"})
+        self.assertEqual(r.status_code, 200)
+        step = r.json()
+        self.assertEqual(step["mfa"], "verify")
+        self.assertNotIn("challenge_token", step)            # die Challenge von OpenWebUI bleibt im Hub
+        self.assertNotIn("set-cookie", r.headers)              # noch keine Sitzung
+        self.assertEqual(c.get("/api/me").status_code, 401)
+        r = c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "000000"})
+        self.assertEqual(r.status_code, 401)
+        r = c.post("/api/auth/mfa", json={"mfa_id": step["mfa_id"], "code": "654321"})
+        self.assertEqual(r.status_code, 403)                   # ohne Header (Cross-Site) nicht
+        r = c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "654 321"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("httponly", r.headers["set-cookie"].lower())
+        self.assertEqual(c.get("/api/me").json()["user"]["name"], "Dora")
+        # nur einmal verwendbar
+        r = c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "654321"})
+        self.assertEqual(r.status_code, 410)
+        # MFA nicht eingerichtet: klarer Hinweis
+        r = c.post("/api/auth/login", headers=H, json={"email": "eve@x.de", "password": "e-pass"})
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("Authenticator-App einrichten", r.json()["detail"])
+
+    def test_mfa_wrong_codes(self):
+        c = TestClient(main.app)
+        step = c.post("/api/auth/login", headers=H, json={"email": "dora@x.de", "password": "d-pass"}).json()
+        for _ in range(2):
+            self.assertEqual(c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "1"}).status_code, 401)
+        r = c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "1"})
+        self.assertTrue(r.json().get("restart"))               # nach 3 falschen Codes von vorn
+        self.assertEqual(c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "654321"}).status_code, 410)
+        # Fehlversuche zählen für die IP-Sperre: zwei weitere sperren die Adresse
+        step = c.post("/api/auth/login", headers=H, json={"email": "dora@x.de", "password": "d-pass"}).json()
+        self.assertEqual(c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "1"}).status_code, 401)
+        self.assertEqual(c.post("/api/auth/mfa", headers=H, json={"mfa_id": step["mfa_id"], "code": "1"}).status_code, 429)
 
 
 def _png() -> bytes:

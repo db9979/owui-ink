@@ -86,6 +86,24 @@ OpenWebUI gilt im Hub ab der nächsten Anmeldung.
   (ohne Geheimnisse).
 - **Gerät verloren:** Im Hub entfernen. Das Gerät hat keinen OpenWebUI-Schlüssel, der weiter gälte.
 
+## Zwei-Faktor-Anmeldung (MFA)
+
+Verlangt OpenWebUI für ein Konto MFA (Authenticator-App), fragt der Hub nach dem Passwort den Code ab:
+
+1. E-Mail und Passwort eingeben.
+2. Den 6-stelligen Code aus der Authenticator-App eingeben. Ohne Handy geht auch ein Wiederherstellungscode
+   (Schalter *Wiederherstellungscode verwenden*).
+
+- **Prüfung bei OpenWebUI:** Der Hub prüft den Code nicht selbst, er reicht ihn an OpenWebUI weiter. Die
+  Challenge von OpenWebUI bleibt im Hub und gilt nur einmal.
+- **Falsche Codes:** zählen als Fehlanmeldung (IP-Sperre). Nach 3 falschen Codes beginnt die Anmeldung von vorn.
+- **MFA noch nicht eingerichtet:** Verlangt OpenWebUI MFA, das Konto hat es aber noch nicht eingerichtet, meldet der
+  Hub das. Einrichten geht nur in OpenWebUI selbst.
+- **Zugang für die Geräte:** Am besten mit **Schlüssel anlegen** oder **Eigenen Schlüssel eintragen**. API-Schlüssel
+  laufen ohne MFA-Abfrage weiter. **Anmeldung nutzen** läuft nach einigen Wochen ab und braucht dann eine neue Anmeldung
+  mit Code.
+- **Geräte:** Die Geräte selbst melden sich nie mit Passwort oder Code an, sie koppeln über den Hub.
+
 ## Vom Hub-Passwort zum eigenen Konto
 
 Wer den Hub vorher mit dem Hub-Passwort (`admin`) geöffnet hat, ist im Browser weiter so angemeldet. Der Browser

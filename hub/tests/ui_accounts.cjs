@@ -116,6 +116,22 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   const devs = await page.evaluate(async () => (await (await fetch('/api/devices', {headers: {'X-OWUI-Ink': '1'}})).json()).devices.map((d) => d.name));
   check(!devs.includes('Küche'), `Admin sieht Bens Gerät nicht (${devs.join(', ')})`);
 
+  // Zwei-Faktor-Anmeldung (OpenWebUI-MFA): nach dem Passwort der Code aus der App
+  const ctx4 = await browser.newContext({viewport: {width: 1280, height: 900}});
+  const p4 = await ctx4.newPage();
+  await p4.goto(base); await p4.waitForSelector('#login:not([hidden])');
+  await p4.fill('#l-email', 'mara@mock.test'); await p4.fill('#l-pass', 'mock-pass'); await p4.click('#l-go');
+  await p4.waitForSelector('#l-mfa:not([hidden])');
+  check(await p4.isHidden('#l-step1') && /Bestätigen/.test(await p4.textContent('#l-go')), 'MFA: Code-Feld statt E-Mail und Passwort');
+  check(await p4.getAttribute('#l-code', 'autocomplete') === 'one-time-code', 'MFA: Feld für Einmal-Codes');
+  await shot2(p4, 'acc_mfa');
+  await p4.fill('#l-code', '123456'); await p4.click('#l-go');
+  await p4.waitForSelector('#login', {state: 'hidden', timeout: 8000}).catch(() => {});
+  check(await p4.isHidden('#login'), 'MFA: mit Code angemeldet');
+  await p4.click('#nav a[data-s="konto"]'); await p4.waitForTimeout(300);
+  check(/Mara/.test(await p4.textContent('#k-who')), 'MFA: Konto zeigt Mara');
+  await ctx4.close();
+
   // Mit dem Hub-Passwort angemeldet (Browser schickt es weiter): Konto-Anmeldung geht vor, Abmelden führt zurück
   const ctx3 = await browser.newContext({viewport: {width: 1280, height: 900},
     extraHTTPHeaders: {Authorization: 'Basic ' + Buffer.from('admin:geheim').toString('base64')}});
