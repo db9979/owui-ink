@@ -293,6 +293,9 @@ constexpr const char* kDe[kN] = {
     "Prüfungen",
     "Bereit",
     "Fertig",
+    "Aktualisieren",
+    "Aktualisiere …",
+    "Läuft noch im Web …",
 };
 
 constexpr const char* kEn[kN] = {
@@ -580,6 +583,9 @@ constexpr const char* kEn[kN] = {
     "Checks",
     "Ready",
     "Done",
+    "Refresh",
+    "Refreshing …",
+    "Still running on web …",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

@@ -349,6 +349,14 @@ int main(int argc, char** argv) {
         if (auto* r = s.f.http.Find("/api/v1/chats/c1"))
             s.f.http.Respond(r->id, 200, "application/json", {R"({"id":"c1","title":"Frauenkirche Dresden","chat":{"models":["ink-assistant"],"history":{"currentId":"a1","messages":{"u1":{"id":"u1","parentId":null,"role":"user","content":"Wann wurde die Frauenkirche wieder aufgebaut?"},"a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Der **Wiederaufbau** dauerte von 1994 bis 2005. Geweiht wurde sie am 30. Oktober 2005."}}}}})"});
         Shot("20_chat_geoeffnet", "Alten Chat geöffnet – weiterreden");
+        // In der Weboberfläche weitergeführt: „Aktualisieren“ holt den Stand, Antwort läuft dort noch
+        Pump(200);
+        bool refresh_tap = TapText("Aktualisieren");
+        if (auto* r = s.f.http.Find("/api/v1/chats/c1"))
+            s.f.http.Respond(r->id, 200, "application/json", {R"({"id":"c1","title":"Frauenkirche Dresden","chat":{"models":["ink-assistant"],"history":{"currentId":"a2","messages":{"u1":{"id":"u1","parentId":null,"role":"user","content":"Wann wurde die Frauenkirche wieder aufgebaut?"},"a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Der **Wiederaufbau** dauerte von 1994 bis 2005. Geweiht wurde sie am 30. Oktober 2005.","done":true},"u2":{"id":"u2","parentId":"a1","role":"user","content":"Wie hoch ist die Kuppel?"},"a2":{"id":"a2","parentId":"u2","role":"assistant","content":"Die steinerne Kuppel ist rund 91 Meter hoch und","done":false}}}}})"});
+        Shot("20b_chat_nachgeladen", "In OpenWebUI weitergeführt – nachgeladen, Antwort läuft dort noch");
+        std::printf("Nachladen-Test: %s\n", refresh_tap && s.app->messages().size() == 4 && s.app->remote_running() ? "OK" : "FEHLER");
+        if (!refresh_tap || s.app->messages().size() != 4) return 1;
         s.app->SubmitText("Wer hat das bezahlt?");
         if (auto* c = s.f.http.Find("/api/chat/completions")) {
             PendingRequest r = *c;

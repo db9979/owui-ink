@@ -404,6 +404,74 @@ static void TestHistoryOpenAndContinue() {
     }
 }
 
+// In OpenWebUI weitergeführter Chat: auf Wunsch still nachladen, nichts vorlesen
+static void TestChatRefresh() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    auto chat_json = [](const std::string& extra, const std::string& cur) {
+        return R"({"id":"c-r","title":"Web","chat":{"history":{"currentId":")" + cur + R"(","messages":{
+          "u1":{"id":"u1","parentId":null,"role":"user","content":"Hallo"},
+          "a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Hi!","done":true})" + extra + "}}}}";
+    };
+    app.RefreshChat();  // ohne offenen Chat: nichts
+    CHECK_EQ(f.http.CountPath("/api/v1/chats/"), size_t{0});
+    app.OpenChat("c-r");
+    f.http.Respond(f.http.Find("/api/v1/chats/c-r")->id, 200, "application/json", {chat_json("", "a1")});
+    CHECK_EQ(app.messages().size(), size_t{2});
+    CHECK(app.can_refresh());
+
+    // unverändert: nichts ändert sich
+    app.RefreshChat();
+    CHECK(app.refreshing());
+    CHECK(!app.can_refresh());
+    f.http.Respond(f.http.Find("/api/v1/chats/c-r")->id, 200, "application/json", {chat_json("", "a1")});
+    CHECK(!app.refreshing());
+    CHECK_EQ(app.messages().size(), size_t{2});
+
+    // in der Weboberfläche weitergeführt, Antwort läuft noch
+    app.RefreshChat();
+    f.http.Respond(f.http.Find("/api/v1/chats/c-r")->id, 200, "application/json", {chat_json(R"(,
+          "u2":{"id":"u2","parentId":"a1","role":"user","content":"Und weiter?"},
+          "a2":{"id":"a2","parentId":"u2","role":"assistant","content":"<details type=\"reasoning\">x</details>Gleich","done":false})", "a2")});
+    CHECK_EQ(app.messages().size(), size_t{4});
+    if (app.messages().size() == 4) {
+        CHECK_EQ(app.messages()[2].text, std::string("Und weiter?"));
+        CHECK_EQ(app.messages()[3].text, std::string("Gleich"));
+        CHECK(!app.messages()[3].streaming);
+    }
+    CHECK(app.remote_running());
+    // nochmal: Antwort ist fertig, Text ersetzt
+    app.RefreshChat();
+    f.http.Respond(f.http.Find("/api/v1/chats/c-r")->id, 200, "application/json", {chat_json(R"(,
+          "u2":{"id":"u2","parentId":"a1","role":"user","content":"Und weiter?"},
+          "a2":{"id":"a2","parentId":"u2","role":"assistant","content":"Gleich geht es weiter.","done":true})", "a2")});
+    CHECK_EQ(app.messages().size(), size_t{4});
+    if (app.messages().size() == 4) CHECK_EQ(app.messages()[3].text, std::string("Gleich geht es weiter."));
+    CHECK(!app.remote_running());
+    CHECK_EQ(f.http.CountPath("/api/v1/audio/speech"), size_t{0});  // nur anzeigen, nicht vorlesen
+    CHECK(app.state() == ConvState::Idle);
+
+    // Fehler beim Nachladen: still, Gespräch bleibt
+    app.RefreshChat();
+    f.http.Respond(f.http.Find("/api/v1/chats/c-r")->id, 500, "application/json", {R"({"detail":"x"})"});
+    CHECK(!app.error());
+    CHECK_EQ(app.messages().size(), size_t{4});
+
+    // eigene Frage hängt an die neue letzte Antwort an
+    app.SubmitText("Danke");
+    CHECK(!app.can_refresh());
+    size_t gets = f.http.reqs.size();
+    app.RefreshChat();  // während der eigenen Frage: nichts
+    CHECK_EQ(f.http.reqs.size(), gets);
+    auto* chat = f.http.Find("/api/chat/completions");
+    CHECK(chat && Contains(chat->req.body, "Gleich geht es weiter."));
+    if (chat) f.http.Respond(chat->id, 200, "text/event-stream", {Sse("Gern."), kSseEnd});
+    auto* save = f.http.Find("/api/v1/chats/c-r");
+    CHECK(save && save->req.method == "POST");
+    if (save) CHECK(Contains(save->req.body, "\"parentId\":\"a2\""));
+}
+
 static void TestLateSaveAfterNewChat() {
     FakePlatform f;
     AppController app(f.platform, Cfg());
@@ -1173,6 +1241,7 @@ int main() {
     TestMultipart();
     TestToolsHiddenAndSent();
     TestHistoryOpenAndContinue();
+    TestChatRefresh();
     TestLateSaveAfterNewChat();
     TestQuickActions();
     TestNativeTurn();

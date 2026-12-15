@@ -530,6 +530,8 @@ void AppController::NewChat() {
     chat_id_.clear();
     base_parent_.clear();
     native_parent_.clear();
+    remote_running_ = false;
+    if (refresh_req_) { p_.http.Cancel(refresh_req_); refresh_req_ = 0; }
     StopNative(false);
     save_pending_ = false;
     ++chat_gen_;
@@ -1604,12 +1606,7 @@ void AppController::OpenChat(const std::string& id) {
              }
              NewChat();  // laufendes Gespräch beenden, Zustand leeren
              chat_id_ = chat->id;
-             for (auto& m : chat->path) {
-                 std::string text = m.role == "assistant" ? StripHiddenBlocks(m.content) : m.content;
-                 messages_.push_back({m.id, m.role, std::move(text), {}, false, false, {}, TakeEmbedImages(m.id, m.embed_images)});
-             }
-             if (!chat->path.empty()) base_parent_ = chat->path.back().id;
-             native_parent_ = base_parent_;
+             MergeLoaded(*chat);
              // Assistent des Chats übernehmen, wenn es ihn auf der Instanz (noch) gibt
              for (const auto& mi : models_)
                  if (mi.id == chat->model && cfg_.model != mi.id) {
@@ -1619,6 +1616,73 @@ void AppController::OpenChat(const std::string& id) {
                  }
              Notify(kDirtyMessages | kDirtyFollowUps);
          }});
+}
+
+UiMessage AppController::FromLoaded(const LoadedMessage& m) {
+    std::string text = m.role == "assistant" ? StripHiddenBlocks(m.content) : m.content;
+    return {m.id, m.role, std::move(text), {}, false, false, {}, TakeEmbedImages(m.id, m.embed_images)};
+}
+
+bool AppController::MergeLoaded(const LoadedChat& chat) {
+    // Ab der ersten abweichenden Nachricht ersetzen; was gleich ist, bleibt (Bilder, Quellen, Ansicht)
+    size_t i = 0;
+    for (; i < chat.path.size() && i < messages_.size(); ++i) {
+        const LoadedMessage& l = chat.path[i];
+        const UiMessage& u = messages_[i];
+        if (l.id != u.id) break;
+        if (l.role == "assistant" && StripHiddenBlocks(l.content) != u.text) break;
+        if (l.embed_images.size() != u.images.size()) break;
+    }
+    bool running = !chat.path.empty() && chat.path.back().role == "assistant" && !chat.path.back().done;
+    bool changed = i < chat.path.size() || i < messages_.size();
+    if (changed) {
+        std::vector<UiMessage> old(std::make_move_iterator(messages_.begin() + static_cast<std::ptrdiff_t>(i)),
+                                   std::make_move_iterator(messages_.end()));
+        messages_.erase(messages_.begin() + static_cast<std::ptrdiff_t>(i), messages_.end());
+        for (size_t k = 0; i < chat.path.size(); ++i, ++k) {
+            UiMessage m = FromLoaded(chat.path[i]);
+            // Quellen liefert der gespeicherte Chat nicht mit: vom Gerät bekannte behalten
+            if (k < old.size() && old[k].id == m.id) m.sources = std::move(old[k].sources);
+            messages_.push_back(std::move(m));
+        }
+        // Alles steht jetzt in OpenWebUI: neue Fragen hängen an die letzte Nachricht des Zweigs
+        base_parent_ = chat.path.empty() ? std::string() : chat.path.back().id;
+        native_parent_ = base_parent_;
+        turns_.clear();
+        follow_ups_.clear();
+    }
+    if (running != remote_running_) {
+        remote_running_ = running;
+        changed = true;
+    }
+    return changed;
+}
+
+bool AppController::can_refresh() const {
+    return !chat_id_.empty() && fsm_.state() == ConvState::Idle && !native_turn_ && !save_req_ && !save_pending_ &&
+           !open_req_ && !refresh_req_;
+}
+
+void AppController::RefreshChat() {
+    if (!can_refresh()) return;
+    auto head = std::make_shared<HttpHead>();
+    auto resp = std::make_shared<std::string>();
+    refresh_req_ = Send(MakeRequest("GET", "/api/v1/chats/" + chat_id_),
+        {[head](const HttpHead& h) { *head = h; },
+         [resp](std::string_view d) { if (resp->size() < (16u << 20)) resp->append(d); },
+         [this, head, resp, gen = chat_gen_, id = chat_id_](HttpError e) {
+             refresh_req_ = 0;
+             Notify(kDirtyState);
+             // Inzwischen anderer Chat, eigene Frage oder Speichern: Ergebnis verwerfen
+             if (gen != chat_gen_ || id != chat_id_ || fsm_.state() != ConvState::Idle || native_turn_ ||
+                 save_req_ || save_pending_)
+                 return;
+             if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) return;
+             auto chat = ParseChat(*resp);  // Nachladen ist still: Fehler stören das Gespräch nicht
+             if (!chat || chat->id != chat_id_) return;
+             if (MergeLoaded(*chat)) Notify(kDirtyMessages | kDirtyFollowUps);
+         }});
+    Notify(kDirtyState);
 }
 
 void AppController::FetchFollowUps() {

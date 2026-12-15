@@ -154,12 +154,45 @@ def _native_run(chat: dict, mid: str, question: str, web: bool, delay: float):
 def _stored_chat(cid: str) -> dict | None:
     for c in MOCK_CHATS:
         if c["id"] == cid:
-            return {"id": cid, "title": c["title"], "chat": {
-                "models": ["ink-assistant"], "history": {"currentId": cid + "-a", "messages": {
-                    cid + "-u": {"id": cid + "-u", "parentId": None, "role": "user", "content": c["q"]},
+            msgs = {cid + "-u": {"id": cid + "-u", "parentId": None, "role": "user", "content": c["q"]},
                     cid + "-a": {"id": cid + "-a", "parentId": cid + "-u", "role": "assistant",
-                                 "content": c["a"], "done": True}}}}}
+                                 "content": c["a"], "done": True}}
+            cur = cid + "-a"
+            for i, (q, a, done) in enumerate(c.get("more") or []):  # in der Weboberfläche weitergeführt
+                u, m = f"{cid}-u{i + 2}", f"{cid}-a{i + 2}"
+                msgs[u] = {"id": u, "parentId": cur, "role": "user", "content": q}
+                msgs[m] = {"id": m, "parentId": u, "role": "assistant", "content": a, "done": done}
+                cur = m
+            return {"id": cid, "title": c["title"], "chat": {
+                "models": ["ink-assistant"], "history": {"currentId": cur, "messages": msgs}}}
     return None
+
+
+def _mock_continue(cid: str, q: str, a: str, done: bool) -> dict:
+    """Simuliert: Chat wird in der Weboberfläche weitergeführt (bzw. die letzte Antwort dort fertig)."""
+    with LIVE_LOCK:
+        if cid in LIVE:  # vom Gerät nativ geführter Chat: dort anhängen
+            h = LIVE[cid]["chat"]["history"]
+            last = h["messages"][h["currentId"]]
+            if not q and last.get("role") == "assistant":
+                last.update(content=a, done=done)
+                return {"ok": True}
+            n = len(h["messages"]) + 1
+            u, m = f"web-u{n}", f"web-a{n}"
+            h["messages"][u] = {"id": u, "parentId": h["currentId"], "role": "user", "content": q}
+            h["messages"][m] = {"id": m, "parentId": u, "role": "assistant", "content": a, "done": done}
+            h["currentId"] = m
+            return {"ok": True}
+    for c in MOCK_CHATS:
+        if c["id"] == cid:
+            more = c.setdefault("more", [])
+            if not q and more:
+                more[-1] = (more[-1][0], a, done)
+            else:
+                more.append((q or "Und weiter?", a, done))
+            c["updated_at"] = int(time.time())
+            return {"ok": True}
+    return {"ok": False}
 
 
 def _summary(c: dict) -> dict:
@@ -300,6 +333,10 @@ class Handler(BaseHTTPRequestHandler):
                                       "object_type": None,
                                       "data": {"message": (q.get("text") or ["Wartung heute um 22 Uhr"])[0]}})
                 return self._json(200, MOCK_INBOX[0])
+            if u.path == "/mock/continue":  # ?chat=…&q=…&a=…&done=0|1 (q leer = letzte Antwort ersetzen)
+                g = lambda k, d="": (q.get(k) or [d])[0]
+                r = _mock_continue(g("chat"), g("q"), g("a", "Weiter in der Weboberfläche."), g("done", "1") != "0")
+                return self._json(200 if r["ok"] else 404, r)
             if u.path == "/mock/posts":
                 return self._json(200, MOCK_POSTS)
         if self.path.rstrip("/") == "/api/v1/auths":

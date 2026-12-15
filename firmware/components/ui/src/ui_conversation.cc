@@ -282,6 +282,9 @@ void Ui::Impl::BuildConversation() {
     strip_stop = Button(strip, Tr(StrId::Stop), false, 130, 52);
     lv_obj_align(strip_stop, LV_ALIGN_RIGHT_MID, 0, 0);
     OnClick(strip_stop, [this] { app.Cancel(); });
+    strip_refresh = Button(strip, Tr(StrId::ChatRefresh), false, 230, 52);
+    lv_obj_align(strip_refresh, LV_ALIGN_LEFT_MID, 0, 0);
+    OnClick(strip_refresh, [this] { app.RefreshChat(); });
     page_label = Label(strip, "", F().small_b, Muted());
     lv_obj_align(page_label, LV_ALIGN_RIGHT_MID, 0, 0);
 
@@ -528,6 +531,17 @@ void Ui::Impl::RenderState() {
             stop = true;
             break;
         default: break;
+    }
+    // Offener Chat im Ruhezustand: Knopf zum Nachladen (in OpenWebUI weitergeführt)
+    bool can_refresh = s == ConvState::Idle && !app.chat_id().empty();
+    if (s == ConvState::Idle && app.refreshing()) txt = Tr(StrId::ChatRefreshing);
+    else if (s == ConvState::Idle && app.remote_running()) txt = Tr(StrId::ChatStillRunning);
+    if (strip_refresh) {
+        if (can_refresh && !app.refreshing()) lv_obj_remove_flag(strip_refresh, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(strip_refresh, LV_OBJ_FLAG_HIDDEN);
+        bool btn = can_refresh && !app.refreshing();
+        lv_obj_set_width(strip_label, kW - 2 * kPadX - (stop ? 150 : 76) - (btn ? 246 : 0));
+        lv_obj_align(strip_label, LV_ALIGN_LEFT_MID, btn ? 246 : 0, 0);
     }
     lv_label_set_text(strip_label, txt);
     if (stop) lv_obj_remove_flag(strip_stop, LV_OBJ_FLAG_HIDDEN);

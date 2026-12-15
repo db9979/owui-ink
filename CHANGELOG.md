@@ -2,6 +2,22 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.22.1] – 2026-12-15
+
+### Behoben
+- **Geöffneter Chat blieb stehen, wenn er in OpenWebUI weiterging.** Das Gerät holt den Stand jetzt nach:
+  - beim Zurückkehren in den Chat (aus Chat-Liste, Reader, Standby usw.)
+  - mit dem neuen Knopf **Aktualisieren** in der Leiste
+
+  Neue Fragen und Antworten werden still angezeigt, nichts wird vorgelesen. Läuft die Antwort im Web noch, steht dort „Läuft noch im Web …“. Es gibt kein Abfragen im Hintergrund.
+- Eine eigene Frage danach hängt an die neueste Antwort an statt an den alten Stand.
+
+### Intern
+- `AppController::RefreshChat()`: führt den geladenen Zweig zusammen und ersetzt nur ab der ersten Abweichung. Quellen bleiben erhalten.
+- `ParseChat` liest `done` je Nachricht.
+- Mock-OpenWebUI: `/mock/continue` führt einen Chat „in der Weboberfläche“ weiter.
+- Neue Tests: Host-Test, Simulator-Szene `20b_chat_nachgeladen` und E2E-Schritt.
+
 ## [0.22.0] – 2026-12-15
 
 ### Neu

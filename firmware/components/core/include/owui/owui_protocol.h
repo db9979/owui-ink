@@ -213,6 +213,7 @@ std::string UrlEncode(std::string_view s);
 struct LoadedMessage {
     std::string id, role, content;  // content unverändert (kann <details>-Blöcke enthalten)
     std::vector<EmbedImage> embed_images;
+    bool done = true;  // Assistent: false, solange OpenWebUI die Antwort noch schreibt
 };
 struct LoadedChat {
     std::string id, title, model;

@@ -157,6 +157,21 @@ function check(cond, what) {
   check(s.chat_id === 'chat-dresden', 'Antwort im selben Chat gespeichert');
   await shot('e2e_08_chat_weiter');
 
+  // Derselbe Chat geht in der Weboberfläche weiter → am Gerät „Aktualisieren“ holt den Stand (still)
+  const cont = (q, a, done) => fetch(mockUrl + '/mock/continue?chat=chat-dresden&q=' + encodeURIComponent(q) +
+                                     '&a=' + encodeURIComponent(a) + '&done=' + (done ? 1 : 0));
+  await cont('Wie hoch ist die Kuppel?', 'Die Kuppel', false);
+  await tapText('Aktualisieren');
+  s = await waitFor((s) => s.messages.length === opened + 4, 'Weiterführung aus der Weboberfläche nachgeladen');
+  check((s.messages[opened + 2] || {}).text === 'Wie hoch ist die Kuppel?', 'Frage aus der Weboberfläche angezeigt');
+  check(s.state === 'Idle', 'Nachgeladene Antwort wird nur angezeigt (kein Vorlesen)');
+  check(await page.evaluate(() => window.owuiDevice.findText('Läuft noch im Web …') !== null),
+        'Hinweis: Antwort läuft noch');
+  await shot('e2e_08b_chat_nachgeladen');
+  await cont('', 'Die Kuppel ist 91 Meter hoch.', true);
+  await tapText('Aktualisieren');
+  s = await waitFor((s) => /91 Meter/.test((s.messages[opened + 3] || {}).text || ''), 'Fertige Antwort nachgeladen');
+
   // Schnellstart-Kacheln im Hub speichern → Gerät übernimmt sie → Kachel antippen
   const put = await page.evaluate(async () => (await fetch('../api/device/quick', {method: 'PUT',
     headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},

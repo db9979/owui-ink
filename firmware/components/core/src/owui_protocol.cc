@@ -442,6 +442,7 @@ std::optional<LoadedChat> ParseChat(std::string_view json) {
         const cJSON* m = cJSON_GetObjectItemCaseSensitive(map, id.c_str());
         if (!m) break;
         LoadedMessage lm{id, Str(m, "role"), WithFileImages(m, Str(m, "content")), MessageEmbedImages(m)};
+        if (const cJSON* d = cJSON_GetObjectItemCaseSensitive(m, "done"); cJSON_IsBool(d)) lm.done = cJSON_IsTrue(d);
         if (lm.role == "assistant" && out.model.empty()) out.model = Str(m, "model");
         if (lm.role == "user" || lm.role == "assistant") rev.push_back(std::move(lm));
         id = Str(m, "parentId");

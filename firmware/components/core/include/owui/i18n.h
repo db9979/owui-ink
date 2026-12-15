@@ -293,6 +293,9 @@ enum class StrId : unsigned {
     WsStepChecks,
     WsStepReady,
     WsStepDone,
+    ChatRefresh,
+    ChatRefreshing,
+    ChatStillRunning,
     Count  // muss letzter Eintrag bleiben
 };
 

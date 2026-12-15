@@ -56,6 +56,14 @@ korrigieren und mit *Senden* abschicken.
   neuer Chat.
 - **Suchen** öffnet die Tastatur; gesucht wird in Titeln und Inhalten (über OpenWebUI). *Alle Chats* führt zurück zur
   ganzen Liste.
+- **Am PC weitergeführt:** Läuft ein geöffneter Chat parallel in der Weboberfläche weiter, holt das Gerät den neuen
+  Stand still nach. Vorgelesen wird dabei nichts, und das Gerät fragt nicht im Hintergrund nach (das spart Akku).
+  Nachgeladen wird:
+  - beim Zurückkehren in den Chat, etwa aus der Chat-Liste, dem Reader oder dem Standby
+  - mit dem Knopf **Aktualisieren** links in der Leiste über den Bedienknöpfen
+
+  Schreibt OpenWebUI die Antwort noch, steht daneben „Läuft noch im Web …“. Dann später noch einmal tippen. Eine eigene
+  Frage hängt danach an die neueste Antwort an.
 
 ## Live-Status während der Antwort
 

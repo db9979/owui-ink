@@ -162,6 +162,11 @@ public:
     void TogglePinChat(const std::string& id);
     void DeleteChat(const std::string& id);  // in OpenWebUI löschen; offener Chat → neuer Chat
     void OpenChat(const std::string& id); // alten Chat laden und dort weitermachen
+    // Offenen Chat neu aus OpenWebUI holen (dort weitergeführt). Nur im Ruhezustand, ohne Vorlesen.
+    void RefreshChat();
+    bool can_refresh() const;
+    bool refreshing() const { return refresh_req_ != 0; }
+    bool remote_running() const { return remote_running_; }  // letzte Antwort entsteht noch in OpenWebUI
     // Notizen in OpenWebUI (/api/v1/notes). Ohne Netz gespeicherte Notizen warten in der Warteschlange.
     void LoadNotes();
     void SearchNotes(std::string query);
@@ -323,6 +328,8 @@ private:
     uint32_t meeting_req_ = 0;
     std::string turn_display_;          // Anzeigetext für die nächste Frage (leer = gesendeter Text)
     std::vector<UiMessage::Image> TakeEmbedImages(const std::string& msg_id, const std::vector<EmbedImage>& in);
+    UiMessage FromLoaded(const LoadedMessage& m);  // geladene Nachricht → Anzeige (ohne verborgene Blöcke)
+    bool MergeLoaded(const LoadedChat& chat);     // geladenen Zweig übernehmen; true = etwas geändert
     void DropPinnedImages();
     void PumpImages();
     void StartImage(const std::string& url);
@@ -405,7 +412,8 @@ private:
     std::vector<ChatSummary> chats_;      // angezeigt: angepinnte, dann die Seiten der Liste
     std::vector<ChatSummary> pinned_, recent_;
     std::string chat_query_;
-    uint32_t chats_req_ = 0, pinned_req_ = 0, open_req_ = 0;
+    uint32_t chats_req_ = 0, pinned_req_ = 0, open_req_ = 0, refresh_req_ = 0;
+    bool remote_running_ = false;
     void MergeChats();
     int chats_page_ = 0;
     bool chats_more_ = false;

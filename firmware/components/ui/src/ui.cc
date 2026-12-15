@@ -424,7 +424,7 @@ void Ui::Impl::Build() {
     lv_obj_clean(root);
     quick = quick_sheet = toast_box = nullptr;
     content = nullptr;
-    followups = strip = strip_label = strip_stop = page_label = listen = error_box = talk_label = nullptr;
+    followups = strip = strip_label = strip_stop = strip_refresh = page_label = listen = error_box = talk_label = nullptr;
     st_time = st_net = st_batt = st_model = st_speech = nullptr;
     ta = kb = sugg = nullptr;
     reader_col = reader_bar = reader_speak = nullptr;
@@ -468,6 +468,9 @@ void Ui::Impl::Build() {
         case Screen::Workshop: BuildWorkshop(); break;
         case Screen::Inbox: BuildInbox(); break;
     }
+    // Zurück im offenen Chat (aus Liste, Reader, Standby …): Stand aus OpenWebUI still nachladen
+    if (screen == Screen::Conversation && built_screen != Screen::Conversation) app.RefreshChat();
+    built_screen = screen;
 }
 
 void Ui::Impl::Apply(uint32_t dirty) {
@@ -553,6 +556,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     if (dirty & kDirtyImages) RefreshImages();
     if (dirty & (kDirtyFollowUps | kDirtyState | kDirtyMessages | kDirtyQuick)) RenderFollowUps();
     if (dirty & kDirtyState) { RenderState(); RefreshSpeechIcon(); }
+    else if (dirty & kDirtyMessages) RenderState();  // Chat geladen oder geleert: Knopf „Aktualisieren“
     if (dirty & kDirtyError) RenderError();
     UpdatePage();
 }
