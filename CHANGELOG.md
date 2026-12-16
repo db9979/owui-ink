@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.32.3] – 2026-12-16
+
+### Behoben
+- Der öffentliche Update-Schlüssel kam im ESP-IDF-Bau nicht in der Firmware an (0.32.2 war signiert, prüfte selbst
+  aber nichts). Die Datei wird jetzt als Text gelesen, der Bau meldet den eingebauten Schlüssel, und der
+  Firmware-Bau der CI bricht ab, wenn ein eingetragener Schlüssel im Image fehlt.
+
 ## [0.32.2] – 2026-12-16
 
 ### Geändert

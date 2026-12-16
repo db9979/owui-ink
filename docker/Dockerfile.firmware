@@ -1,11 +1,15 @@
-# Firmware im CI bauen (Gitea, .gitea/workflows/images.yml): ESP-IDF 6.1, Ziel esp32s31.
-# Ergebnis liegt im Image unter /out (Image, Bootloader, Partitionstabelle, otadata, flasher_args.json);
-# die CI holt es mit "docker create" + "docker cp" heraus – ohne Bind-Mounts, wie die übrigen Images.
 FROM espressif/idf:v6.1.1
 COPY VERSION /project/VERSION
 COPY firmware /project/firmware
 WORKDIR /project/firmware
+# Steht in ota_signing_key.pub ein Schlüssel, muss er im Image stecken – sonst lieber kein Release-Image
+# (ein Gerät ohne Schlüssel nimmt nie wieder Updates übers Netz an).
 RUN bash -lc '. $IDF_PATH/export.sh && idf.py set-target esp32s31 && idf.py build' \
+ && KEY=$(grep -E '^[[:space:]]*[0-9a-fA-F]{64}[[:space:]]*$' ota_signing_key.pub | tail -1 | tr -d '[:space:]' | tr 'A-F' 'a-f') \
+ && if [ -n "$KEY" ]; then \
+      if grep -q "$KEY" build/owui-ink.bin; then echo "OTA-Schlüssel im Image: $KEY"; \
+      else echo "FEHLER: OTA-Schlüssel $KEY fehlt im Image" >&2; exit 1; fi; \
+    else echo "Kein OTA-Schlüssel eingetragen – Image nimmt keine Updates übers Netz an"; fi \
  && mkdir -p /out \
  && cp build/owui-ink.bin build/bootloader/bootloader.bin build/partition_table/partition-table.bin \
        build/ota_data_initial.bin build/flasher_args.json /out/
