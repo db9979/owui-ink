@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.32.1] – 2026-12-16
+
+### Geändert
+- *System → Firmware:* Die Warnung bei unsignierter Firmware nennt jetzt die Abhilfe (Secret `OTA_SIGNING_KEY`,
+  öffentlicher Schlüssel in `firmware/ota_signing_key.pub`) und dass Geräte ohne eingebauten Schlüssel einmal per
+  Web-Flasher geflasht werden müssen.
+
 ## [0.32.0] – 2026-12-16
 
 ### Neu

@@ -1012,7 +1012,7 @@ async function fwload() {
   const warn = [];
   if (!d.auto) warn.push('Automatisches Holen ist aus (OWUI_INK_FIRMWARE_AUTO=0).');
   if (!d.writable) warn.push('Das Firmware-Verzeichnis ' + d.dir + ' ist schreibgeschützt – der Hub kann nichts ablegen.');
-  if (l && !l.signed) warn.push('Die Firmware ist nicht signiert. Geräte mit eingebautem Schlüssel nehmen sie nicht an; das Signieren richtet docs/updates.md ein (Secret OTA_SIGNING_KEY).');
+  if (l && !l.signed) warn.push('Die Firmware ist nicht signiert, Geräte nehmen sie nicht übers Netz an. Abhilfe: Secret OTA_SIGNING_KEY in Gitea anlegen und den öffentlichen Schlüssel in firmware/ota_signing_key.pub eintragen (docs/updates.md → Einrichtung). Geräte ohne eingebauten Schlüssel nehmen gar keine Updates übers Netz an – sie einmal mit dem Web-Flasher flashen.');
   if (st.release && st.release_has_firmware === false) warn.push('Das Release ' + st.release + ' hat keine Firmware-Dateien. Der Firmware-Bau der CI ist wohl fehlgeschlagen.');
   $('fw-warn').hidden = !warn.length; $('fw-warn').textContent = warn.join(' ');
   row('Im Hub', l ? 'ok' : 'warn', l ? 'Version ' + l.version : 'keine',
