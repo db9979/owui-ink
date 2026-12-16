@@ -223,6 +223,43 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(!(await p2.isVisible('#login')), 'Danach klappt die Anmeldung');
   await ctx2.close();
 
+  // Firmware-Karte (Hub mit abgelegter Firmware, Holen aus) und automatische Sicherungen
+  await page.waitForSelector('#fw-list .item');
+  check(/Version 0\.99\.0/.test(await page.textContent('#fw-list')) && /Web-Flasher bereit/.test(await page.textContent('#fw-list')), 'Firmware-Karte: Version im Hub');
+  check(await page.isVisible('#fw-warn') && /nicht signiert/.test(await page.textContent('#fw-warn')), 'Warnung: unsigniert');
+  check(await page.isVisible('#bak-auto'), 'Sicherung: automatische Sicherungen sichtbar');
+  await page.locator('#fw').scrollIntoViewIfNeeded(); await shot('acc_firmware');
+
+  // Konten (Admins): Personen, Abmelden erzwingen, Protokoll
+  await page.click('#nav a[data-s="konten"]');
+  await page.waitForSelector('#ac-list .item');
+  check(/Ben/.test(await page.textContent('#ac-list')) && /Anmeldung/.test(await page.textContent('#ac-list')), 'Konten: Liste mit Ben');
+  await shot('acc_konten');
+  const benRow = page.locator('#ac-list .item', {hasText: 'ben@mock.test'});
+  if (await benRow.locator('button', {hasText: 'Abmelden erzwingen'}).isEnabled()) {
+    await benRow.locator('button', {hasText: 'Abmelden erzwingen'}).click();
+    await page.click('#dlg-ok');
+    check(await toast(/Anmeldungen beendet/), 'Ben überall abgemeldet');
+  }
+  await page.click('[data-tabs="konten"] button[data-t="protokoll"]');
+  await page.waitForSelector('#au-list .item');
+  const proto = await page.textContent('#au-list');
+  check(/Anmeldung/.test(proto) && /Adresse (gesperrt|entsperrt)/.test(proto), 'Protokoll mit deutschen Beschriftungen');
+  await page.fill('#au-q', 'ip-blocked'); await page.waitForTimeout(700);
+  check((await page.locator('#au-list .item').count()) >= 1 && !/Anmeldung fehlgeschlagen/.test(await page.textContent('#au-list')), 'Protokoll filtern');
+  await shot('acc_protokoll');
+
+  // Web-Flasher: Seite lädt, Manifest vom Hub, esptool-js als Modul geladen
+  const pf = await ctx.newPage();
+  pf.on('pageerror', (e) => errors.push('flash: ' + e.message));
+  await pf.goto(base + 'flash.html');
+  await pf.waitForFunction(() => /OWUI Ink 0\.99\.0/.test(document.querySelector('#fw-info').textContent), null, {timeout: 5000}).catch(() => {});
+  check(/OWUI Ink 0\.99\.0/.test(await pf.textContent('#fw-info')), 'Web-Flasher: Firmware vom Hub (' + await pf.textContent('#fw-info') + ')');
+  check(await pf.isVisible('#connect'), 'Web-Flasher: Verbinden-Knopf');
+  check(await pf.isDisabled('#go'), 'Web-Flasher: Flashen erst nach dem Verbinden');
+  await pf.screenshot({path: out + '/acc_flash.png', fullPage: true});
+  await pf.close();
+
   check(errors.length === 0, 'keine Fehler in der Konsole' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   await browser.close();
   console.log(failed ? `${failed} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');

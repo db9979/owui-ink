@@ -38,6 +38,10 @@ Updates: Stack öffnen → **Pull and redeploy** (Häkchen *Re-pull image* setze
 | `OWUI_INK_ACCOUNTS` | nein | `on` | Konten: jede Person meldet sich mit ihrem OpenWebUI-Konto an und koppelt ihre Geräte selbst (siehe [konten.md](konten.md)) |
 | `OWUI_INK_SECRET_KEY` | mit Konten empfohlen | langer Zufallstext | Verschlüsselt die OpenWebUI-Zugänge im Hub. Besser als Docker-Secret über `OWUI_INK_SECRET_KEY_FILE` |
 | `OWUI_INK_BLOCK_MINUTES` | nein | `60` | Wie lange eine Adresse nach 5 Fehlanmeldungen gesperrt bleibt |
+| `OWUI_INK_FIRMWARE_AUTO` | nein | `1` | Der Hub holt die Geräte-Firmware selbst aus dem neuesten Release (beim Start und alle 6 Stunden). `0` = aus. Siehe [updates.md](updates.md) |
+| `OWUI_INK_AUTO_BACKUP` | nein | `1` | Tägliche Sicherung nach `/data/backups/owui-ink-<datum>.zip`. `0` = aus |
+| `OWUI_INK_BACKUP_BOOKS` | nein | `0` | `1` = Bücher in die automatische Sicherung aufnehmen (kann groß werden) |
+| `OWUI_INK_BACKUP_KEEP` | nein | `7` | So viele automatische Sicherungen bleiben |
 | `OWUI_INK_TRUSTED_PROXIES` | nein | `172.18.0.0/16` | Reverse-Proxys, deren `X-Forwarded-For` gilt (Komma-Liste). Leer = private Netze und localhost, `none` = keinem |
 | `PORTAINER_URL` | für den Update-Button | `https://192.168.1.10:9443` | Adresse von Portainer aus Sicht des Hubs (Server-IP, nicht `localhost`). Siehe „Update-Button“ |
 | `PORTAINER_API_TOKEN` | für den Update-Button | `ptr_…` | Zugriffstoken aus Portainer → Mein Konto → *Access tokens*. Bleibt im Hub, geht nie an den Browser |

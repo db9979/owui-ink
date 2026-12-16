@@ -180,6 +180,25 @@ Nicht drin sind die Anmeldungen und der Ablage-Schlüssel (`settings/secret.key`
   Sonst richtet jede Person ihren Zugang neu ein; der Hub sagt das beim Einspielen.
 - **Einspielen:** *Sicherung einspielen* ersetzt gleichnamige Dateien und lässt alle anderen stehen. Der Hub nimmt nur
   eigene Sicherungen an, mit Dateien unter `settings/`, `inbox/` und `books/`.
+- **Automatisch:** Einmal am Tag legt der Hub eine Sicherung im Datenordner ab (`/data/backups/owui-ink-<datum>.zip`,
+  ohne Bücher). Die letzten 7 bleiben. *System → Sicherung* listet sie zum Herunterladen, *System → Zustand* meldet
+  Fehler. Einstellbar mit `OWUI_INK_AUTO_BACKUP`, `OWUI_INK_BACKUP_BOOKS` und `OWUI_INK_BACKUP_KEEP` (docs/portainer.md).
+  Die Sicherungen liegen im selben Volume wie die Daten: gegen einen kaputten Datenträger hilft nur eine Kopie
+  woanders (herunterladen oder das Volume mitsichern).
+
+## Verwaltung (Admins)
+
+Der Bereich **Konten** zeigt Admins alle Personen, die sich schon einmal angemeldet haben:
+
+- **Personen:** Name, E-Mail, Rolle, Zugang (fehlt, gilt, läuft ab, ungültig), Zahl der Geräte und Anmeldungen,
+  letzte Anmeldung.
+  - *Abmelden erzwingen* beendet alle Anmeldungen dieser Person im Hub, etwa bei einem verlorenen Telefon. Gekoppelte
+    Geräte bleiben gekoppelt.
+  - *Zugang entfernen* löscht den hinterlegten OpenWebUI-Zugang. Die Geräte der Person fragen dann nichts mehr, bis sie
+    unter *Konto* einen neuen einträgt. Den Schlüssel selbst widerruft man in OpenWebUI.
+- **Protokoll:** Anmeldungen, Fehlanmeldungen, Kopplungen, Sperren, Sicherungen und Verwaltung, neueste zuerst, mit
+  Namen statt Kennungen und Filter. Passwörter und Schlüssel stehen nie darin. Die Datei `settings/audit.log` wird bei
+  5 MB nach `audit.log.1` verschoben; ältere Einträge fallen dann weg.
 
 ## Grenzen (noch offen)
 

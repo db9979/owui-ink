@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from .accounts import SESSION_COOKIE, SESSION_TTL_S, Accounts
+from .firmware import FirmwareFetcher, flash_file, flash_manifest
 from .inbox import Inbox
 from .ipblock import FAIL_MAX, IpBlock, block_minutes
 from .selftest import measure_speed, run_checks
@@ -142,7 +143,8 @@ accounts = Accounts(DATA_DIR, OWUI_URL) if ACCOUNTS_ON else None
 ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login", "/api/auth/mfa")   # Kopplung: start, poll (alter Weg: 410)
 # Nur für Admins (Hub-Passwort oder OpenWebUI-Admin); Geräte nur, wenn sie einem Admin gehören
 ADMIN_PREFIXES = ("/api/status", "/api/update/", "/api/pair/code", "/api/pair/devices", "/api/selftest",
-                  "/api/werkstatt/", "/vorschau", "/api/security/", "/api/accounts", "/api/backup")
+                  "/api/werkstatt/", "/vorschau", "/api/security/", "/api/accounts", "/api/backup", "/api/firmware",
+                  "/api/audit")
 
 # IP-Sperre nach 5 Fehlanmeldungen (ipblock.py); gilt mit und ohne Konten
 ipblock = IpBlock(DATA_DIR)
@@ -295,7 +297,7 @@ async def device_no_cache(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
     if path.startswith(("/device", "/vorschau", "/vendor/")) or path in (
-            "/", "/index.html", "/hub.js", "/hub.css", "/ui.css", "/photo.html"):
+            "/", "/index.html", "/hub.js", "/hub.css", "/ui.css", "/photo.html", "/flash.html", "/flash.js"):
         response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
@@ -310,7 +312,9 @@ async def status():
     """Prüft, ob die konfigurierte OpenWebUI erreichbar ist und der API-Schlüssel gilt."""
     result = {"hub": VERSION, "owui_url": OWUI_URL or None, "password_set": bool(HUB_PASSWORD),
               "reachable": False, "api_key_valid": False, "owui_version": None, "models": None,
-              "inbox": {"last_poll": int(INBOX.last_poll), "error": INBOX.last_error}}
+              "inbox": {"last_poll": int(INBOX.last_poll), "error": INBOX.last_error},
+              "backup": {"enabled": AUTO_BACKUP, **auto_backup_state},
+              "firmware": {"auto": FIRMWARE_AUTO, "last_check": firmware.state["last_check"], "error": firmware.state["error"]}}
     if accounts is not None:
         users = accounts.list_users()
         result["accounts"] = {"users": len(users), "with_access": sum(1 for u in users if u["access"]),
@@ -496,7 +500,7 @@ def ota_manifest():
     builds = []
     for d in FIRMWARE_DIR.iterdir():
         image = d / "owui-ink.bin"
-        if d.is_dir() and image.is_file():
+        if d.is_dir() and image.is_file() and not d.name.startswith("."):
             meta_file = d / "meta.json"
             meta = json.loads(meta_file.read_text()) if meta_file.is_file() else {}
             builds.append((d.name, image, meta))
@@ -529,6 +533,100 @@ def ota_image(version: str):
     if not image.is_file():
         raise HTTPException(404, "Nicht gefunden")
     return FileResponse(image, media_type="application/octet-stream")
+
+
+# ------------------------------------------------------------------ Firmware aus dem Release (firmware.py)
+
+_bg_tasks: dict = {}   # Hintergrundschleifen (Firmware, Sicherung)
+FIRMWARE_AUTO = os.environ.get("OWUI_INK_FIRMWARE_AUTO", "1").strip() != "0"
+FIRMWARE_EVERY_S = 6 * 3600
+
+
+def _release_headers() -> dict:
+    headers = {"Accept": "application/vnd.github+json" if UPDATE_SOURCE["name"] == "GitHub" else "application/json"}
+    token = _update_token()
+    if token:
+        headers["Authorization"] = ("Bearer " if UPDATE_SOURCE["name"] == "GitHub" else "token ") + token
+    return headers
+
+
+firmware = FirmwareFetcher(FIRMWARE_DIR, RELEASES_URL, _release_headers(), urlsplit(RELEASES_URL).hostname or "")
+
+
+async def _firmware_fetch() -> dict:
+    firmware.dir = FIRMWARE_DIR
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client:
+        return await firmware.fetch(client)
+
+
+async def _firmware_loop():
+    await asyncio.sleep(20)   # erst nach dem Start (Netz, Volumes) – und Tests mit kurzer Laufzeit holen nie
+    while True:
+        try:
+            await _firmware_fetch()
+        except Exception as e:  # Schleife darf nie sterben
+            firmware.state["error"] = type(e).__name__
+        await asyncio.sleep(FIRMWARE_EVERY_S)
+
+
+@app.on_event("startup")
+async def _start_firmware():
+    if FIRMWARE_AUTO and _bg_tasks.get("firmware") is None:
+        _bg_tasks["firmware"] = asyncio.create_task(_firmware_loop())
+
+
+@app.get("/api/firmware")
+def firmware_info(request: Request):
+    """System → Firmware: was der Hub hat, woher, und welche Geräte welche Version melden (nur eigene)."""
+    try:
+        latest = ota_manifest()
+    except HTTPException:
+        latest = None
+    flash = None
+    try:
+        flash = flash_manifest(FIRMWARE_DIR)
+    except (ValueError, OSError):
+        pass
+    devs = []   # Admins sehen hier alle echten Geräte, aber nur Name und Version
+    legacy = [d for d in _devices() if not d.get("user")]
+    entries = [("", legacy[0].get("name") if legacy else "Erstes Gerät")] + [
+        (d.get("id", ""), d.get("name", "")) for d in _devices() if d is not (legacy[0] if legacy else None)]
+    for dev, name in entries:
+        r = _read_json(_dev_file(DEVICE_REPORT_FILE, dev), None)
+        if isinstance(r, dict) and r.get("at"):
+            devs.append({"id": dev, "name": name, "at": r.get("at", 0), "version": r.get("version", "")})
+    newest = latest["version"] if latest else ""
+    for d in devs:
+        d["current"] = bool(newest) and bool(d.get("version")) and _version_tuple(d["version"]) >= _version_tuple(newest)
+    return {"auto": FIRMWARE_AUTO, "dir": str(FIRMWARE_DIR), "writable": firmware.writable(),
+            "latest": latest and {k: latest[k] for k in ("version", "size", "signed", "notes")},
+            "flash": bool(flash), "state": firmware.state, "devices": devs}
+
+
+@app.post("/api/firmware/fetch")
+async def firmware_fetch_now(request: Request):
+    _require_header(request)
+    return await _firmware_fetch()
+
+
+@app.get("/api/flash/manifest")
+def flash_manifest_api():
+    """Web-Flasher: Dateien und Offsets der neuesten Firmware (mit Konten: für alle Angemeldeten)."""
+    try:
+        m = flash_manifest(FIRMWARE_DIR)
+    except (ValueError, OSError) as e:
+        raise HTTPException(500, f"Firmware unvollständig: {e}")
+    if m is None:
+        raise HTTPException(404, "Der Hub hat noch keine Firmware zum Flashen (System → Firmware → Jetzt holen).")
+    return m
+
+
+@app.get("/api/flash/{version}/{name}")
+def flash_part(version: str, name: str):
+    f = flash_file(FIRMWARE_DIR, version, name)
+    if f is None:
+        raise HTTPException(404, "Nicht gefunden")
+    return FileResponse(f, media_type="application/octet-stream")
 
 
 # ------------------------------------------------------------------ Virtuelles Gerät
@@ -1900,6 +1998,45 @@ def accounts_list(request: Request):
     return {"users": [{**u, "devices": count.get(u["id"], 0)} for u in users]}
 
 
+@app.delete("/api/accounts/{uid}/sessions")
+def accounts_end_sessions(uid: str, request: Request):
+    """Admin: alle Anmeldungen einer Person beenden."""
+    acc = _accounts_on()
+    _require_header(request)
+    if acc.user(uid) is None:
+        raise HTTPException(404, "Konto nicht gefunden")
+    return {"ended": acc.end_all_sessions(uid, by=_who(request).get("user") or "admin")}
+
+
+@app.delete("/api/accounts/{uid}/access")
+def accounts_drop_access(uid: str, request: Request):
+    """Admin: hinterlegten OpenWebUI-Zugang einer Person entfernen (ihre Geräte fragen dann nichts mehr)."""
+    acc = _accounts_on()
+    _require_header(request)
+    if acc.user(uid) is None:
+        raise HTTPException(404, "Konto nicht gefunden")
+    acc.drop_access(uid, by=_who(request).get("user") or "admin")
+    return {"user": acc.public_user(uid)}
+
+
+@app.get("/api/audit")
+def audit_log(limit: int = 100, q: str = ""):
+    """Admin: Protokoll (neueste zuerst) mit Namen statt Kennungen."""
+    acc = _accounts_on()
+    users = acc.users()
+    names = {uid: (u.get("name") or u.get("email") or uid) for uid, u in users.items()}
+    devs = {d.get("id"): d.get("name") or d.get("id") for d in _devices()}
+    out = []
+    for e in acc.read_audit(limit, q[:100]):
+        for k in ("user", "by"):
+            if e.get(k) in names:
+                e[k + "_name"] = names[e[k]]
+        if e.get("device") in devs and "name" not in e:
+            e["device_name"] = devs[e["device"]]
+        out.append(e)
+    return {"entries": out}
+
+
 @app.post("/api/devices/{device_id}/owner")
 async def device_adopt(device_id: str, request: Request):
     """Älteres Gerät (ohne Konto gekoppelt) einem Konto zuordnen. Das Gerät stellt beim nächsten Abgleich auf den
@@ -2010,21 +2147,98 @@ def _backup_files(books: bool) -> list[tuple[Path, str]]:
     return out
 
 
+def _write_backup(path: Path, books: bool) -> list:
+    files = _backup_files(books)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(BACKUP_MANIFEST, json.dumps({"version": VERSION, "created": int(time.time()),
+                                                "books": books, "files": len(files),
+                                                "secret_check": _secret_check()}, indent=1))
+        for p, rel in files:
+            z.write(p, rel)
+    return files
+
+
+# ------------------------------------------------------------------ automatische Sicherung (täglich, im Datenordner)
+AUTO_BACKUP = os.environ.get("OWUI_INK_AUTO_BACKUP", "1").strip() != "0"
+AUTO_BACKUP_BOOKS = os.environ.get("OWUI_INK_BACKUP_BOOKS", "0").strip() == "1"
+try:
+    AUTO_BACKUP_KEEP = max(1, min(int(os.environ.get("OWUI_INK_BACKUP_KEEP", "7")), 365))
+except ValueError:
+    AUTO_BACKUP_KEEP = 7
+AUTO_BACKUP_RE = re.compile(r"^owui-ink-\d{4}-\d{2}-\d{2}\.zip$")
+auto_backup_state = {"last": 0, "error": "", "file": ""}
+
+
+def _auto_backup_dir() -> Path:
+    return DATA_DIR / "backups"
+
+
+def _auto_backups() -> list[dict]:
+    d = _auto_backup_dir()
+    out = [{"name": p.name, "size": p.stat().st_size, "at": int(p.stat().st_mtime)}
+           for p in (d.iterdir() if d.is_dir() else []) if AUTO_BACKUP_RE.match(p.name) and p.is_file()]
+    return sorted(out, key=lambda x: x["name"], reverse=True)
+
+
+def auto_backup_now() -> dict:
+    """Heutige Sicherung schreiben (ersetzt eine von heute), ältere über KEEP hinaus löschen."""
+    st = auto_backup_state
+    try:
+        d = _auto_backup_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        name = f"owui-ink-{time.strftime('%Y-%m-%d')}.zip"
+        part = d / (".part-" + name)
+        try:
+            _write_backup(part, AUTO_BACKUP_BOOKS)
+            part.replace(d / name)
+        finally:
+            part.unlink(missing_ok=True)
+        for old in _auto_backups()[AUTO_BACKUP_KEEP:]:
+            (d / old["name"]).unlink(missing_ok=True)
+        st.update(last=int(time.time()), error="", file=name)
+    except OSError as e:
+        st.update(last=int(time.time()), error=f"{type(e).__name__}: {e.strerror or e}"[:200])
+    return st
+
+
+async def _auto_backup_loop():
+    await asyncio.sleep(60)
+    while True:
+        latest = _auto_backups()
+        if not latest or latest[0]["name"] != f"owui-ink-{time.strftime('%Y-%m-%d')}.zip":
+            await asyncio.to_thread(auto_backup_now)
+        await asyncio.sleep(3600)   # stündlich nachsehen, einmal am Tag sichern
+
+
+@app.on_event("startup")
+async def _start_auto_backup():
+    if AUTO_BACKUP and _bg_tasks.get("backup") is None:
+        _bg_tasks["backup"] = asyncio.create_task(_auto_backup_loop())
+
+
+@app.get("/api/backup/auto")
+def auto_backup_list():
+    return {"enabled": AUTO_BACKUP, "keep": AUTO_BACKUP_KEEP, "books": AUTO_BACKUP_BOOKS,
+            "state": auto_backup_state, "files": _auto_backups()}
+
+
+@app.get("/api/backup/auto/{name}")
+def auto_backup_get(name: str):
+    f = _auto_backup_dir() / name
+    if not AUTO_BACKUP_RE.match(name) or not f.is_file():
+        raise HTTPException(404, "Nicht gefunden")
+    return FileResponse(f, media_type="application/zip", filename=name)
+
+
 @app.get("/api/backup")
 def backup_download(request: Request, books: int = 1):
     """Sicherung als ZIP: Einstellungen, Konten, Geräte, Mitteilungen und (wahlweise) Bücher.
     Ohne Ablage-Schlüssel und Anmeldungen: die gespeicherten Zugänge sind verschlüsselt."""
     import tempfile
     from starlette.background import BackgroundTask
-    files = _backup_files(bool(books))
     tmp = tempfile.NamedTemporaryFile(prefix="owui-ink-backup-", suffix=".zip", delete=False)
     tmp.close()
-    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(BACKUP_MANIFEST, json.dumps({"version": VERSION, "created": int(time.time()),
-                                                "books": bool(books), "files": len(files),
-                                                "secret_check": _secret_check()}, indent=1))
-        for p, rel in files:
-            z.write(p, rel)
+    files = _write_backup(Path(tmp.name), bool(books))
     if accounts is not None:
         accounts.audit("backup", by=_who(request).get("user") or "admin", files=len(files))
     name = f"owui-ink-sicherung-{time.strftime('%Y-%m-%d')}.zip"

@@ -63,7 +63,7 @@ function setPill(el, kind, text) { el.className = 'pill' + (kind ? ' ' + kind : 
 const ms = (v) => v == null ? '–' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1).replace('.', ',') + ' s';
 
 // ---------------------------------------------------------------- Navigation (Hash: #bereich oder #bereich/reiter)
-const SECTIONS = ['uebersicht', 'geraet', 'inhalte', 'konto', 'werkstatt', 'einrichtung', 'system'];
+const SECTIONS = ['uebersicht', 'geraet', 'inhalte', 'konto', 'werkstatt', 'konten', 'einrichtung', 'system'];
 const loaders = {};      // Bereich → Ladefunktion (beim ersten Öffnen und bei Rückkehr)
 let current = null;
 function route() {
@@ -971,7 +971,7 @@ loaders.werkstatt = () => {
   else { if (wsel) wclose(); wload(); }
 };
 loaders.einrichtung = () => { pload(); };
-loaders.system = () => { secload(); cstload(); };
+loaders.system = () => { secload(); cstload(); fwload(); bakload(); };
 // ---------------------------------------------------------------- Zustand: OpenWebUI, Hub-Schlüssel, Zugänge der Konten
 async function cstload() {
   let d;
@@ -990,10 +990,46 @@ async function cstload() {
     row('Zugänge der Konten', a.access_bad.length ? 'err' : 'ok', a.access_bad.length ? a.access_bad.length + ' ungültig' : 'in Ordnung',
       a.with_access + ' von ' + a.users + ' Konten mit Zugang' + (a.access_bad.length ? ' · ungültig: ' + a.access_bad.join(', ') : ''));
   }
+  if (d.backup && d.backup.enabled)
+    row('Automatische Sicherung', d.backup.error ? 'err' : d.backup.last ? 'ok' : '', d.backup.error ? 'Fehler' : d.backup.last ? 'in Ordnung' : 'noch keine',
+      d.backup.last ? 'zuletzt ' + ago(d.backup.last) + (d.backup.error ? ' · ' + d.backup.error : '') : 'die erste läuft kurz nach dem Start');
+  if (d.firmware && d.firmware.auto && d.firmware.error)
+    row('Firmware holen', 'warn', 'Fehler', d.firmware.error);
   if (d.inbox && d.inbox.last_poll)
     row('Mitteilungen des Hubs', d.inbox.error ? 'warn' : 'ok', d.inbox.error ? 'Fehler' : 'läuft', 'zuletzt abgefragt ' + ago(d.inbox.last_poll) + (d.inbox.error ? ' · ' + d.inbox.error : ''));
 }
 $('cst-reload').onclick = cstload;
+// ---------------------------------------------------------------- Firmware: aus dem Release geholt, Stand der Geräte
+async function fwload() {
+  let d;
+  try { d = await api('/api/firmware'); } catch (e) { $('fw').hidden = true; return; }
+  $('fw').hidden = false;
+  const box = $('fw-list'); box.textContent = '';
+  const row = (title, kind, pill, meta) => box.append(h('div', {class: 'item'},
+    h('div', {class: 'main'}, h('div', {class: 'title', text: title}), meta && h('div', {class: 'meta', text: meta})),
+    pill && h('span', {class: 'pill ' + kind, text: pill})));
+  const st = d.state || {}, l = d.latest;
+  const warn = [];
+  if (!d.auto) warn.push('Automatisches Holen ist aus (OWUI_INK_FIRMWARE_AUTO=0).');
+  if (!d.writable) warn.push('Das Firmware-Verzeichnis ' + d.dir + ' ist schreibgeschützt – der Hub kann nichts ablegen.');
+  if (l && !l.signed) warn.push('Die Firmware ist nicht signiert. Geräte mit eingebautem Schlüssel nehmen sie nicht an; das Signieren richtet docs/updates.md ein (Secret OTA_SIGNING_KEY).');
+  if (st.release && st.release_has_firmware === false) warn.push('Das Release ' + st.release + ' hat keine Firmware-Dateien. Der Firmware-Bau der CI ist wohl fehlgeschlagen.');
+  $('fw-warn').hidden = !warn.length; $('fw-warn').textContent = warn.join(' ');
+  row('Im Hub', l ? 'ok' : 'warn', l ? 'Version ' + l.version : 'keine',
+    l ? (l.signed ? 'signiert' : 'unsigniert') + ' · ' + Math.round(l.size / 1024) + ' KB' + (d.flash ? ' · für den Web-Flasher bereit' : '') : 'Noch keine Firmware abgelegt.');
+  if (st.last_check)
+    row('Letzter Abruf', st.error ? 'err' : 'ok', st.error ? 'Fehler' : 'in Ordnung',
+      ago(st.last_check) + (st.release ? ' · neuestes Release ' + st.release : '') + (st.error ? ' · ' + st.error : ''));
+  for (const dev of d.devices)
+    row(dev.name || dev.id, dev.current ? 'ok' : 'warn', dev.version ? (dev.current ? 'aktuell' : 'Update ausstehend') : 'unbekannt',
+      (dev.version ? 'Version ' + dev.version : 'meldet keine Version') + (dev.at ? ' · zuletzt ' + ago(dev.at) : ''));
+}
+$('fw-fetch').onclick = async () => {
+  $('fw-fetch').disabled = true;
+  try { const st = await api('/api/firmware/fetch', {method: 'POST'}); toast(st.error ? st.error : st.fetched ? 'Firmware ' + st.fetched + ' geholt.' : 'Firmware ist aktuell.', !!st.error); }
+  catch (e) { toast(e.message, true); }
+  finally { $('fw-fetch').disabled = false; fwload(); }
+};
 // ---------------------------------------------------------------- Sicherung
 $('bak-books').onchange = () => { $('bak-get').href = 'api/backup?books=' + ($('bak-books').checked ? 1 : 0); };
 $('bak-put').onclick = () => $('bak-file').click();
@@ -1010,6 +1046,91 @@ $('bak-file').onchange = async () => {
   } catch (e) { $('bak-msg').textContent = e.message; }
   finally { $('bak-put').disabled = false; }
 };
+async function bakload() {
+  let d;
+  try { d = await api('/api/backup/auto'); } catch (e) { $('bak-auto').hidden = true; return; }
+  $('bak-auto').hidden = false;
+  $('bak-auto-info').textContent = d.enabled
+    ? 'Einmal am Tag im Datenordner unter backups/, die letzten ' + d.keep + ' bleiben' + (d.books ? ', mit Büchern.' : ', ohne Bücher (OWUI_INK_BACKUP_BOOKS=1 nimmt sie mit).')
+    : 'Ausgeschaltet (OWUI_INK_AUTO_BACKUP=0).';
+  const box = $('bak-auto-list'); box.textContent = '';
+  if (d.state && d.state.error) box.append(h('div', {class: 'note warn', text: 'Letzte Sicherung fehlgeschlagen: ' + d.state.error}));
+  for (const f of d.files)
+    box.append(h('div', {class: 'item'}, h('div', {class: 'main'}, h('div', {class: 'title', text: f.name}),
+      h('div', {class: 'meta', text: Math.max(1, Math.round(f.size / 1024)) + ' KB · ' + ago(f.at)})),
+      h('a', {class: 'btn sm', href: 'api/backup/auto/' + encodeURIComponent(f.name), download: f.name, text: 'Herunterladen'})));
+  if (d.enabled && !d.files.length) box.append(h('div', {class: 'empty', text: 'Noch keine – die erste entsteht kurz nach dem Start des Hubs.'}));
+}
+// ---------------------------------------------------------------- Konten (Admins): Personen und Protokoll
+const ACCESS = {api_key: 'API-Schlüssel', key: 'API-Schlüssel', paste: 'eigener API-Schlüssel', token: 'Anmelde-Token', create: 'neuer API-Schlüssel'};
+async function acload() {
+  const box = $('ac-list');
+  let d;
+  try { d = await api('/api/accounts'); } catch (e) { box.replaceChildren(h('div', {class: 'empty', text: e.message})); return; }
+  box.textContent = '';
+  if (!d.users.length) box.append(h('div', {class: 'empty', text: 'Noch niemand hat sich angemeldet.'}));
+  for (const u of d.users) {
+    const acc = !u.access ? ['', 'kein Zugang'] : u.access_bad ? ['err', 'ungültig'] : u.access_renew ? ['warn', 'läuft ab'] : ['ok', 'Zugang gilt'];
+    const meta = [u.email, u.role === 'admin' ? 'Admin' : 'Person', (ACCESS[u.access] || u.access || 'ohne OpenWebUI-Zugang') + (u.access_bad_why ? ' (' + u.access_bad_why + ')' : ''),
+      u.devices + (u.devices === 1 ? ' Gerät' : ' Geräte'), u.sessions + (u.sessions === 1 ? ' Anmeldung' : ' Anmeldungen'),
+      u.last_login ? 'zuletzt angemeldet ' + ago(u.last_login) : ''].filter(Boolean).join(' · ');
+    const end = h('button', {class: 'btn sm', text: 'Abmelden erzwingen', disabled: !u.sessions});
+    const drop = h('button', {class: 'btn sm danger', text: 'Zugang entfernen', disabled: !u.access});
+    const who = u.name || u.email;
+    end.onclick = async () => {
+      if (!await ask({title: who + ' überall abmelden?', text: 'Beendet alle ' + u.sessions + ' Anmeldungen im Hub (auch deine eigene, falls es dein Konto ist). Gekoppelte Geräte bleiben gekoppelt.', ok: 'Abmelden', danger: true})) return;
+      try { const r = await api('/api/accounts/' + encodeURIComponent(u.id) + '/sessions', {method: 'DELETE'}); toast(r.ended + ' Anmeldungen beendet.'); acload(); }
+      catch (e) { toast(e.message, true); }
+    };
+    drop.onclick = async () => {
+      if (!await ask({title: 'Zugang von ' + who + ' entfernen?', text: 'Der Hub vergisst den hinterlegten OpenWebUI-Zugang. Die Geräte dieser Person können dann nichts mehr fragen, bis sie unter „Konto“ einen neuen Zugang einträgt.', ok: 'Entfernen', danger: true})) return;
+      try { await api('/api/accounts/' + encodeURIComponent(u.id) + '/access', {method: 'DELETE'}); toast('Zugang entfernt.'); acload(); }
+      catch (e) { toast(e.message, true); }
+    };
+    box.append(h('div', {class: 'item'},
+      h('div', {class: 'main'}, h('div', {class: 'title', text: who}), h('div', {class: 'meta', text: meta})),
+      h('span', {class: 'pill ' + acc[0], text: acc[1]}), h('div', {class: 'row', style: 'gap:6px'}, end, drop)));
+  }
+}
+$('ac-reload').onclick = acload;
+const AUDIT = {
+  'login': 'Anmeldung', 'login-failed': 'Anmeldung fehlgeschlagen', 'login-refused': 'Anmeldung abgelehnt', 'mfa-failed': 'Zwei-Faktor-Code falsch',
+  'access-set': 'Zugang eingetragen', 'access-removed': 'Zugang entfernt', 'access-invalid': 'Zugang ungültig', 'sessions-ended': 'Abgemeldet',
+  'paired': 'Gerät gekoppelt', 'unpaired': 'Gerät entkoppelt', 'device-adopted': 'Gerät zugeordnet', 'ip-blocked': 'Adresse gesperrt',
+  'ip-unblocked': 'Adresse entsperrt', 'backup': 'Sicherung heruntergeladen', 'restore': 'Sicherung eingespielt',
+};
+let auLimit = 100, auTimer = null;
+async function auload() {
+  const box = $('au-list');
+  let d;
+  try { d = await api('/api/audit?limit=' + auLimit + '&q=' + encodeURIComponent($('au-q').value)); }
+  catch (e) { box.replaceChildren(h('div', {class: 'empty', text: e.message})); return; }
+  box.textContent = '';
+  if (!d.entries.length) box.append(h('div', {class: 'empty', text: 'Keine Einträge.'}));
+  for (const e of d.entries) {
+    const bits = [];
+    if (e.user) bits.push(e.user_name || e.user);
+    if (e.email) bits.push(e.email);
+    if (e.device) bits.push('Gerät ' + (e.name || e.device_name || e.device));
+    if (e.ip) bits.push(e.ip);
+    if (e.reason) bits.push(e.reason);
+    if (e.why) bits.push(e.why);
+    if (e.kind) bits.push(ACCESS[e.kind] || e.kind);
+    if (e.count != null) bits.push(e.count + ' Anmeldungen');
+    if (e.files != null) bits.push(e.files + ' Dateien');
+    if (e.mfa) bits.push('mit Zwei-Faktor');
+    if (e.by) bits.push('durch ' + (e.by_name || e.by));
+    const bad = /failed|refused|blocked|invalid/.test(e.what);
+    box.append(h('div', {class: 'item'}, h('div', {class: 'main'},
+      h('div', {class: 'title', text: AUDIT[e.what] || e.what}), h('div', {class: 'meta', text: bits.join(' · ')})),
+      h('span', {class: 'pill' + (bad ? ' warn' : ''), text: new Date(e.at * 1000).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'})})));
+  }
+  $('au-more').hidden = d.entries.length < auLimit || auLimit >= 500;
+}
+$('au-q').oninput = () => { clearTimeout(auTimer); auTimer = setTimeout(() => { auLimit = 100; auload(); }, 300); };
+$('au-more').onclick = () => { auLimit = Math.min(500, auLimit + 200); auload(); };
+loaders['konten/personen'] = acload;
+loaders['konten/protokoll'] = auload;
 // ---------------------------------------------------------------- Gesperrte Adressen (nach Fehlanmeldungen)
 const REASONS = {'Hub-Passwort': 'falsches Hub-Passwort', 'OpenWebUI-Anmeldung': 'falsche Anmeldung', 'Kopplungscode': 'falsche Kopplungscodes', 'MFA-Code': 'falsche Zwei-Faktor-Codes'};
 async function secload() {
@@ -1171,6 +1292,7 @@ async function boot() {
   const user = ME && ME.user, admin = !ME || ME.admin;
   document.querySelector('#nav a[data-s="konto"]').hidden = !(user || (ME && ME.accounts && ME.via === 'basic'));
   for (const s of ['einrichtung', 'system']) document.querySelector(`#nav a[data-s="${s}"]`).hidden = !admin;
+  document.querySelector('#nav a[data-s="konten"]').hidden = !(admin && ME && ME.accounts);
   // Mit Konten koppelt man unter „Konto“; die alte Einrichtung verwaltet nur noch ältere Geräte
   if (ME && ME.accounts) {
     document.querySelector('#nav a[data-s="einrichtung"] span').textContent = 'Ältere Geräte';

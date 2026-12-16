@@ -27,6 +27,12 @@ services:
       # Update-Prüfung: Repo, dessen Releases als „neueste Version“ gelten (GitHub oder eigenes Gitea, docs/gitea.md)
       OWUI_INK_UPDATE_REPO: ${OWUI_INK_UPDATE_REPO:-https://github.com/db9979/owui-ink}
       OWUI_INK_UPDATE_TOKEN: ${OWUI_INK_UPDATE_TOKEN:-}  # nur bei privatem Repo: Token mit Leserecht
+      # Firmware fürs Gerät holt der Hub selbst aus dem neuesten Release der Update-Quelle (0 = aus, docs/updates.md)
+      OWUI_INK_FIRMWARE_AUTO: ${OWUI_INK_FIRMWARE_AUTO:-1}
+      # Automatische Sicherung, täglich nach /data/backups (0 = aus); Bücher nur mit 1; so viele bleiben
+      OWUI_INK_AUTO_BACKUP: ${OWUI_INK_AUTO_BACKUP:-1}
+      OWUI_INK_BACKUP_BOOKS: ${OWUI_INK_BACKUP_BOOKS:-0}
+      OWUI_INK_BACKUP_KEEP: ${OWUI_INK_BACKUP_KEEP:-7}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - owui-ink-data:/data

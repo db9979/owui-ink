@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OWUI Ink per USB flashen</title>
+<link rel="stylesheet" href="ui.css">
+<style>
+main{max-width:640px;margin:0 auto;padding:24px 20px 40px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;align-items:center;gap:12px}
+.top .logo{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--ink);color:#fff}
+.top b{display:block;color:var(--ink)}.top small{color:var(--muted);font-size:12.5px}
+h1{font-size:26px;margin-top:12px}
+.lead{color:var(--muted)}
+.step{border:1px solid var(--line);border-radius:16px;padding:16px 18px;background:var(--paper);display:flex;flex-direction:column;gap:10px}
+.step h2{font-size:16px}
+.step[aria-disabled="true"]{opacity:.55}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opts label{display:flex;gap:10px;align-items:flex-start}
+progress{width:100%;height:10px}
+#log{font:12px/1.45 ui-monospace,monospace;background:var(--wash);border-radius:10px;padding:10px;max-height:220px;overflow:auto;white-space:pre-wrap;margin:0}
+.back{text-align:center;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><span class="logo" aria-hidden="true">◆</span><div><b>OWUI Ink</b><small>Web-Flasher</small></div></div>
+  <h1>Per USB flashen</h1>
+  <p class="lead">Spielt OWUI Ink auf einen Metalio E-Ink4 Plus. Danach holt sich das Gerät Updates selbst über den Hub.</p>
+  <div class="note warn" id="nosupport" hidden></div>
+
+  <section class="step" id="s-fw"><h2>1. Firmware</h2>
+    <p class="small" id="fw-info">Lade …</p></section>
+
+  <section class="step" id="s-conn"><h2>2. Gerät verbinden</h2>
+    <p class="small muted">Gerät per USB-C anschließen. Erkennt der Browser es nicht: BOOT gedrückt halten, kurz RESET drücken, BOOT loslassen.</p>
+    <div class="row"><button class="btn primary" id="connect">Verbinden …</button><span class="pill" id="chip" hidden></span></div></section>
+
+  <section class="step" id="s-go" aria-disabled="true"><h2>3. Flashen</h2>
+    <div class="opts">
+      <label><input type="checkbox" id="o-backup" checked><span><b>Vorher alles auslesen und speichern</b><br><span class="small muted">16 MB, dauert einige Minuten. Damit lässt sich die Hersteller-Firmware später wiederherstellen.</span></span></label>
+      <label><input type="radio" name="mode" value="keep" checked><span><b>Einstellungen behalten</b><br><span class="small muted">Schreibt nur Bootloader, Partitionstabelle und App. WLAN, Kopplung und Notizen am Gerät bleiben.</span></span></label>
+      <label><input type="radio" name="mode" value="erase"><span><b>Alles löschen</b><br><span class="small muted">Für das erste Aufspielen oder wenn das Gerät nicht mehr startet. Danach richtest du es neu ein.</span></span></label>
+    </div>
+    <div class="row"><button class="btn primary" id="go" disabled>Jetzt flashen</button><span class="small muted" id="go-msg" aria-live="polite"></span></div>
+    <progress id="prog" max="100" value="0" hidden></progress></section>
+
+  <details><summary class="small">Protokoll</summary><pre id="log"></pre></details>
+  <a class="back" href="./">Zurück zum Hub</a>
+</main>
+<script type="module" src="flash.js"></script>
+</body>
+</html>

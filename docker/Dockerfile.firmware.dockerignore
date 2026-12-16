@@ -1,0 +1,5 @@
+# nur das, was der Firmware-Build braucht
+**
+!VERSION
+!firmware
+firmware/build

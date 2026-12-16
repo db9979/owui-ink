@@ -1,0 +1,11 @@
+# Firmware im CI bauen (Gitea, .gitea/workflows/images.yml): ESP-IDF 6.1, Ziel esp32s31.
+# Ergebnis liegt im Image unter /out (Image, Bootloader, Partitionstabelle, otadata, flasher_args.json);
+# die CI holt es mit "docker create" + "docker cp" heraus – ohne Bind-Mounts, wie die übrigen Images.
+FROM espressif/idf:v6.1.1
+COPY VERSION /project/VERSION
+COPY firmware /project/firmware
+WORKDIR /project/firmware
+RUN bash -lc '. $IDF_PATH/export.sh && idf.py set-target esp32s31 && idf.py build' \
+ && mkdir -p /out \
+ && cp build/owui-ink.bin build/bootloader/bootloader.bin build/partition_table/partition-table.bin \
+       build/ota_data_initial.bin build/flasher_args.json /out/

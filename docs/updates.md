@@ -22,7 +22,22 @@ startet der Bootloader beim nächsten Neustart wieder die alte Version. Hat das 
 lang den Server nicht, kehrt es selbst zur alten Version zurück. Ohne Netz wartet es ab, denn ein Netzproblem ist
 kein Firmwarefehler.
 
-## Einrichtung
+## Woher die Firmware kommt
+
+Ab 0.32 baut die Gitea-CI (`.gitea/workflows/images.yml`) bei jedem Release auch die Firmware (`docker/Dockerfile.firmware`,
+ESP-IDF im Container) und hängt sie ans Release: `owui-ink.bin`, mit Secret `OTA_SIGNING_KEY` auch `owui-ink.bin.sig`,
+dazu Bootloader, Partitionstabelle, otadata und `flasher_args.json` für den Web-Flasher.
+
+Der Hub holt diese Dateien selbst aus dem neuesten Release seiner Update-Quelle (`OWUI_INK_UPDATE_REPO`, bei
+privatem Repo mit `OWUI_INK_UPDATE_TOKEN`): kurz nach dem Start und dann alle 6 Stunden, sonst mit *System → Firmware →
+Jetzt holen*. Er legt sie unter `/data/firmware/<version>/` ab, behält die zwei neuesten und meldet Fehler auf der
+Karte. Dort steht auch, welches Gerät welche Version meldet. `OWUI_INK_FIRMWARE_AUTO=0` schaltet das Holen ab; von Hand
+abgelegte Versionen (Schritt 3 unten) bleiben immer liegen.
+
+Die Geräte prüfen die Signatur selbst; der Hub prüft nur Namen und Größen. Ist die Firmware unsigniert, warnt die
+Karte: Geräte mit eingebautem Schlüssel nehmen sie nicht an.
+
+## Einrichtung (einmalig)
 
 1. Schlüsselpaar erzeugen (auf deinem Rechner, einmalig):
    ```bash
@@ -39,8 +54,11 @@ kein Firmwarefehler.
    python3 tools/ota/ota_sign.py sign firmware/build/owui-ink.bin --version 0.11.0 --key ~/.owui-ink/ota_signing_key --publish <hub-daten>/firmware --notes "Was ist neu"
    ```
    Der Hub liefert die Signatur im Manifest mit (`signature`, `signed`).
-4. Optional in der CI: den privaten Schlüssel (64 Hex-Zeichen) als Repository-Secret `OTA_SIGNING_KEY` anlegen.
-   Der Firmware-Job legt dann `owui-ink.bin.sig` neben das Image.
+4. In der CI: den privaten Schlüssel (64 Hex-Zeichen, Inhalt der Datei aus Schritt 1) in Gitea unter
+   *Repository → Einstellungen → Actions → Secrets* als `OTA_SIGNING_KEY` anlegen. Ab dem nächsten Release ist die
+   Firmware signiert und der Hub verteilt sie automatisch – Schritt 3 entfällt dann.
+5. Einmal per USB flashen, damit der öffentliche Schlüssel auf dem Gerät ist: am einfachsten mit dem Web-Flasher im
+   Hub (`flash.html`, [hardware.md](hardware.md)).
 
 Schlüssel verloren? Dann neues Paar erzeugen, öffentlichen Schlüssel tauschen und **einmal per USB** flashen –
 über das Netz nimmt das Gerät nur Images des alten Schlüssels an.

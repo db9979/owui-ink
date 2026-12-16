@@ -39,6 +39,7 @@
       <a href="#inhalte" data-s="inhalte"><svg viewBox="0 0 24 24"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H11v17H5.5A1.5 1.5 0 0 1 4 18.5zM13 3h5.5A1.5 1.5 0 0 1 20 4.5v14a1.5 1.5 0 0 1-1.5 1.5H13z"/></svg><span>Inhalte</span></a>
       <a href="#konto" data-s="konto" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Konto</span></a>
       <a href="#werkstatt" data-s="werkstatt" hidden><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.4 1.4 0 0 0 2 2l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.1-.6-.6-2.1z"/></svg><span>Werkstatt</span></a>
+      <a href="#konten" data-s="konten" hidden><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Konten</span></a>
       <a href="#einrichtung" data-s="einrichtung"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>Einrichtung</span></a>
       <a href="#system" data-s="system"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>System</span></a>
     </nav>
@@ -212,7 +213,7 @@
 
     <!-- Einrichtung -->
     <section id="s-einrichtung" data-section hidden>
-      <header class="page-head"><div><h1>Einrichtung</h1><p id="p-intro">Ein neues Gerät mit dem Hub koppeln. Es bekommt die Adressen deiner OpenWebUI, den API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p></div></header>
+      <header class="page-head"><div><h1>Einrichtung</h1><p id="p-intro">Ein neues Gerät mit dem Hub koppeln. Es bekommt die Adressen deiner OpenWebUI, den API-Schlüssel und ein eigenes Zugangstoken für den Hub. Läuft auf dem Gerät noch nicht OWUI Ink: erst <a href="flash.html">per USB flashen</a>.</p></div></header>
       <div class="note" id="p-acc" hidden>Mit Konten koppelt jede Person ihre Geräte selbst: am Gerät „Mit Hub koppeln“ wählen, das Code-Feld leer lassen und den angezeigten Code im Hub unter <a href="#konto"><b>Konto → Gerät hinzufügen</b></a> eingeben. Hier stehen nur noch ältere Geräte, die vor den Konten gekoppelt wurden. Mit <b>Konto zuordnen</b> übernimmt eine Person so ein Gerät: Es stellt beim nächsten Abgleich auf ihren Zugang um, startet einmal neu und vergisst dabei den API-Schlüssel des Hubs.</div>
       <div class="card steps" id="p-steps">
         <div class="step"><span class="n">1</span><div class="grow"><h3>Adressen eintragen</h3><p class="muted small">Unter diesen Adressen erreicht das Gerät deine OpenWebUI – nicht die interne Docker-Adresse.</p>
@@ -259,6 +260,7 @@
       <div class="card"><div class="card-head"><h2>Gerät hinzufügen</h2></div>
         <p class="muted small">Am Gerät auf der Einrichtungsseite „Mit Hub koppeln“ wählen. Das Gerät zeigt dann einen Code wie <span class="num">K7QM-4XPA</span>.
           <b>Nur Codes von deinem eigenen Gerät eingeben</b> – wer dir einen Code schickt, bekäme sonst Zugang zu deinen Chats.</p>
+        <p class="muted small">Noch ohne OWUI Ink? <a href="flash.html">Per USB flashen</a> – im Browser (Chrome oder Edge), ohne weitere Programme.</p>
         <div class="grid cols-2" style="margin-top:12px;gap:12px">
           <label class="field"><span>Code vom Gerät</span><input class="input num" id="k-code" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters" maxlength="9"></label>
           <label class="field"><span>Name <span class="hint">optional</span></span><input class="input" id="k-name" placeholder="z. B. Küche" maxlength="60"></label>
@@ -274,6 +276,18 @@
     </section>
 
     <!-- System -->
+    <section id="s-konten" data-section hidden>
+      <header class="page-head"><div><h1>Konten</h1><p>Wer den Hub nutzt, mit welchem Zugang, und was zuletzt passiert ist. Nur für Admins.</p></div>
+        <div class="seg" role="tablist" data-tabs="konten"><button role="tab" data-t="personen">Personen</button><button role="tab" data-t="protokoll">Protokoll</button></div></header>
+      <div data-tab="personen"><div class="card"><div class="card-head"><div><h2>Personen</h2><p class="muted small">Alle, die sich schon einmal mit ihrem OpenWebUI-Konto im Hub angemeldet haben.</p></div>
+        <button class="btn" id="ac-reload">Aktualisieren</button></div>
+        <div id="ac-list" class="list"></div></div></div>
+      <div data-tab="protokoll" hidden><div class="card"><div class="card-head"><div><h2>Protokoll</h2><p class="muted small">Anmeldungen, Kopplungen, Sperren und Verwaltung – neueste zuerst. Ohne Passwörter und Schlüssel.</p></div>
+        <input class="input sm" id="au-q" type="search" placeholder="Filtern …" aria-label="Protokoll filtern"></div>
+        <div id="au-list" class="list"></div>
+        <div class="row" style="margin-top:10px"><button class="btn sm" id="au-more">Mehr laden</button></div></div></div>
+    </section>
+
     <section id="s-system" data-section hidden>
       <header class="page-head"><div><h1>System</h1><p>Hub-Version, Verbindung zur OpenWebUI und Geschwindigkeit der Modelle.</p></div></header>
       <div class="card"><div class="card-head"><div><h2>Hub <span class="num" id="cur">…</span></h2><p class="muted small" id="ustate">Suche nach Updates …</p><p class="muted tiny" id="usrc"></p><p class="muted tiny" id="uacc"></p></div>
@@ -291,6 +305,11 @@
           <div id="splist" class="bars"></div></div>
       </div>
 
+      <div class="card" id="fw"><div class="card-head"><div><h2>Firmware</h2><p class="muted small">Der Hub holt die Geräte-Firmware selbst aus dem neuesten Release (beim Start und alle 6 Stunden). Geräte fragen hier nach Updates; zum ersten Aufspielen per USB gibt es den <a href="flash.html">Web-Flasher</a>.</p></div>
+        <button class="btn" id="fw-fetch">Jetzt holen</button></div>
+        <div class="note warn" id="fw-warn" hidden></div>
+        <div id="fw-list" class="list"></div></div>
+
       <div class="card" id="cst"><div class="card-head"><div><h2>Zustand</h2><p class="muted small">Was der Hub gerade über OpenWebUI und die Zugänge weiß.</p></div>
         <button class="btn" id="cst-reload">Aktualisieren</button></div>
         <div id="cst-list" class="list"></div></div>
@@ -301,7 +320,10 @@
           <label class="switch"><input type="checkbox" id="bak-books" checked> mit Büchern</label>
           <button class="btn" id="bak-put">Sicherung einspielen …</button>
           <input type="file" id="bak-file" accept=".zip,application/zip" hidden>
-          <span class="muted small" id="bak-msg" aria-live="polite"></span></div></div>
+          <span class="muted small" id="bak-msg" aria-live="polite"></span></div>
+        <div id="bak-auto" hidden><hr class="line"><h3 style="font-size:15px">Automatische Sicherungen</h3>
+          <p class="muted small" id="bak-auto-info"></p>
+          <div id="bak-auto-list" class="list"></div></div></div>
 
       <div class="card" id="sec"><div class="card-head"><div><h2>Gesperrte Adressen</h2><p class="muted small" id="sec-info">Nach 5 Fehlanmeldungen in 15 Minuten wird die Adresse gesperrt.</p></div>
         <button class="btn" id="sec-reload">Aktualisieren</button></div>

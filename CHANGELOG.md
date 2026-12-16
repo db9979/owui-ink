@@ -2,7 +2,29 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
-## [0.31.0] – 2026-12-16
+## [0.32.0] – 2026-12-16
+
+### Neu
+- **Firmware automatisch:** Die Gitea-CI baut bei jedem Release auch die Geräte-Firmware (`docker/Dockerfile.firmware`)
+  und hängt sie ans Release, mit Secret `OTA_SIGNING_KEY` signiert.
+  - Der Hub holt sie selbst aus dem neuesten Release (kurz nach dem Start und alle 6 Stunden, `OWUI_INK_FIRMWARE_AUTO`)
+    und verteilt sie über `/api/ota/manifest` an die Geräte.
+  - Neue Karte *System → Firmware*: Version im Hub, letzter Abruf, Warnung bei unsignierter Firmware, Stand je Gerät,
+    Knopf *Jetzt holen*.
+- **Web-Flasher:** `flash.html` spielt OWUI Ink per USB auf (Chrome/Edge, Web Serial, esptool-js 0.7.1).
+  - Prüft den Chip (ESP32-S31), liest auf Wunsch vorher den ganzen Speicher als Sicherung aus.
+  - Wahl zwischen *Einstellungen behalten* und *Alles löschen*; Dateien und Offsets aus `/api/flash/manifest`.
+  - Verlinkt unter *Konto → Gerät hinzufügen*, *Ältere Geräte* und *System → Firmware*.
+- **Konten für Admins:** neuer Bereich *Konten* mit allen Personen (Zugang, Geräte, Anmeldungen, letzte Anmeldung),
+  *Abmelden erzwingen* und *Zugang entfernen*.
+- **Protokoll:** *Konten → Protokoll* zeigt `audit.log` mit deutschen Beschriftungen, Namen und Filter. Die Datei rotiert
+  bei 5 MB.
+- **Automatische Sicherung:** täglich nach `/data/backups/` (ohne Bücher, die letzten 7 bleiben;
+  `OWUI_INK_AUTO_BACKUP`, `OWUI_INK_BACKUP_BOOKS`, `OWUI_INK_BACKUP_KEEP`). Download unter *System → Sicherung*,
+  Fehler unter *System → Zustand*.
+
+### Behoben
+- Doppelte Überschrift 0.31.0 im CHANGELOG.
 
 ## [0.31.0] – 2026-12-16
 

@@ -34,6 +34,7 @@ PAIR_POLL_MIN_S = 2            # Gerät fragt höchstens so oft nach
 APPROVE_MAX_FAILS = 10         # falsche Codes je Sitzung im Zeitfenster
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # ohne 0/O, 1/I
 REFRESH_BEFORE_S = 5 * 86400   # Anmelde-Token: so lange vor Ablauf um neue Anmeldung bitten
+AUDIT_MAX_BYTES = 5 * 1024 * 1024   # audit.log rotiert nach audit.log.1
 
 
 def _hash(s: str) -> str:
@@ -150,8 +151,36 @@ class Accounts:
         """Protokoll: wer hat wann gekoppelt, entkoppelt, sich angemeldet (ohne Geheimnisse)."""
         line = json.dumps({"at": int(time.time()), "what": what, **kw}, ensure_ascii=False)
         self.dir.mkdir(parents=True, exist_ok=True)
+        try:
+            if self.audit_file.stat().st_size > AUDIT_MAX_BYTES:   # rotieren: eine alte Datei bleibt
+                self.audit_file.replace(self.audit_file.with_name("audit.log.1"))
+        except OSError:
+            pass
         with open(self.audit_file, "a") as f:
             f.write(line + "\n")
+
+    def read_audit(self, limit: int = 100, q: str = "") -> list[dict]:
+        """Neueste Einträge zuerst (aktuelle und rotierte Datei), höchstens 500; q filtert im Rohtext."""
+        limit = max(1, min(int(limit), 500))
+        q = q.strip().lower()
+        out: list[dict] = []
+        for f in (self.audit_file, self.audit_file.with_name("audit.log.1")):
+            try:
+                lines = f.read_text(errors="replace").splitlines()
+            except OSError:
+                continue
+            for line in reversed(lines):
+                if q and q not in line.lower():
+                    continue
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(e, dict):
+                    out.append(e)
+                    if len(out) >= limit:
+                        return out
+        return out
 
     # ------------------------------------------------------------ Nutzer
     def users(self) -> dict:
@@ -177,7 +206,11 @@ class Accounts:
 
     def list_users(self) -> list[dict]:
         """Für Admins: alle Konten, die sich schon einmal im Hub angemeldet haben (ohne Geheimnisse)."""
-        out = [{**self.public_user(uid), "last_login": int(u.get("last_login") or 0)} for uid, u in self.users().items()]
+        sess: dict[str, int] = {}
+        for v in self._sessions().values():
+            sess[v.get("user", "")] = sess.get(v.get("user", ""), 0) + 1
+        out = [{**self.public_user(uid), "last_login": int(u.get("last_login") or 0), "sessions": sess.get(uid, 0)}
+               for uid, u in self.users().items()]
         return sorted(out, key=lambda x: (x["name"] or x["email"]).lower())
 
     def mark_access_bad(self, uid: str, why: str) -> bool:
@@ -343,6 +376,17 @@ class Accounts:
             self.audit("sessions-ended", user=uid, count=len(drop))
         return len(drop)
 
+    def end_all_sessions(self, uid: str, by: str) -> int:
+        """Admin: alle Anmeldungen einer Person beenden (z. B. verlorenes Telefon)."""
+        s = self._sessions()
+        drop = [k for k, v in s.items() if v.get("user") == uid]
+        for k in drop:
+            s.pop(k)
+        if drop:
+            _write(self.sessions_file, s)
+        self.audit("sessions-ended", user=uid, count=len(drop), by=by)
+        return len(drop)
+
     def session_jwt(self, sid: str) -> str:
         e = self._sessions().get(_hash(sid)) or {}
         return self.unseal(e.get("jwt", "")) if e.get("jwt") else ""
@@ -425,9 +469,9 @@ class Accounts:
         if jwt:
             self._save_user(uid, {"cred": self.seal(jwt), "cred_exp": _jwt_exp(jwt), "cred_bad": 0, "cred_bad_why": ""})
 
-    def drop_access(self, uid: str) -> None:
+    def drop_access(self, uid: str, by: str = "") -> None:
         self._save_user(uid, {"cred": "", "cred_kind": None, "cred_exp": 0, "cred_bad": 0, "cred_bad_why": ""})
-        self.audit("access-removed", user=uid)
+        self.audit("access-removed", user=uid, **({"by": by} if by else {}))
 
     # ------------------------------------------------------------ Kopplung per Code (Gerät zeigt, Nutzer bestätigt)
     def pair_start(self, name: str, ip: str) -> dict:

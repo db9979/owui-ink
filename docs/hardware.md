@@ -20,9 +20,16 @@ App-Skelett `plus-app-base` (`tools/firmware-pocket-skill/…/assets/plus-app-ba
 
 ## Inbetriebnahme – Prüfliste für den ersten Start
 
-1. **Original sichern:** `esptool.py --chip esp32s31 read_flash 0 ALL original.bin` (16 MB). Ohne Sicherung nicht
-   flashen.
-2. Flashen: `docker compose run --rm build`, dann `idf.py -p /dev/ttyACM0 flash monitor`.
+1. **Flashen mit dem Web-Flasher** (einfachster Weg): im Hub *Konto → Gerät hinzufügen → Per USB flashen* oder
+   *System → Firmware → Web-Flasher* (`flash.html`). Geht in Chrome oder Edge am Computer über https, ohne weitere
+   Programme. Die Seite nimmt die Firmware, die der Hub aus dem Release geholt hat, prüft, dass ein ESP32-S31
+   antwortet, und liest auf Wunsch vorher den ganzen Speicher (16 MB) als `original-<MAC>.bin` aus. **Beim ersten Mal
+   die Sicherung anhaken und „Alles löschen“ wählen.** Erkennt der Browser das Gerät nicht: BOOT halten, RESET
+   drücken, BOOT loslassen.
+   Von Hand geht es weiter so: Original mit `esptool.py --chip esp32s31 read_flash 0 ALL original.bin` sichern, dann
+   `docker compose run --rm build` und `idf.py -p /dev/ttyACM0 flash monitor`.
+   Zurück zur Hersteller-Firmware: `esptool.py --chip esp32s31 write_flash 0 original-<MAC>.bin`.
+2. Log ansehen (nur von Hand, `idf.py monitor`) oder am Gerät prüfen.
 3. Log prüfen: PSRAM erkannt (32 MB), `plus_hal` initialisiert, keine Meldung „Hardware nicht bereit“.
 4. **Display:** Der Einrichtungsbildschirm mit QR-Code erscheint aufrecht und scharf. Falls gespiegelt oder
    verdreht: die Umrechnung in `PlusBoard::Flush` anpassen (logisch (x,y) → physisch (y, 683−x)).

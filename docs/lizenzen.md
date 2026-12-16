@@ -19,6 +19,7 @@
 - **Inter** (SIL Open Font License 1.1, The Inter Project Authors): Teilmenge (Latin, Latin-1, Satzzeichen, Pfeile und einige Symbole) in `firmware/components/ui/assets/fonts/`, Lizenz in `OFL.txt`. Die Teilmenge ist eine nach OFL erlaubte Abwandlung und trägt weiter den Namen nur intern. Dieselben Dateien liefert der Hub für seine Weboberfläche aus (`hub/app/static/fonts/`, mit `OFL.txt`).
 - **Noto Emoji** (SIL Open Font License 1.1, Google): einfarbige Emoji-Schrift als Rückfall für Zeichen, die Inter nicht hat. Statische Regular-Instanz als Teilmenge in `firmware/components/ui/assets/fonts/NotoEmoji-Subset.ttf`, erzeugt mit `tools/make_emoji_font.py`; Lizenz ebenfalls in `OFL.txt` (gleiche Lizenz).
 - **qrcode-generator** 1.4.4 (MIT, Kazuhiko Arase): unverändert in `hub/app/static/vendor/qrcode.js` mit Lizenzkopf. Erzeugt im Browser den QR-Code zur Foto-Seite; kein Netzzugriff.
+- **esptool-js** 0.7.1 (Apache-2.0, Espressif Systems): unverändert als ESM-Bundle in `hub/app/static/vendor/esptool.js`, Lizenztext in `vendor/esptool.LICENSE`. Der Web-Flasher (`flash.html`) spricht damit per Web Serial mit dem Bootloader des ESP32-S31; kein Netzzugriff.
 - **Emscripten** (MIT/UIUC): erzeugt WebAssembly und Laufzeit-JavaScript des virtuellen Geräts; die Laufzeit steht unter derselben Lizenz.
 - **opencode** (MIT, Anomaly/SST): Coding-Agent im Werkstatt-Container, per npm in fester Version installiert, nicht im Repo.
 - **Playwright** und Chromium (Apache-2.0 bzw. BSD-3-Clause): E2E-Prüfung im Werkstatt-Container und in der CI, nicht im Repo.
