@@ -2,6 +2,13 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.32.2] – 2026-12-16
+
+### Geändert
+- Öffentlicher Update-Schlüssel in `firmware/ota_signing_key.pub` eingetragen: Die Firmware prüft ab jetzt die Signatur
+  jedes Updates übers Netz. Die CI signiert die Firmware mit dem Secret `OTA_SIGNING_KEY`. Geräte einmal per
+  Web-Flasher flashen, danach kommen Updates von selbst.
+
 ## [0.32.1] – 2026-12-16
 
 ### Geändert

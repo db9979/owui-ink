@@ -2,3 +2,4 @@
 # Erzeugen: python3 tools/ota/ota_sign.py keygen --out ~/.owui-ink/ota_signing_key
 # Ohne Schlüssel installiert das Gerät keine Updates aus dem Netz (sicherer Standard).
 # Siehe docs/updates.md.
+02eae287a247c91257abea76351f9044cc8f3e293e9a48bc002cfff1f0c0d08e
