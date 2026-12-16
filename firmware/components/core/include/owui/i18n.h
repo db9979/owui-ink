@@ -321,6 +321,13 @@ enum class StrId : unsigned {
     SetupApprove,
     SetupCodeExpired,
     SetupNeedCode,
+    UpdateRow,
+    UpdateInstall,
+    UpdateInstalling,
+    ToastUpdateAvailable,
+    ToastUpdateStart,
+    ToastUpdateFailed,
+    BatteryLow,
     Count  // muss letzter Eintrag bleiben
 };
 

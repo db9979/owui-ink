@@ -3,6 +3,7 @@
 // Liest den Zustand aus dem AppController und ruft dessen Aktionen; kennt keine Hardware.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@
 #include "owui/app_controller.h"
 #include "owui/device_settings.h"
 #include "owui/eink_refresh.h"
+#include "owui/firmware_update.h"
 #include "owui/hid_keyboard.h"
 #include "owui/hub_sync.h"
 
@@ -40,6 +42,14 @@ struct DeviceStatus {
     std::string version;       // Firmware-Version (leer = aus dem Build)
 };
 
+// Firmware-Updates übers Netz (nur echtes Gerät). install läuft im Hintergrund und startet bei Erfolg neu;
+// sonst meldet es done(false, Grund) in der UI-Schleife.
+struct Updater {
+    std::string public_key;  // 64 Hex-Zeichen; leer = keine Updates
+    size_t max_size = 0;     // Größe der Update-Partition
+    std::function<void(const OtaManifest&, std::function<void(bool ok, const std::string& why)> done)> install;
+};
+
 class Ui {
 public:
     // planner darf nullptr sein (dann bestimmt der Display-Treiber den Refresh selbst)
@@ -63,6 +73,10 @@ public:
     // 5 Minuten und kurz nach dem Aufwachen. Das virtuelle Gerät gleicht selbst in device.js ab.
     void EnableHubSync(bool on);
     ReportStatus report_status() const;  // Zustand für den Bericht an den Hub
+    // Updates: fragt den Hub kurz nach dem Start und alle 6 Stunden (GET /api/ota/manifest). Ein gültig
+    // signiertes, neueres Update steht unter Einstellungen → Update; am Strom und in Ruhe installiert es sich selbst.
+    void SetUpdater(Updater u);
+    std::string update_offer() const;  // angebotene Version (leer = keine)
 
     // Für Simulator und Tests
     int page() const;

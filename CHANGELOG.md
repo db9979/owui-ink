@@ -2,6 +2,18 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.33.0] – 2026-12-16
+
+### Neu
+- **Updates übers Netz am Gerät:** Bisher konnte das Gerät Updates zwar prüfen und installieren, fragte aber nie
+  danach – der Linker warf die Installation samt eingebautem Schlüssel weg. Jetzt fragt es den Hub zwei Minuten nach dem
+  Start und alle 6 Stunden (`/api/ota/manifest`).
+  - Ein neueres, gültig signiertes Update steht unter *Einstellungen → Update x.y.z → Installieren*.
+  - Am Strom und in Ruhe installiert es sich von selbst; von Hand ohne Strom erst ab 30 % Akku.
+  - Fehlschläge werden gemeldet und nicht von selbst wiederholt.
+  - Installation in einer eigenen Task, danach Neustart und Probelauf mit Rückfall wie bisher.
+- Kern: `EvaluateOtaManifest` und `OtaPolicy` (Tests), Simulator-Szene `81y_update_angeboten` mit Ablauf-Prüfung.
+
 ## [0.32.3] – 2026-12-16
 
 ### Behoben

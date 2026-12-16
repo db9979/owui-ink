@@ -317,6 +317,10 @@ void Ui::Impl::BuildSettings() {
         lv_obj_t* v = Label(r, ver.empty() ? "–" : ver, F().body, Muted());
         lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
     }
+    if (ota_offer)  // neueres, gültig signiertes Update vom Hub
+        Link(list.obj, std::string(Tr(StrId::UpdateRow)) + " " + ota_offer->version,
+             Tr(ota_installing ? StrId::UpdateInstalling : StrId::UpdateInstall),
+             [this] { StartUpdate(true); });
     lv_obj_t* btns = Box(list.obj);
     lv_obj_set_size(btns, lv_pct(100), kCtlH + 48);
     lv_obj_set_style_pad_top(btns, 28, 0);

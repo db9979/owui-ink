@@ -33,6 +33,11 @@ Ui::Ui(AppController& app, lv_display_t* disp, RefreshPlanner* planner)
 const DeviceSettings& Ui::settings() const { return impl_->ds; }
 bool Ui::quick_open() const { return impl_->quick != nullptr; }
 
+void Ui::SetUpdater(Updater u) {
+    impl_->updater = std::move(u);
+    impl_->ota_due = -1;
+}
+std::string Ui::update_offer() const { return impl_->ota_offer ? impl_->ota_offer->version : std::string(); }
 void Ui::EnableHubSync(bool on) {
     impl_->hub_sync_on = on;
     impl_->hub_sync_due = -1;
@@ -124,6 +129,7 @@ void Ui::Tick(int64_t now_ms) {
     Impl& m = *impl_;
     m.now = now_ms;
     m.TickHubSync();
+    m.TickOta();
     if (!m.ticked) {  // Leerlauf zählt ab dem ersten Takt, nicht ab Uhrzeit 0
         m.ticked = true;
         m.power.Activity(now_ms);

@@ -8,6 +8,10 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_crt_bundle.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "main_queue.h"
 
 namespace owui::esp {
 namespace {
@@ -96,6 +100,42 @@ OtaInstallResult OtaInstall(const std::string& base_url, const OtaManifest& m, O
     esp_http_client_cleanup(http);
     ESP_LOGI(TAG, "Update %s: %s", m.version.c_str(), ToString(result));
     return result;
+}
+
+namespace {
+struct InstallJob {
+    std::string base_url;
+    OtaManifest m;
+    std::function<void(bool, const std::string&)> done;
+};
+
+void InstallTask(void* arg) {
+    auto* job = static_cast<InstallJob*>(arg);
+    OtaCheck check = OtaCheck::Ok;
+    OtaInstallResult r = OtaInstall(job->base_url, job->m, &check);
+    if (r == OtaInstallResult::Ok) {
+        ESP_LOGI(TAG, "Update %s installiert – Neustart", job->m.version.c_str());
+        vTaskDelay(pdMS_TO_TICKS(500));
+        esp_restart();
+    }
+    std::string why = r == OtaInstallResult::Rejected ? ToString(check) : ToString(r);
+    ESP_LOGW(TAG, "Update %s fehlgeschlagen: %s", job->m.version.c_str(), why.c_str());
+    auto done = std::move(job->done);
+    delete job;
+    PostToMain([done, why] { if (done) done(false, why); });
+    vTaskDelete(nullptr);
+}
+}  // namespace
+
+void OtaInstallAsync(const std::string& base_url, const OtaManifest& m,
+                     std::function<void(bool ok, const std::string& why)> done) {
+    auto* job = new InstallJob{base_url, m, std::move(done)};
+    // TLS und Flash-Schreiben brauchen Stack; eigene Task, damit die Oberfläche weiterläuft
+    if (xTaskCreate(InstallTask, "owui-ota", 8192, job, 5, nullptr) != pdPASS) {
+        auto d = std::move(job->done);
+        delete job;
+        if (d) d(false, "task");
+    }
 }
 
 }  // namespace owui::esp

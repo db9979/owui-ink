@@ -225,6 +225,15 @@ OtaCheck CheckOtaManifest(const OtaManifest& m, std::string_view current_version
     return OtaCheck::Ok;
 }
 
+OtaCheck EvaluateOtaManifest(std::string_view json, std::string_view current_version, std::string_view public_key_hex,
+                             size_t max_size, OtaManifest* out) {
+    auto m = ParseOtaManifest(json);
+    if (!m) return OtaCheck::BadManifest;
+    OtaCheck c = CheckOtaManifest(*m, current_version, public_key_hex, max_size);
+    if (c == OtaCheck::Ok && out) *out = std::move(*m);
+    return c;
+}
+
 bool OtaImageVerifier::Feed(const void* data, size_t len) {
     if (got_ + len > size_) return false;
     got_ += len;

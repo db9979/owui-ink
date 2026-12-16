@@ -109,6 +109,59 @@ void Ui::Impl::MoveToHubIfAsked(const std::string& body) {
     app.platform().system.Restart();
 }
 
+// ---------------------------------------------------------------- Firmware-Updates übers Netz
+void Ui::Impl::TickOta() {
+    if (!updater.install || updater.public_key.empty() || ota_busy || ota_installing) return;
+    if (!app.has_hub() || app.link() == NetLink::None || screen == Screen::Setup) return;
+    if (ota_due < 0) ota_due = now + OtaPolicy::kFirstCheckMs;
+    if (now >= ota_due) {
+        ota_due = now + OtaPolicy::kCheckEveryMs;
+        ota_busy = true;
+        app.HubCall("GET", "/api/ota/manifest", {}, [this](int st, std::string& body) {
+            ota_busy = false;
+            if (st == 0) { ota_due = now + OtaPolicy::kRetryMs; return; }   // Netz weg
+            OtaManifest m;
+            OtaCheck c = st == 200 ? EvaluateOtaManifest(body, OWUI_VERSION, updater.public_key, updater.max_size, &m)
+                                   : OtaCheck::BadManifest;
+            bool fresh = c == OtaCheck::Ok && (!ota_offer || ota_offer->version != m.version);
+            if (c == OtaCheck::Ok) ota_offer = std::move(m);
+            else ota_offer.reset();   // z. B. schon aktuell, oder der Hub hat nichts Gültiges
+            if (fresh) {
+                ShowToast(std::string(Tr(StrId::ToastUpdateAvailable)) + " " + ota_offer->version);
+                if (screen == Screen::Settings) Rebuild();
+            }
+        });
+        return;
+    }
+    // Von selbst: am Strom und in Ruhe (Start, Dock, Mitteilungen, Standby), höchstens einmal je Version
+    if (!ota_offer) return;
+    bool calm = screen == Screen::Dock || screen == Screen::Conversation || screen == Screen::Inbox || screen == Screen::Sleep;
+    bool idle = calm && !quick && app.state() == ConvState::Idle && !app.dictating() && !app.hands_free() &&
+                !app.reading_aloud() && app.queued_questions().empty();
+    if (OtaPolicy::AutoInstall(dev.docked || dev.charging, idle, ota_failed_version == ota_offer->version))
+        StartUpdate(false);
+}
+
+void Ui::Impl::StartUpdate(bool manual) {
+    if (!ota_offer || ota_installing || !updater.install) return;
+    if (manual && !OtaPolicy::ManualAllowed(dev.docked || dev.charging, dev.battery)) {
+        ShowToast(std::string(Tr(StrId::ToastUpdateFailed)) + " " + Tr(StrId::BatteryLow));
+        return;
+    }
+    ota_installing = true;
+    ShowToast(Tr(StrId::ToastUpdateStart));
+    if (screen == Screen::Settings) Rebuild();
+    std::string version = ota_offer->version;
+    updater.install(*ota_offer, [this, version](bool ok, const std::string& why) {
+        ota_installing = false;   // bei Erfolg startet das Gerät neu, hier kommt nur der Fehlschlag an
+        if (ok) return;
+        ota_failed_version = version;
+        ota_due = now + OtaPolicy::kRetryMs;
+        ShowToast(std::string(Tr(StrId::ToastUpdateFailed)) + " " + why);
+        if (screen == Screen::Settings) Rebuild();
+    });
+}
+
 // Bild des aktuellen Bildschirms an den Hub (nur auf Anforderung aus dem Hub)
 void Ui::Impl::SendSnapshot() {
     lv_draw_buf_t* buf = lv_display_get_buf_active(disp);

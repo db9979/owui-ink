@@ -321,6 +321,13 @@ constexpr const char* kDe[kN] = {
     "Im Hub unter „Konto“ diesen Code eingeben:",
     "Der Code ist abgelaufen. Bitte neu starten.",
     "Dieser Hub braucht einen Kopplungscode.",
+    "Update",
+    "Installieren",
+    "Wird installiert …",
+    "Update verfügbar:",
+    "Update wird installiert – nicht ausschalten",
+    "Update fehlgeschlagen:",
+    "Akku zu schwach, bitte anschließen",
 };
 
 constexpr const char* kEn[kN] = {
@@ -636,6 +643,13 @@ constexpr const char* kEn[kN] = {
     "Enter this code in the hub under “Account”:",
     "The code has expired. Please start again.",
     "This hub needs a pairing code.",
+    "Update",
+    "Install",
+    "Installing …",
+    "Update available:",
+    "Installing update – do not switch off",
+    "Update failed:",
+    "battery too low, please plug in",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

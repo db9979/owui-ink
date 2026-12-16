@@ -4,6 +4,20 @@ Das Gerät holt neue Firmware vom Hub (`GET /api/ota/manifest`, danach das Image
 mit **deinem** privaten Schlüssel signiert sind. Wer den Hub oder das Netz übernimmt, kann dir also keine
 fremde Firmware unterschieben.
 
+## Wie das Gerät Updates holt
+
+Ab 0.33 fragt das Gerät den Hub zwei Minuten nach dem Start und danach alle 6 Stunden nach `/api/ota/manifest`
+(nur mit eingebautem Schlüssel, siehe unten). Ist dort eine neuere, gültig signierte Version:
+
+- erscheint kurz „Update verfügbar: x.y.z“, und unter **Einstellungen → Update x.y.z** steht *Installieren*;
+- am Strom (Dock oder Ladekabel) und in Ruhe (Start, Dock, Mitteilungen oder Standby, kein Gespräch) installiert es
+  sich von selbst;
+- von Hand geht es ohne Strom erst ab 30 % Akku.
+
+Das Gerät lädt das Image, prüft Größe und SHA-256 beim Schreiben, startet neu und läuft dann auf Probe (Rückfall
+unten). Schlägt ein Update fehl, meldet das Gerät den Grund und versucht dieselbe Version nicht mehr von selbst; von
+Hand geht es weiter.
+
 ## Was das Gerät prüft
 
 | Prüfung | Ergebnis bei Fehler |

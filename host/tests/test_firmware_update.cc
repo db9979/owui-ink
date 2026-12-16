@@ -87,6 +87,32 @@ static void TestManifestCheck() {
     CHECK(!ParseOtaManifest(R"({"version":"1"})").has_value());
 }
 
+static void TestEvaluateAndPolicy() {
+    const size_t kMax = 0x500000;
+    std::string json = std::string(R"({"version":"0.12.0","url":"/api/ota/firmware/0.12.0/owui-ink.bin","size":1900,"sha256":")") +
+                       kSha + R"(","signature":")" + kSig + R"(","signed":true,"notes":"Neu"})";
+    OtaManifest m;
+    CHECK(EvaluateOtaManifest(json, "0.11.0", kPub, kMax, &m) == OtaCheck::Ok);
+    CHECK_EQ(m.version, std::string("0.12.0"));
+    CHECK_EQ(m.notes, std::string("Neu"));
+    OtaManifest none;
+    CHECK(EvaluateOtaManifest(json, "0.12.0", kPub, kMax, &none) == OtaCheck::NotNewer);
+    CHECK(none.version.empty());                                                     // nur bei Ok gefüllt
+    CHECK(EvaluateOtaManifest(json, "0.11.0", "", kMax, &none) == OtaCheck::NoKey);
+    CHECK(EvaluateOtaManifest("", "0.11.0", kPub, kMax, &none) == OtaCheck::BadManifest);
+    CHECK(EvaluateOtaManifest(R"({"detail":"Keine Firmware gefunden"})", "0.11.0", kPub, kMax, &none) == OtaCheck::BadManifest);
+    CHECK(EvaluateOtaManifest(json, "0.11.0", kPub, kMax, nullptr) == OtaCheck::Ok);
+    // von selbst nur am Strom, in Ruhe und nicht nach einem Fehlschlag
+    CHECK(OtaPolicy::AutoInstall(true, true, false));
+    CHECK(!OtaPolicy::AutoInstall(false, true, false));
+    CHECK(!OtaPolicy::AutoInstall(true, false, false));
+    CHECK(!OtaPolicy::AutoInstall(true, true, true));
+    CHECK(OtaPolicy::ManualAllowed(false, 50));
+    CHECK(!OtaPolicy::ManualAllowed(false, 10));
+    CHECK(OtaPolicy::ManualAllowed(true, 5));
+    CHECK(OtaPolicy::ManualAllowed(false, -1));
+}
+
 static void TestImageVerifier() {
     OtaManifest m = Manifest();
     std::string img = Image();
@@ -137,6 +163,7 @@ static void TestBootHealth() {
 }
 
 int main() {
+    TestEvaluateAndPolicy();
     TestSha256();
     TestVersions();
     TestManifestCheck();

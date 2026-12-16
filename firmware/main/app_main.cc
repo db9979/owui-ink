@@ -8,6 +8,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_ota_ops.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
 #include "esp_system.h"
@@ -153,6 +154,16 @@ extern "C" void app_main(void) {
         };
         wifi.Connect(owui::LoadWifi(storage));
         ui.EnableHubSync(true);  // Einstellungen, Schnellstart und Bericht mit dem Hub abgleichen
+        // Updates übers Netz: nur mit eingebautem Schlüssel (firmware/ota_signing_key.pub)
+        owui::ui::Updater upd;
+        upd.public_key = owui::esp::OtaPublicKey();
+        const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+        upd.max_size = next ? next->size : 0;
+        upd.install = [](const owui::OtaManifest& m, std::function<void(bool, const std::string&)> done) {
+            owui::esp::OtaInstallAsync(app.config().hub_url, m, std::move(done));
+        };
+        if (upd.public_key.empty()) ESP_LOGW(TAG, "Kein OTA-Schlüssel eingebaut – keine Updates übers Netz");
+        ui.SetUpdater(std::move(upd));
         ui.SetDeviceStatus(status);
         ui.Show(owui::ui::Screen::Conversation);
     } else {

@@ -240,6 +240,14 @@ struct Ui::Impl {
     void SetSettingsFromHub(const DeviceSettings& s);
     void SendSnapshot();
     void MoveToHubIfAsked(const std::string& body);
+    // Firmware-Updates (ui_hubsync.cc)
+    Updater updater;
+    std::optional<OtaManifest> ota_offer;
+    bool ota_busy = false, ota_installing = false;
+    int64_t ota_due = -1;            // -1 = noch nicht geplant
+    std::string ota_failed_version;  // nach Fehlschlag nicht von selbst wieder versuchen
+    void TickOta();
+    void StartUpdate(bool manual);
     void KeyShort(Key k);
     void KeyLong(Key k);
     void Rebuild();  // gleiche Seite neu, Blätterstand bleibt

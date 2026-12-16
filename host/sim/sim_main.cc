@@ -1097,6 +1097,63 @@ int main(int argc, char** argv) {
             Pump(100);
             std::printf("Hub-Abgleich-Test: %s\n", "OK");
         }
+        // Firmware-Update übers Netz: Hub bietet ein signiertes Update an (Testschlüssel aus test_firmware_update.cc)
+        {
+            const char* kPub = "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8";
+            std::string manifest = R"({"version":"99.0.0","url":"/api/ota/firmware/99.0.0/owui-ink.bin","size":1900,)"
+                R"("sha256":"20a2285d4ef4c171f6b285d82866b616b4d3a4c4e3f4372e96bc2d73d0fff7d3","signature":)"
+                R"("LlWH9imVLnOSPC0/7QmDPfsSWOVcyVGF5nMWi3go87AS+bO97K4jFvdvg2+xtZvj+WQ+Xl3gnuQmBp4yD5jADA==","signed":true})";
+            int installs = 0;
+            std::function<void(bool, const std::string&)> pending;
+            ui::Updater upd;
+            upd.public_key = kPub;
+            upd.max_size = 0x500000;
+            upd.install = [&](const OtaManifest& m, std::function<void(bool, const std::string&)> done) {
+                ++installs;
+                expect(m.version == "99.0.0", "installiert die angebotene Version");
+                pending = std::move(done);
+            };
+            ui::DeviceStatus battery;
+            battery.battery = 80;
+            s.ui->SetDeviceStatus(battery);
+            s.ui->Show(ui::Screen::Settings);
+            s.ui->SetUpdater(upd);
+            Pump(30);
+            expect(!s.f.http.Find("/api/ota/manifest"), "nicht sofort nach dem Start nach Updates fragen");
+            g_ms += 125000;
+            Pump(30);
+            auto* om = s.f.http.Find("/api/ota/manifest");
+            expect(om != nullptr, "nach zwei Minuten fragt das Gerät den Hub nach Updates");
+            if (om) s.f.http.Respond(om->id, 200, "application/json", {manifest});
+            Pump(100);
+            expect(s.ui->update_offer() == "99.0.0", "gültig signiertes Update wird angeboten");
+            lv_area_t a;
+            std::string row = std::string(Tr(StrId::UpdateRow)) + " 99.0.0";
+            expect(FindLabel(lv_screen_active(), row.c_str(), a), "Einstellungen zeigen „Update 99.0.0“");
+            expect(installs == 0, "ohne Strom installiert es sich nicht von selbst");
+            // Liste bis zur Update-Zeile blättern und von Hand installieren
+            for (int i = 0; i < 6 && a.y1 > H - 120; ++i) { s.ui->OnKey(ui::Key::Next, true); s.ui->OnKey(ui::Key::Next, false); Pump(60); FindLabel(lv_screen_active(), row.c_str(), a); }
+            Shot("81y_update_angeboten", "Einstellungen: Update 99.0.0 vom Hub angeboten");
+            Tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+            Pump(60);
+            expect(installs == 1, "Tippen auf „Installieren“ startet das Update");
+            if (pending) pending(false, "network");
+            Pump(60);
+            expect(s.ui->update_offer() == "99.0.0", "nach dem Fehlschlag bleibt das Angebot stehen");
+            // am Strom von selbst – aber nicht noch einmal dieselbe Version nach einem Fehlschlag
+            ui::DeviceStatus docked = battery;
+            docked.docked = true;
+            s.ui->SetDeviceStatus(docked);
+            s.ui->Show(ui::Screen::Conversation);
+            Pump(100);
+            expect(installs == 1, "nach einem Fehlschlag nicht von selbst wiederholen");
+            // keine Updates ohne Schlüssel; älteres Angebot verschwindet
+            ui::Updater none;
+            s.ui->SetUpdater(none);
+            s.ui->SetDeviceStatus(battery);
+            Pump(30);
+            std::printf("Update-Test: %s\n", "OK");
+        }
         // Ordner: oben Ordner, darunter lose Bücher; Ordner öffnen, „Schließen“ geht eine Ebene hoch
         s.ui->Show(ui::Screen::Library);
         if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {R"({"books":[

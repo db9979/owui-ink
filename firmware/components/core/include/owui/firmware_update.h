@@ -58,6 +58,23 @@ const char* ToString(OtaCheck c);
 OtaCheck CheckOtaManifest(const OtaManifest& m, std::string_view current_version, std::string_view public_key_hex,
                           size_t max_size);
 
+// Antwort von GET /api/ota/manifest bewerten. Ok: out ist das angebotene Update.
+// Kaputte oder fehlende Antwort: BadManifest.
+OtaCheck EvaluateOtaManifest(std::string_view json, std::string_view current_version, std::string_view public_key_hex,
+                             size_t max_size, OtaManifest* out);
+
+// Wann das Gerät nach Updates fragt und wann es ein angebotenes Update von selbst installiert
+struct OtaPolicy {
+    static constexpr int64_t kFirstCheckMs = 2 * 60 * 1000;      // nach dem Start (erst Netz und Hub)
+    static constexpr int64_t kCheckEveryMs = 6 * 3600 * 1000LL;  // danach alle 6 Stunden
+    static constexpr int64_t kRetryMs = 30 * 60 * 1000;          // nach einem Fehlschlag
+    static constexpr int kMinBattery = 30;                       // ohne Strom: so viel Akku mindestens
+    // Von selbst nur in Ruhe: am Strom (Dock oder Ladekabel), nichts los, kein Fehlschlag mit dieser Version
+    static bool AutoInstall(bool on_power, bool idle, bool failed_before) { return on_power && idle && !failed_before; }
+    // Von Hand: nicht bei fast leerem Akku (Abbruch mitten im Schreiben schadet nicht, kostet aber den Versuch)
+    static bool ManualAllowed(bool on_power, int battery) { return on_power || battery < 0 || battery >= kMinBattery; }
+};
+
 // Prüft das Image beim Herunterladen, Block für Block
 class OtaImageVerifier {
 public:
