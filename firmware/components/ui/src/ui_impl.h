@@ -239,6 +239,7 @@ struct Ui::Impl {
     ReportStatus CurrentStatus() const;
     void SetSettingsFromHub(const DeviceSettings& s);
     void SendSnapshot();
+    void MoveToHubIfAsked(const std::string& body);
     void KeyShort(Key k);
     void KeyLong(Key k);
     void Rebuild();  // gleiche Seite neu, Blätterstand bleibt

@@ -37,16 +37,18 @@ function toast(msg, err) {
 }
 // Dialog statt confirm()/prompt(): ask({title, text, ok, danger, input}) → true/Text oder false
 // line: einzeilige Eingabe {placeholder, value, list} – liefert den Text (auch leer) oder false bei Abbruch
-function ask({title, text = '', ok = 'OK', danger = false, input = null, line = null}) {
+function ask({title, text = '', ok = 'OK', danger = false, input = null, line = null, choose = null}) {
   const d = $('dlg');
   $('dlg-t').textContent = title; $('dlg-p').textContent = text;
   $('dlg-ok').textContent = ok; $('dlg-ok').className = 'btn primary' + (danger ? ' danger' : '');
   const inp = $('dlg-in'); inp.hidden = input == null; inp.value = ''; inp.placeholder = input || '';
   const ln = $('dlg-line'); ln.hidden = !line; ln.value = (line && line.value) || ''; ln.placeholder = (line && line.placeholder) || '';
   $('dlg-list').replaceChildren(...((line && line.list) || []).map((v) => h('option', {value: v})));
+  const sel = $('dlg-sel'); sel.hidden = !choose;   // Auswahl aus einer Liste: [{value, label}]
+  sel.replaceChildren(...(choose || []).map((o) => new Option(o.label, o.value)));
   return new Promise((res) => {
-    d.onclose = () => res(d.returnValue !== 'ok' ? false : line ? ln.value.trim() : input == null ? true : inp.value.trim() || false);
-    d.returnValue = ''; d.showModal(); (line ? ln : input == null ? $('dlg-ok') : inp).focus();
+    d.onclose = () => res(d.returnValue !== 'ok' ? false : choose ? sel.value : line ? ln.value.trim() : input == null ? true : inp.value.trim() || false);
+    d.returnValue = ''; d.showModal(); (choose ? sel : line ? ln : input == null ? $('dlg-ok') : inp).focus();
     if (line) ln.select();
   });
 }
@@ -544,12 +546,26 @@ async function pload() {
     for (const dev of d.devices)
       box.append(h('div', {class: 'item'},
         h('div', {class: 'main'}, h('div', {class: 'title', text: dev.name}), h('div', {class: 'meta', text: 'gekoppelt ' + new Date(dev.created * 1000).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'})})),
+        d.accounts && h('button', {class: 'btn sm', text: 'Konto zuordnen', onclick: () => padopt(dev)}),
         h('button', {class: 'btn sm danger', text: 'Entfernen', onclick: async () => {
           if (!await ask({title: 'Gerät entfernen?', text: '„' + dev.name + '“ kommt dann nicht mehr an Bücher, Fotos und Einstellungen im Hub.', ok: 'Entfernen', danger: true})) return;
           await api('/api/pair/devices/' + dev.id, {method: 'DELETE'}).catch((e) => toast(e.message, true)); pload();
         }})));
     if (!d.devices.length) box.append(h('div', {class: 'empty'}, d.accounts ? 'Keine älteren Geräte.' : 'Noch kein Gerät gekoppelt.'));
   } catch (e) { $('pmsg').textContent = 'Kopplung nicht erreichbar.'; }
+}
+// Älteres Gerät einem Konto zuordnen: es stellt beim nächsten Abgleich auf den Hub-Zugang dieser Person um
+async function padopt(dev) {
+  let users;
+  try { users = (await api('/api/accounts')).users; } catch (e) { toast(e.message, true); return; }
+  if (!users.length) { toast('Noch kein Konto im Hub – die Person muss sich zuerst einmal anmelden.', true); return; }
+  const uid = await ask({title: '„' + dev.name + '“ einem Konto zuordnen', ok: 'Zuordnen',
+    text: 'Das Gerät nutzt danach den OpenWebUI-Zugang dieser Person und sieht ihre Chats und Mitteilungen. Beim nächsten Abgleich (wach, im WLAN) stellt es um und startet einmal neu; den Schlüssel des Hubs vergisst es dabei.',
+    choose: users.map((u) => ({value: u.id, label: (u.name || u.email) + ' · ' + u.email + (u.access ? '' : ' · noch kein Zugang')}))});
+  if (!uid) return;
+  try { await api('/api/devices/' + dev.id + '/owner', {method: 'POST', body: {user: uid}}); toast('Zugeordnet. Das Gerät stellt beim nächsten Abgleich um.'); }
+  catch (e) { toast(e.message, true); }
+  pload();
 }
 $('pgo').onclick = async () => {
   let d;
@@ -904,7 +920,7 @@ $('wgo').onclick = wsubmit;
 $('wtext').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); wsubmit(); } });
 
 // ---------------------------------------------------------------- Mitteilungen
-const IB_KIND = {automation: 'Automation', channel: 'Kanal', inbox: 'Posteingang'};
+const IB_KIND = {automation: 'Automation', channel: 'Kanal', inbox: 'Posteingang', hub: 'Hub'};
 let ibdata = null;
 async function ibload() {
   try { ibdata = await api('/api/inbox'); } catch (e) { $('ib_state').textContent = e.message; return; }
@@ -955,7 +971,45 @@ loaders.werkstatt = () => {
   else { if (wsel) wclose(); wload(); }
 };
 loaders.einrichtung = () => { pload(); };
-loaders.system = () => { secload(); };
+loaders.system = () => { secload(); cstload(); };
+// ---------------------------------------------------------------- Zustand: OpenWebUI, Hub-Schlüssel, Zugänge der Konten
+async function cstload() {
+  let d;
+  try { d = await api('/api/status'); } catch (e) { $('cst').hidden = true; return; }
+  $('cst').hidden = false;
+  const box = $('cst-list'); box.textContent = '';
+  const row = (title, kind, pill, meta) => box.append(h('div', {class: 'item'},
+    h('div', {class: 'main'}, h('div', {class: 'title', text: title}), meta && h('div', {class: 'meta', text: meta})),
+    h('span', {class: 'pill ' + kind, text: pill})));
+  row('OpenWebUI', d.reachable ? 'ok' : 'err', d.reachable ? 'erreichbar' : 'nicht erreichbar',
+    (d.owui_url || 'OWUI_URL fehlt') + (d.owui_version ? ' · Version ' + d.owui_version : '') + (d.error ? ' · ' + d.error : ''));
+  row('API-Schlüssel des Hubs', d.api_key_valid ? 'ok' : 'warn', d.api_key_valid ? 'gilt' : 'fehlt oder ungültig',
+      d.models != null ? d.models + ' Modelle' : 'OWUI_API_KEY – für ältere Geräte und den Mitteilungs-Feed des Hubs');
+  if (d.accounts) {
+    const a = d.accounts;
+    row('Zugänge der Konten', a.access_bad.length ? 'err' : 'ok', a.access_bad.length ? a.access_bad.length + ' ungültig' : 'in Ordnung',
+      a.with_access + ' von ' + a.users + ' Konten mit Zugang' + (a.access_bad.length ? ' · ungültig: ' + a.access_bad.join(', ') : ''));
+  }
+  if (d.inbox && d.inbox.last_poll)
+    row('Mitteilungen des Hubs', d.inbox.error ? 'warn' : 'ok', d.inbox.error ? 'Fehler' : 'läuft', 'zuletzt abgefragt ' + ago(d.inbox.last_poll) + (d.inbox.error ? ' · ' + d.inbox.error : ''));
+}
+$('cst-reload').onclick = cstload;
+// ---------------------------------------------------------------- Sicherung
+$('bak-books').onchange = () => { $('bak-get').href = 'api/backup?books=' + ($('bak-books').checked ? 1 : 0); };
+$('bak-put').onclick = () => $('bak-file').click();
+$('bak-file').onchange = async () => {
+  const f = $('bak-file').files[0]; $('bak-file').value = '';
+  if (!f) return;
+  if (!await ask({title: 'Sicherung einspielen?', text: 'Dateien aus „' + f.name + '“ ersetzen die gleichnamigen im Hub (Konten, Geräte, Einstellungen, Mitteilungen, Bücher). Was nicht in der Sicherung steckt, bleibt.', ok: 'Einspielen', danger: true})) return;
+  $('bak-msg').textContent = 'Spiele ein …'; $('bak-put').disabled = true;
+  try {
+    const r = await api('/api/backup', {method: 'POST', body: f, headers: {'Content-Type': 'application/zip'}});
+    $('bak-msg').textContent = r.files + ' Dateien eingespielt' + (r.version ? ' (Sicherung von Version ' + r.version + ')' : '') + '.' +
+      (r.access_kept ? '' : ' Die gespeicherten OpenWebUI-Zugänge passen nicht zu diesem Hub: jede Person richtet ihren Zugang unter „Konto“ neu ein.');
+    toast('Sicherung eingespielt.');
+  } catch (e) { $('bak-msg').textContent = e.message; }
+  finally { $('bak-put').disabled = false; }
+};
 // ---------------------------------------------------------------- Gesperrte Adressen (nach Fehlanmeldungen)
 const REASONS = {'Hub-Passwort': 'falsches Hub-Passwort', 'OpenWebUI-Anmeldung': 'falsche Anmeldung', 'Kopplungscode': 'falsche Kopplungscodes', 'MFA-Code': 'falsche Zwei-Faktor-Codes'};
 async function secload() {
@@ -1025,18 +1079,58 @@ function kshow() {
   if (!u.access) setPill($('k-acc-pill'), 'warn', 'fehlt');
   else if (u.access === 'token') setPill($('k-acc-pill'), u.access_renew ? 'warn' : 'ok', u.access_renew ? 'läuft bald ab' : 'Anmeldung bis ' + until);
   else setPill($('k-acc-pill'), 'ok', 'API-Schlüssel');
-  $('k-drop').hidden = !u.access;
+  $('k-drop').hidden = !u.access; $('k-check').hidden = !u.access;
+  if (u.access_bad) setPill($('k-acc-pill'), 'err', 'gilt nicht mehr');
+  const bad = u.access_bad ? 'Dein OpenWebUI-Zugang gilt nicht mehr' + (u.access_bad_why ? ' (' + u.access_bad_why + ')' : '') +
+    '. Deine Geräte erreichen OpenWebUI erst wieder, wenn du ihn hier neu einrichtest.' : '';
+  $('k-bad').hidden = !bad; $('k-bad').textContent = bad;
+  $('o-acc-bad').hidden = !bad; $('o-acc-bad').textContent = bad && bad + ' → Konto';
   const box = $('k-devs'); box.textContent = '';
   for (const dev of ME.devices || [])
     box.append(h('div', {class: 'item'},
       h('div', {class: 'main'}, h('div', {class: 'title', text: dev.name}), h('div', {class: 'meta', text: 'gekoppelt ' + new Date(dev.created * 1000).toLocaleString('de-DE', {dateStyle: 'medium', timeStyle: 'short'})})),
+      h('button', {class: 'btn sm', text: 'Umbenennen', onclick: async () => {
+        const name = await ask({title: 'Gerät umbenennen', ok: 'Speichern', line: {value: dev.name, placeholder: 'z. B. Küche'}});
+        if (!name || name === dev.name) return;
+        await api('/api/devices/' + dev.id, {method: 'PATCH', body: {name}}).then(() => toast('Umbenannt.'), (e) => toast(e.message, true)); kload();
+      }}),
       h('button', {class: 'btn sm danger', text: 'Entfernen', onclick: async () => {
         if (!await ask({title: 'Gerät entfernen?', text: '„' + dev.name + '“ kommt dann sofort nicht mehr an OpenWebUI, Bücher und Einstellungen. Zum erneuten Koppeln am Gerät wieder „Mit Hub koppeln“ wählen.', ok: 'Entfernen', danger: true})) return;
         await api('/api/devices/' + dev.id, {method: 'DELETE'}).catch((e) => toast(e.message, true)); kload();
       }})));
   if (!(ME.devices || []).length) box.append(h('div', {class: 'empty'}, 'Noch kein Gerät gekoppelt.'));
 }
-async function kload() { try { ME = await api('/api/me'); kshow(); devlist(); } catch (e) { /* abgemeldet */ } }
+async function kload() { try { ME = await api('/api/me'); kshow(); devlist(); ksess(); } catch (e) { /* abgemeldet */ } }
+async function ksess() {   // Anmeldungen im Hub (nur mit Konto-Sitzung)
+  if (!ME || ME.via !== 'session') return;
+  let list;
+  try { list = (await api('/api/me/sessions')).sessions; } catch (e) { return; }
+  const box = $('k-sess'); box.textContent = '';
+  for (const s of list)
+    box.append(h('div', {class: 'item'},
+      h('div', {class: 'main'}, h('div', {class: 'title', text: (s.ua || 'Unbekannter Browser') + (s.current ? ' · dieses Fenster' : '')}),
+        h('div', {class: 'meta', text: (s.ip ? s.ip + ' · ' : '') + 'angemeldet ' + ago(s.created) + ' · zuletzt aktiv ' + ago(s.seen)})),
+      !s.current && h('button', {class: 'btn sm', text: 'Abmelden', onclick: async () => {
+        await api('/api/me/sessions/' + s.id, {method: 'DELETE'}).catch((e) => toast(e.message, true)); ksess();
+      }})));
+  $('k-sess-others').disabled = list.length < 2;
+}
+$('k-sess-others').onclick = async () => {
+  if (!await ask({title: 'Überall sonst abmelden?', text: 'Alle anderen Browser müssen sich neu anmelden. Deine Geräte bleiben gekoppelt.', ok: 'Abmelden'})) return;
+  try { const r = await api('/api/me/sessions/others', {method: 'DELETE'}); toast(r.ended === 1 ? '1 Anmeldung beendet.' : r.ended + ' Anmeldungen beendet.'); }
+  catch (e) { toast(e.message, true); }
+  ksess();
+};
+$('k-check').onclick = async () => {
+  $('k-check').disabled = true;
+  try {
+    const r = await api('/api/me/check'); ME.user = r.user; kshow();
+    const msg = {ok: 'Zugang gilt – OpenWebUI nimmt ihn an.', bad: 'OpenWebUI nimmt den Zugang nicht mehr an. Bitte neu einrichten.',
+      unreachable: 'OpenWebUI ist gerade nicht erreichbar.', none: 'Noch kein Zugang eingerichtet.'}[r.status] || 'OpenWebUI antwortet mit Fehler ' + r.code + '.';
+    toast(msg, r.status !== 'ok');
+  } catch (e) { toast(e.message, true); }
+  finally { $('k-check').disabled = false; }
+};
 async function kaccess(body, msg) {
   try { const r = await api('/api/me/access', {method: 'POST', body}); ME.user = r.user; kshow(); toast(msg); return true; }
   catch (e) { toast(e.message || 'Hat nicht geklappt.', true); return false; }

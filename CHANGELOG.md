@@ -2,6 +2,43 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.31.0] – 2026-12-16
+
+## [0.31.0] – 2026-12-16
+
+### Neu
+- **Ältere Geräte übernehmen:** Ein Admin ordnet ein Gerät, das vor den Konten gekoppelt wurde, unter *Ältere Geräte →
+  Konto zuordnen* einer Person zu.
+  - Beim nächsten Abgleich stellt das Gerät auf den Hub-Zugang dieser Person um und vergisst den API-Schlüssel des
+    Hubs.
+  - Es startet dafür einmal neu, aber nur in Ruhe.
+  - Einstellungen, Bericht und Akkuverlauf nimmt es mit.
+  - Das Umstellen braucht Firmware ab 0.31.
+- **Ungültiger Zugang wird gemeldet:** Lehnt OpenWebUI den hinterlegten Zugang einer Person ab (Schlüssel ersetzt
+  oder gelöscht, Anmeldung abgelaufen), zeigt der Hub das an:
+  - Hinweis unter *Konto* und in der *Übersicht*
+  - einmalige Mitteilung auf den Geräten
+  - Eintrag unter *System → Zustand*
+
+  Neu: *Konto → Zugang prüfen*.
+- **Anmeldungen verwalten:** *Konto → Angemeldet* zeigt alle Anmeldungen mit Browser, Adresse und letzter Aktivität.
+  Man kann einzelne oder *Überall sonst abmelden*.
+- **Geräte umbenennen** unter *Konto → Meine Geräte*.
+- **Mitteilung bei IP-Sperre:** Die Admins bekommen eine Mitteilung, im Hub und auf ihren Geräten.
+- **Sicherung:** *System → Sicherung* lädt Konten, Geräte, Einstellungen, Mitteilungen und wahlweise Bücher als ZIP
+  herunter und spielt sie wieder ein.
+  - Nicht in der Sicherung: Anmeldungen und der Ablage-Schlüssel.
+  - Gespeicherte Zugänge gelten nur mit demselben `OWUI_INK_SECRET_KEY`. Der Hub sagt beim Einspielen, ob sie passen.
+- **System → Zustand** fasst zusammen:
+  - ob OpenWebUI erreichbar ist
+  - ob der Hub-Schlüssel gilt
+  - wie viele Konten einen Zugang haben und welche nicht mehr gelten
+  - wie die Mitteilungen laufen
+
+### Behoben
+- **Geräteliste aktuell:** Nach einer Änderung liest der Hub die Geräteliste sofort neu, auch wenn die Datei im selben
+  Zeitschritt geschrieben wurde.
+
 ## [0.30.2] – 2026-12-15
 
 ## [0.30.2] – 2026-12-15

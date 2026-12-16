@@ -91,7 +91,8 @@ def owui(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={})
     if path == "/api/models":
         if auth.startswith("Bearer sk-") and auth[7:] not in KEYS:
-            return httpx.Response(401, json={"detail": "Not authenticated"})
+            return httpx.Response(401, headers={"content-type": "application/json"},
+                                  stream=httpx.ByteStream(b'{"detail": "Not authenticated"}'))
         seen.append(auth)
         body = json.dumps({"data": []}).encode()   # wie ein echter Server: als Strom (der Hub reicht ihn durch)
         return httpx.Response(200, headers={"content-type": "application/json"}, stream=httpx.ByteStream(body))

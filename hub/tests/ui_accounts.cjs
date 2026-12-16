@@ -82,6 +82,19 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(r.status === 200, 'Gerät spricht über den Hub mit OpenWebUI');
   await page.waitForTimeout(4500);
   check(/Küche/.test(await page.textContent('#k-devs')), 'Gerät in „Meine Geräte“');
+  // umbenennen
+  await page.click('#k-devs .item button:has-text("Umbenennen")');
+  await page.fill('#dlg-line', 'Küche oben'); await page.click('#dlg-ok');
+  check(await toast(/Umbenannt/), 'Gerät umbenannt');
+  await page.waitForFunction(() => /Küche oben/.test(document.querySelector('#k-devs').textContent), null, {timeout: 5000}).catch(() => {});
+  check(/Küche oben/.test(await page.textContent('#k-devs')), 'Neuer Name in „Meine Geräte“');
+  // Anmeldungen: dieses Fenster steht oben
+  await page.waitForSelector('#k-sess .item', {timeout: 5000}).catch(() => {});
+  check(/dieses Fenster/.test(await page.textContent('#k-sess')), 'Anmeldungen: dieses Fenster');
+  check(/Chrom/.test(await page.textContent('#k-sess')), 'Anmeldung mit Browser erkennbar');
+  // Zugang prüfen
+  await page.click('#k-check');
+  check(await toast(/Zugang gilt/), 'Zugang prüfen: gilt');
   await shot('acc_konto');
 
   // Gerät meldet sich; in der Geräteansicht wählbar
@@ -90,8 +103,8 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   await page.click('#nav a[data-s="geraet"]'); await page.waitForTimeout(600);
   check(await page.isVisible('#devselw'), 'Geräteauswahl (virtuelles Gerät und Küche)');
   const opt = await page.$$eval('#devsel option', (os) => os.map((o) => o.textContent));
-  check(opt.includes('Küche') && opt.includes('Virtuelles Gerät'), `Auswahl: ${opt.join(', ')}`);
-  await page.selectOption('#devsel', {label: 'Küche'}); await page.waitForTimeout(600);
+  check(opt.includes('Küche oben') && opt.includes('Virtuelles Gerät'), `Auswahl: ${opt.join(', ')}`);
+  await page.selectOption('#devsel', {label: 'Küche oben'}); await page.waitForTimeout(600);
   check(/64 %/.test(await page.textContent('#dstatus')), 'Zustand der Küche angezeigt');
   await shot('acc_geraet');
 
@@ -117,6 +130,22 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(await page.isVisible('#p-acc') && await page.isHidden('#p-steps') && /Ältere Geräte/.test(await page.textContent('#nav a[data-s="einrichtung"]')), 'Ältere Geräte: Hinweis auf Konto statt Code erzeugen');
   check(!/Küche/.test(await page.textContent('#plist')), 'Einrichtung: nur ältere Geräte, nicht Bens');
   await shot('acc_einrichtung');
+  // älteres Gerät (vor den Konten gekoppelt, vom Testskript angelegt): Ben zuordnen
+  if (/Altes Gerät/.test(await page.textContent('#plist'))) {
+    await page.click('#plist .item button:has-text("Konto zuordnen")');
+    await page.waitForSelector('#dlg-sel:not([hidden])');
+    const labels = await page.$$eval('#dlg-sel option', (os) => os.map((o) => o.textContent));
+    check(labels.some((l) => /Ben/.test(l)), 'Auswahl der Konten: ' + labels.join(' | '));
+    await shot('acc_zuordnen');
+    await page.selectOption('#dlg-sel', {label: labels.find((l) => /Ben/.test(l))}); await page.click('#dlg-ok');
+    check(await toast(/Zugeordnet/), 'Älteres Gerät Ben zugeordnet');
+    const legacy = {...H, Authorization: 'Bearer legacy-tok'};
+    const rep = await (await fetch(base + 'api/device/report', {method: 'POST', headers: legacy, body: JSON.stringify({version: '0.30.0', settings: {}, words: []})})).json();
+    check(rep.move && rep.move.owui_path === '/api/device/owui', 'Gerät wird zum Umstellen aufgefordert');
+    check((await fetch(base + 'api/device/owui/api/models', {headers: legacy})).status === 200, 'Danach über den Hub mit Bens Zugang');
+    await page.waitForTimeout(300);
+    check(!/Altes Gerät/.test(await page.textContent('#plist')), 'Nicht mehr unter „Ältere Geräte“');
+  } else check(false, 'Testskript hat kein älteres Gerät angelegt');
   const devs = await page.evaluate(async () => (await (await fetch('/api/devices', {headers: {'X-OWUI-Ink': '1'}})).json()).devices.map((d) => d.name));
   check(!devs.includes('Küche'), `Admin sieht Bens Gerät nicht (${devs.join(', ')})`);
 
@@ -180,6 +209,13 @@ const post = (p, body, extra = {}) => fetch(base + p, {method: 'POST', headers: 
   check(/127\.0\.0\.1/.test(await page.textContent('#sec-list')), 'Admin sieht die gesperrte Adresse');
   check(/falsche Anmeldung/.test(await page.textContent('#sec-list')), 'mit Grund');
   await shot('acc_sperre');
+  const inbox = await page.evaluate(async () => (await (await fetch('/api/device/inbox', {headers: {'X-OWUI-Ink': '1'}})).json()).items);
+  check(inbox.some((i) => i.title === 'Adresse gesperrt' && /127\.0\.0\.1/.test(i.text)), 'Admin bekommt eine Mitteilung über die Sperre');
+  await page.waitForSelector('#cst-list .item');
+  check(/erreichbar/.test(await page.textContent('#cst-list')) && /Zugänge der Konten/.test(await page.textContent('#cst-list')), 'Zustand: OpenWebUI und Zugänge');
+  const bak = await page.evaluate(async () => { const r = await fetch('/api/backup?books=0'); return [r.status, r.headers.get('content-type'), (await r.arrayBuffer()).byteLength]; });
+  check(bak[0] === 200 && /zip/.test(bak[1]) && bak[2] > 100, 'Sicherung herunterladbar (' + bak.join(', ') + ')');
+  await shot('acc_system');
   await page.click('#sec-list .item button');
   check(await toast(/freigegeben/), 'Admin gibt die Adresse frei');
   await p2.fill('#l-pass', 'mock-pass'); await p2.click('#l-go');

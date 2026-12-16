@@ -115,6 +115,7 @@ class Inbox:
         self.last_poll = 0.0
         self.last_error = ""
         self.me = ""
+        self.auth_failed = False   # letzte Runde: OpenWebUI hat den Zugang abgelehnt (401)
 
     # ---------------------------------------------------------------- Speicher
     def load(self) -> dict:
@@ -185,6 +186,18 @@ class Inbox:
                 return i
         return None
 
+    def add_local(self, item: dict) -> bool:
+        """Mitteilung des Hubs selbst (z. B. Zugang ungültig, Adresse gesperrt)."""
+        d = self.load()
+        item = {"kind": "hub", "from": "Hub", "at": int(time.time()), **item}
+        item["text"] = _clip(item.get("text", ""))
+        if not self._add(d, item):
+            return False
+        d["rev"] += 1
+        self._trim(d)
+        self.save(d)
+        return True
+
     def find(self, item_id: str) -> dict | None:
         return next((i for i in self.load()["items"] if i["id"] == item_id), None)
 
@@ -198,6 +211,7 @@ class Inbox:
     async def poll(self, client: httpx.AsyncClient, base: str, key: str) -> int:
         """Eine Runde gegen OpenWebUI; gibt die Zahl neuer Mitteilungen zurück."""
         self.last_poll = time.time()
+        self.auth_failed = False
         s = self.settings()
         d = self.load()
         h = {"Authorization": f"Bearer {key}"}
@@ -228,6 +242,7 @@ class Inbox:
 
     async def _poll_automations(self, client, base, h, d, s) -> int:
         r = await client.get(f"{base}/api/v1/automations/list", headers=h)
+        self.auth_failed |= r.status_code == 401
         if r.status_code in (401, 403, 404):
             return 0  # Automationen aus oder nicht erlaubt
         r.raise_for_status()
@@ -268,6 +283,7 @@ class Inbox:
         if not wanted:
             return 0
         r = await client.get(f"{base}/api/v1/channels/", headers=h)
+        self.auth_failed |= r.status_code == 401
         if r.status_code in (401, 403, 404):
             return 0
         r.raise_for_status()
@@ -310,6 +326,7 @@ class Inbox:
 
     async def _poll_inbox(self, client, base, h, d, s) -> int:
         r = await client.get(f"{base}/api/v1/notifications/inbox", headers=h, params={"limit": INBOX_FETCH})
+        self.auth_failed |= r.status_code == 401
         if r.status_code in (401, 403, 404):
             return 0  # Benachrichtigungen in OpenWebUI aus
         r.raise_for_status()
@@ -365,6 +382,7 @@ class Inbox:
 
     async def channels(self, client, base: str, key: str) -> list[dict]:
         r = await client.get(f"{base}/api/v1/channels/", headers={"Authorization": f"Bearer {key}"})
+        self.auth_failed |= r.status_code == 401
         if r.status_code in (401, 403, 404):
             return []
         r.raise_for_status()

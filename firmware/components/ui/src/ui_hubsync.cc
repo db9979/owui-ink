@@ -9,6 +9,7 @@
 #endif
 
 #include "owui/hub_sync.h"
+#include "owui/provisioning.h"
 #include "owui_ui/ui.h"
 #include "ui_impl.h"
 
@@ -88,12 +89,24 @@ void Ui::Impl::TickHubSync() {
                             if (st3 == 200) {
                                 app.ForgetWords(body3);
                                 if (WantsSnapshot(body3)) SendSnapshot();  // im Hub angefordert
+                                MoveToHubIfAsked(body3);
                             } else if (st3 == 0) {
                                 hub_sync_due = now + kHubSyncRetryMs;  // Netz weg: bald nochmal
                             }
                         });
         });
     });
+}
+
+// Älteres Gerät wurde im Hub einem Konto zugeordnet: auf den Hub-Zugang umstellen und neu starten.
+// Nur in Ruhe (kein Gespräch, keine Aufnahme); sonst beim nächsten Abgleich wieder.
+void Ui::Impl::MoveToHubIfAsked(const std::string& body) {
+    AppConfig cfg = app.config();
+    if (!ApplyHubMove(body, cfg)) return;
+    if (screen != Screen::Dock && screen != Screen::Conversation && screen != Screen::Inbox) return;
+    if (app.state() != ConvState::Idle || app.dictating() || app.hands_free() || app.reading_aloud()) return;
+    SaveStoredConfig(app.platform().storage, cfg);
+    app.platform().system.Restart();
 }
 
 // Bild des aktuellen Bildschirms an den Hub (nur auf Anforderung aus dem Hub)

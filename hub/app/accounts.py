@@ -26,6 +26,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 SESSION_COOKIE = "owui_ink_session"
 SESSION_TTL_S = 30 * 86400
+SESSION_SEEN_EVERY_S = 300    # „zuletzt aktiv“ höchstens so oft speichern
 LOGIN_WINDOW_S = 15 * 60
 LOGIN_MAX_FAILS = 5            # je E-Mail im Zeitfenster (die Adresse sperrt ipblock.py)
 PAIR_TTL_S = 10 * 60
@@ -53,6 +54,16 @@ def _write(path: Path, data) -> None:
     with os.fdopen(fd, "w") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+
+
+def _short_ua(ua: str) -> str:
+    """Grob: Browser und System, ohne Versionsnummern (genug zum Wiedererkennen)."""
+    ua = ua or ""
+    browser = next((n for k, n in (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"),
+                                   ("Safari/", "Safari")) if k in ua), "")
+    system = next((n for k, n in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"),
+                                  ("Windows", "Windows"), ("Mac OS", "macOS"), ("Linux", "Linux")) if k in ua), "")
+    return " · ".join(x for x in (browser, system) if x) or ua[:40]
 
 
 def _jwt_exp(token: str) -> int:
@@ -160,7 +171,23 @@ class Accounts:
         exp = int(u.get("cred_exp") or 0)
         return {"id": uid, "name": u.get("name", ""), "email": u.get("email", ""), "role": u.get("role", "user"),
                 "access": u.get("cred_kind") or None, "access_expires": exp or None,
-                "access_renew": bool(exp and exp - time.time() < REFRESH_BEFORE_S)}
+                "access_renew": bool(exp and exp - time.time() < REFRESH_BEFORE_S),
+                "access_bad": bool(u.get("cred_kind") and (u.get("cred_bad") or exp and exp < time.time())),
+                "access_bad_why": u.get("cred_bad_why") or ("abgelaufen" if exp and exp < time.time() else "")}
+
+    def list_users(self) -> list[dict]:
+        """Für Admins: alle Konten, die sich schon einmal im Hub angemeldet haben (ohne Geheimnisse)."""
+        out = [{**self.public_user(uid), "last_login": int(u.get("last_login") or 0)} for uid, u in self.users().items()]
+        return sorted(out, key=lambda x: (x["name"] or x["email"]).lower())
+
+    def mark_access_bad(self, uid: str, why: str) -> bool:
+        """OpenWebUI hat den hinterlegten Zugang abgelehnt. True, wenn das neu ist (dann einmal melden)."""
+        u = self.user(uid) or {}
+        if not u.get("cred_kind") or u.get("cred_bad"):
+            return False
+        self._save_user(uid, {"cred_bad": int(time.time()), "cred_bad_why": why[:120]})
+        self.audit("access-invalid", user=uid, why=why[:120])
+        return True
 
     def credential(self, uid: str) -> str:
         """OpenWebUI-Zugang des Nutzers (entschlüsselt) oder leer, wenn keiner oder abgelaufen."""
@@ -264,7 +291,9 @@ class Accounts:
                               "last_login": int(time.time())})
         sid = secrets.token_urlsafe(32)
         sessions = self._sessions()
-        sessions[_hash(sid)] = {"user": uid, "exp": int(time.time()) + SESSION_TTL_S, "jwt": self.seal(token)}
+        now = int(time.time())
+        sessions[_hash(sid)] = {"user": uid, "exp": now + SESSION_TTL_S, "jwt": self.seal(token),
+                                "created": now, "seen": now, "ip": ip[:64], "ua": ""}
         _write(self.sessions_file, sessions)
         self.audit("login", user=uid, ip=ip, mfa=mfa)
         return 200, {"session": sid, "user": self.public_user(uid)}
@@ -277,10 +306,42 @@ class Accounts:
     def session(self, sid: str) -> dict | None:
         if not sid or len(sid) > 200:
             return None
-        e = self._sessions().get(_hash(sid))
+        sessions = self._sessions()
+        e = sessions.get(_hash(sid))
         if not e or not self.user(e.get("user", "")):
             return None
+        now = int(time.time())
+        if now - int(e.get("seen") or 0) > SESSION_SEEN_EVERY_S:   # „zuletzt aktiv“, ohne bei jeder Anfrage zu schreiben
+            e["seen"] = now
+            _write(self.sessions_file, sessions)
         return e
+
+    def tag_session(self, sid: str, ua: str) -> None:
+        """Gerät/Browser der Sitzung zum Wiedererkennen (Konto → Angemeldet)."""
+        s = self._sessions()
+        e = s.get(_hash(sid))
+        if e is not None:
+            e["ua"] = _short_ua(ua)
+            _write(self.sessions_file, s)
+
+    def list_sessions(self, uid: str, current_sid: str) -> list[dict]:
+        cur = _hash(current_sid)
+        out = [{"id": k[:16], "created": int(v.get("created") or 0), "seen": int(v.get("seen") or 0),
+                "ip": v.get("ip", ""), "ua": v.get("ua", ""), "current": k == cur}
+               for k, v in self._sessions().items() if v.get("user") == uid]
+        return sorted(out, key=lambda x: (not x["current"], -x["seen"]))
+
+    def end_sessions(self, uid: str, current_sid: str, which: str) -> int:
+        """which: Kennung einer Sitzung (erste 16 Zeichen) oder 'others' = alle außer dieser."""
+        cur = _hash(current_sid)
+        s = self._sessions()
+        drop = [k for k, v in s.items() if v.get("user") == uid and k != cur and (which == "others" or k[:16] == which)]
+        for k in drop:
+            s.pop(k)
+        if drop:
+            _write(self.sessions_file, s)
+            self.audit("sessions-ended", user=uid, count=len(drop))
+        return len(drop)
 
     def session_jwt(self, sid: str) -> str:
         e = self._sessions().get(_hash(sid)) or {}
@@ -350,6 +411,7 @@ class Accounts:
             self._save_user(uid, {"cred": self.seal(jwt), "cred_kind": "token", "cred_exp": _jwt_exp(jwt)})
         else:
             return 400, {"detail": "Unbekannte Art"}
+        self._save_user(uid, {"cred_bad": 0, "cred_bad_why": ""})
         self.audit("access-set", user=uid, kind=mode)
         return 200, {"user": self.public_user(uid)}
 
@@ -361,10 +423,10 @@ class Accounts:
         e = self._sessions().get(_hash(sid)) or {}
         jwt = self.unseal(e.get("jwt", ""))
         if jwt:
-            self._save_user(uid, {"cred": self.seal(jwt), "cred_exp": _jwt_exp(jwt)})
+            self._save_user(uid, {"cred": self.seal(jwt), "cred_exp": _jwt_exp(jwt), "cred_bad": 0, "cred_bad_why": ""})
 
     def drop_access(self, uid: str) -> None:
-        self._save_user(uid, {"cred": "", "cred_kind": None, "cred_exp": 0})
+        self._save_user(uid, {"cred": "", "cred_kind": None, "cred_exp": 0, "cred_bad": 0, "cred_bad_why": ""})
         self.audit("access-removed", user=uid)
 
     # ------------------------------------------------------------ Kopplung per Code (Gerät zeigt, Nutzer bestätigt)

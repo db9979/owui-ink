@@ -44,7 +44,27 @@ Sitzungs-Cookie nur über https als `Secure`. Hinter einem Reverse-Proxy muss di
    - Im Hub unter *Konto → Gerät hinzufügen* den Code eingeben und *Koppeln* drücken.
 
    Das Gerät erfährt die Bestätigung von selbst, speichert die Verbindung und startet neu.
-4. **Entfernen:** Unter *Meine Geräte* → *Entfernen*. Das Hub-Token des Geräts gilt sofort nicht mehr.
+4. **Umbenennen und entfernen:** Unter *Meine Geräte*. Nach *Entfernen* gilt das Hub-Token des Geräts sofort nicht
+   mehr.
+
+## Wenn der Zugang nicht mehr gilt
+
+Wird der API-Schlüssel in OpenWebUI ersetzt oder gelöscht, oder läuft der Zugang über die Anmeldung ab, merkt der Hub
+das an einer Ablehnung von OpenWebUI. Dafür reicht eine Anfrage eines Geräts oder die regelmäßige Abfrage der
+Mitteilungen. Dann:
+
+- **Im Hub:** *Konto* zeigt „gilt nicht mehr“ samt Grund, die *Übersicht* einen Hinweis.
+- **Auf den Geräten:** Einmal kommt eine Mitteilung „Zugang zu OpenWebUI“.
+- **Für Admins:** *System → Zustand* nennt die Konten mit ungültigem Zugang.
+
+*Konto → Zugang prüfen* fragt OpenWebUI sofort. Ein neu eingerichteter Zugang beendet die Warnung.
+
+## Angemeldet
+
+*Konto → Angemeldet* zeigt, wo das Konto im Hub angemeldet ist. Je Anmeldung stehen dort Browser und System, Adresse
+und wann sie zuletzt aktiv war. Einzelne Anmeldungen lassen sich beenden, oder alle anderen mit *Überall sonst
+abmelden*. Die Geräte bleiben dabei gekoppelt. Bei einer unbekannten Anmeldung zusätzlich in OpenWebUI das Passwort
+ändern.
 
 ## Was wem gehört
 
@@ -87,8 +107,13 @@ OpenWebUI gilt im Hub ab der nächsten Anmeldung.
   - Das Gerät fragt mit einem eigenen geheimen Schlüssel nach, nicht mit dem angezeigten Code.
   - **Nur Codes vom eigenen Gerät eingeben.** Wer einen fremden Code bestätigt, gibt dem fremden Gerät Zugang zu den
     eigenen Chats.
-- **Protokoll:** `settings/audit.log` hält Anmeldungen, Fehlversuche, Sperren, Kopplungen, Entfernen und geänderte Zugänge fest
-  (ohne Geheimnisse).
+- **Protokoll:** `settings/audit.log` hält vieles fest, ohne Geheimnisse:
+  - Anmeldungen und Fehlversuche
+  - Sperren
+  - Kopplungen, Entfernen und Zuordnungen älterer Geräte
+  - geänderte und ungültige Zugänge
+  - Sicherungen
+- **Sperre melden:** Wird eine Adresse gesperrt, bekommen die Admins eine Mitteilung, im Hub und auf ihren Geräten.
 - **Gerät verloren:** Im Hub entfernen. Das Gerät hat keinen OpenWebUI-Schlüssel, der weiter gälte.
 
 ## Zwei-Faktor-Anmeldung (MFA)
@@ -121,8 +146,41 @@ schickt das Passwort mit, bis er geschlossen wird. Unter **Konto** steht dann �
 - **Ganz abmelden** (auch vom Hub-Passwort): Browser schließen oder den Hub in einem privaten Fenster öffnen. Ein
   Hub-Passwort lässt sich von der Seite aus nicht löschen; das verwaltet der Browser.
 
+## Ältere Geräte übernehmen
+
+Geräte, die vor den Konten gekoppelt wurden, laufen mit dem API-Schlüssel des Hubs. Sie stehen unter **Ältere Geräte**
+(nur für Admins). So übernimmt eine Person ein solches Gerät, ohne es neu zu koppeln:
+
+1. Die Person meldet sich einmal im Hub an. Erst dann kennt der Hub ihr Konto.
+2. Ein Admin wählt unter *Ältere Geräte* beim Gerät **Konto zuordnen** und dann die Person.
+3. Beim nächsten Abgleich (Gerät wach und im WLAN) stellt das Gerät auf den Hub-Zugang dieser Person um:
+   - Es spricht ab dann über den Hub mit OpenWebUI.
+   - Es löscht den API-Schlüssel des Hubs aus seinem Speicher.
+   - Es startet einmal neu, aber nur in Ruhe, nicht mitten in einem Gespräch.
+
+Danach sieht das Gerät die Chats und Mitteilungen dieser Person. Einstellungen, Akkuverlauf und Bericht nimmt es mit.
+
+- **Firmware:** Das Umstellen braucht Firmware ab 0.31. Ältere Firmware ignoriert die Aufforderung und läuft weiter
+  mit dem Hub-Schlüssel, bis sie aktualisiert ist.
+- **Hub-Schlüssel:** Sind alle älteren Geräte übernommen, wird der Schlüssel des Hubs (`OWUI_API_KEY`) nur noch für den
+  Mitteilungs-Feed des Hubs gebraucht. Wer sicher gehen will, legt ihn danach in OpenWebUI neu an.
+
+## Sicherung
+
+**System → Sicherung** lädt ein ZIP herunter, wahlweise ohne die Bücher. Drin sind:
+
+- Konten, Geräte und Einstellungen
+- Mitteilungen
+- Bücher (abwählbar)
+
+Nicht drin sind die Anmeldungen und der Ablage-Schlüssel (`settings/secret.key`).
+
+- **Zugänge:** Die gespeicherten OpenWebUI-Zugänge sind mit diesem Schlüssel verschlüsselt. Sie funktionieren nach dem
+  Einspielen nur in einem Hub mit demselben Schlüssel. Am einfachsten ist ein fester `OWUI_INK_SECRET_KEY` im Stack.
+  Sonst richtet jede Person ihren Zugang neu ein; der Hub sagt das beim Einspielen.
+- **Einspielen:** *Sicherung einspielen* ersetzt gleichnamige Dateien und lässt alle anderen stehen. Der Hub nimmt nur
+  eigene Sicherungen an, mit Dateien unter `settings/`, `inbox/` und `books/`.
+
 ## Grenzen (noch offen)
 
 - **Bücher** sind eine gemeinsame Bibliothek; der Lesestand gilt je Gerät.
-- **Alte Geräte** (vor den Konten gekoppelt) gelten weiter als Geräte der Verwaltung mit dem Hub-Schlüssel. Wer sie
-  einer Person zuordnen will, koppelt sie neu: Einrichtung zurücksetzen, dann wie oben beschrieben.

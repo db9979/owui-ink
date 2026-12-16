@@ -79,6 +79,12 @@ bool ParsePairStart(std::string_view json, PairStart& out);
 // "pending" | "slow" | "approved" (cfg gefüllt) | "" (unlesbar)
 std::string ApplyAccountPair(std::string_view json, const std::string& hub_url, AppConfig& cfg);
 
+// Umzug eines älteren Geräts (ohne Konto gekoppelt) auf ein Konto: der Hub antwortet auf den Bericht mit
+// {"move":{"owui_path":"/api/device/owui"}}. Danach spricht das Gerät über den Hub mit OpenWebUI, mit dem
+// Hub-Token als Schlüssel; der alte OpenWebUI-Schlüssel verschwindet vom Gerät.
+// true = cfg geändert (speichern und neu starten); false = nichts zu tun oder unlesbar.
+bool ApplyHubMove(std::string_view report_response, AppConfig& cfg);
+
 class SetupFlow {
 public:
     enum class State { Idle, Joining, Pairing, Approve, Checking, Done, Failed };

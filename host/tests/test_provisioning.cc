@@ -286,6 +286,28 @@ static void TestFlowCancelOnDestroy() {
     CHECK(f.http.reqs.back().cancelled);
 }
 
+static void TestHubMove() {
+    AppConfig c;
+    c.url_primary = "https://owui.example";
+    c.url_secondary = "https://owui2.example";
+    c.api_key = "sk-hubkey";
+    c.hub_url = "http://hub.lan:8810";
+    c.hub_auth = "Bearer tok123";
+    CHECK(!ApplyHubMove(R"({"forget":[]})", c));
+    CHECK(!ApplyHubMove("kaputt", c));
+    CHECK(!ApplyHubMove(R"({"move":{"owui_path":"https://evil.example/x"}})", c));
+    CHECK(!ApplyHubMove(R"({"move":{"owui_path":"//evil.example"}})", c));
+    CHECK_EQ(c.api_key, std::string("sk-hubkey"));
+    CHECK(ApplyHubMove(R"({"move":{"owui_path":"/api/device/owui"}})", c));
+    CHECK_EQ(c.url_primary, std::string("http://hub.lan:8810/api/device/owui"));
+    CHECK(c.url_secondary.empty());
+    CHECK_EQ(c.api_key, std::string("tok123"));   // alter OpenWebUI-Schlüssel ist weg
+    CHECK(!ApplyHubMove(R"({"move":{"owui_path":"/api/device/owui"}})", c));   // schon umgezogen
+    AppConfig n;   // ohne Hub-Token geht es nicht
+    n.hub_url = "http://hub.lan";
+    CHECK(!ApplyHubMove(R"({"move":{"owui_path":"/api/device/owui"}})", n));
+}
+
 int main() {
     TestNormalizeUrl();
     TestForm();
@@ -296,5 +318,6 @@ int main() {
     TestFlowAccounts();
     TestFlowHub();
     TestFlowCancelOnDestroy();
+    TestHubMove();
     TEST_MAIN_END();
 }

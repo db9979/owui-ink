@@ -49,6 +49,7 @@
     <!-- Übersicht -->
     <section id="s-uebersicht" data-section>
       <header class="page-head"><div><h1>Übersicht</h1><p>Dein OWUI Ink auf einen Blick.</p></div></header>
+      <a class="note warn" id="o-acc-bad" href="#konto" hidden style="margin-bottom:16px"></a>
       <div class="tiles">
         <a class="tile" href="#geraet"><div class="tile-head"><span>Gerät</span><span class="pill" id="o-dev-pill">–</span></div>
           <b id="o-dev">Noch keine Meldung</b><small id="o-dev-sub">Sobald das Gerät gekoppelt ist, meldet es sich hier.</small></a>
@@ -212,7 +213,7 @@
     <!-- Einrichtung -->
     <section id="s-einrichtung" data-section hidden>
       <header class="page-head"><div><h1>Einrichtung</h1><p id="p-intro">Ein neues Gerät mit dem Hub koppeln. Es bekommt die Adressen deiner OpenWebUI, den API-Schlüssel und ein eigenes Zugangstoken für den Hub.</p></div></header>
-      <div class="note" id="p-acc" hidden>Mit Konten koppelt jede Person ihre Geräte selbst: am Gerät „Mit Hub koppeln“ wählen, das Code-Feld leer lassen und den angezeigten Code im Hub unter <a href="#konto"><b>Konto → Gerät hinzufügen</b></a> eingeben. Hier stehen nur noch ältere Geräte, die vor den Konten gekoppelt wurden.</div>
+      <div class="note" id="p-acc" hidden>Mit Konten koppelt jede Person ihre Geräte selbst: am Gerät „Mit Hub koppeln“ wählen, das Code-Feld leer lassen und den angezeigten Code im Hub unter <a href="#konto"><b>Konto → Gerät hinzufügen</b></a> eingeben. Hier stehen nur noch ältere Geräte, die vor den Konten gekoppelt wurden. Mit <b>Konto zuordnen</b> übernimmt eine Person so ein Gerät: Es stellt beim nächsten Abgleich auf ihren Zugang um, startet einmal neu und vergisst dabei den API-Schlüssel des Hubs.</div>
       <div class="card steps" id="p-steps">
         <div class="step"><span class="n">1</span><div class="grow"><h3>Adressen eintragen</h3><p class="muted small">Unter diesen Adressen erreicht das Gerät deine OpenWebUI – nicht die interne Docker-Adresse.</p>
           <div class="grid cols-2" style="margin-top:12px;gap:12px">
@@ -241,11 +242,13 @@
           Browser schließen, oder den Hub in einem privaten Fenster öffnen.</p></div>
       <div id="k-mine">
       <div class="card"><div class="card-head"><h2>Zugang für deine Geräte <span class="pill" id="k-acc-pill">–</span></h2></div>
+        <div class="note warn" id="k-bad" hidden style="margin-bottom:12px"></div>
         <p class="muted small" id="k-acc">Deine Geräte sprechen über den Hub mit OpenWebUI. Der Zugang dafür bleibt verschlüsselt im Hub; auf dem Gerät liegt nur ein eigener Hub-Schlüssel, den du hier jederzeit sperren kannst.</p>
         <div class="row wrap" style="margin-top:12px;gap:8px">
           <button class="btn primary" id="k-create">Schlüssel anlegen</button>
           <button class="btn" id="k-token">Anmeldung nutzen</button>
           <button class="btn" id="k-paste-show">Eigenen Schlüssel eintragen</button>
+          <button class="btn" id="k-check" hidden>Zugang prüfen</button>
           <button class="btn danger" id="k-drop" hidden>Zugang entfernen</button>
         </div>
         <div class="row" id="k-paste" hidden style="margin-top:12px;gap:8px">
@@ -263,6 +266,10 @@
         <div class="row" style="margin-top:12px"><button class="btn primary" id="k-pair">Koppeln</button><span class="muted small" id="k-pair-msg" aria-live="polite"></span></div></div>
       <div class="section-title">Meine Geräte</div>
       <div class="card" style="padding:8px 22px"><div id="k-devs" class="list"></div></div>
+      <div class="section-title">Angemeldet</div>
+      <div class="card"><div class="card-head"><p class="muted small">Wo du gerade mit deinem Konto im Hub angemeldet bist. Unbekannt? Abmelden und in OpenWebUI das Passwort ändern.</p>
+        <button class="btn" id="k-sess-others">Überall sonst abmelden</button></div>
+        <div id="k-sess" class="list"></div></div>
       </div>
     </section>
 
@@ -284,6 +291,18 @@
           <div id="splist" class="bars"></div></div>
       </div>
 
+      <div class="card" id="cst"><div class="card-head"><div><h2>Zustand</h2><p class="muted small">Was der Hub gerade über OpenWebUI und die Zugänge weiß.</p></div>
+        <button class="btn" id="cst-reload">Aktualisieren</button></div>
+        <div id="cst-list" class="list"></div></div>
+
+      <div class="card" id="bak"><div class="card-head"><div><h2>Sicherung</h2><p class="muted small">Konten, Geräte, Einstellungen, Mitteilungen und Bücher als ZIP-Datei. Anmeldungen und der Ablage-Schlüssel sind nicht dabei: gespeicherte OpenWebUI-Zugänge lassen sich nur in einem Hub mit demselben <code>OWUI_INK_SECRET_KEY</code> wieder nutzen, sonst trägt jede Person ihren Zugang neu ein.</p></div></div>
+        <div class="row wrap" style="gap:8px">
+          <a class="btn primary" id="bak-get" href="api/backup?books=1" download>Sicherung herunterladen</a>
+          <label class="switch"><input type="checkbox" id="bak-books" checked> mit Büchern</label>
+          <button class="btn" id="bak-put">Sicherung einspielen …</button>
+          <input type="file" id="bak-file" accept=".zip,application/zip" hidden>
+          <span class="muted small" id="bak-msg" aria-live="polite"></span></div></div>
+
       <div class="card" id="sec"><div class="card-head"><div><h2>Gesperrte Adressen</h2><p class="muted small" id="sec-info">Nach 5 Fehlanmeldungen in 15 Minuten wird die Adresse gesperrt.</p></div>
         <button class="btn" id="sec-reload">Aktualisieren</button></div>
         <div id="sec-list" class="list"></div>
@@ -296,6 +315,7 @@
 <dialog class="dlg" id="dlg"><form method="dialog"><h2 id="dlg-t"></h2><p id="dlg-p"></p>
   <textarea class="input" id="dlg-in" rows="3" hidden></textarea>
   <input class="input" id="dlg-line" hidden autocomplete="off" list="dlg-list"><datalist id="dlg-list"></datalist>
+  <select class="input" id="dlg-sel" hidden></select>
   <div class="row"><button class="btn" value="no" id="dlg-no">Abbrechen</button><button class="btn primary" value="ok" id="dlg-ok">OK</button></div></form></dialog>
 
 <script src="vendor/qrcode.js"></script>

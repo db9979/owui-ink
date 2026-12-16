@@ -18,6 +18,7 @@ import re
 import shutil
 import secrets
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -141,7 +142,7 @@ accounts = Accounts(DATA_DIR, OWUI_URL) if ACCOUNTS_ON else None
 ACCOUNT_PUBLIC = ("/health", "/api/ota/", "/api/device/pair", "/api/auth/login", "/api/auth/mfa")   # Kopplung: start, poll (alter Weg: 410)
 # Nur für Admins (Hub-Passwort oder OpenWebUI-Admin); Geräte nur, wenn sie einem Admin gehören
 ADMIN_PREFIXES = ("/api/status", "/api/update/", "/api/pair/code", "/api/pair/devices", "/api/selftest",
-                  "/api/werkstatt/", "/vorschau", "/api/security/")
+                  "/api/werkstatt/", "/vorschau", "/api/security/", "/api/accounts", "/api/backup")
 
 # IP-Sperre nach 5 Fehlanmeldungen (ipblock.py); gilt mit und ohne Konten
 ipblock = IpBlock(DATA_DIR)
@@ -152,6 +153,9 @@ def _block_log(ip: str, reason: str) -> None:
     if accounts is not None:
         accounts.audit("ip-blocked", ip=ip, reason=reason)
     print(f"[hub] Adresse {ip} gesperrt nach {reason}", flush=True)
+    _notify_admins({"id": f"h:block:{ip}:{int(time.time())}", "title": "Adresse gesperrt",
+                    "text": f"{ip} ist nach {FAIL_MAX} Fehlanmeldungen ({reason}) für {block_minutes()} Minuten gesperrt. "
+                            "Freigeben: Hub → System → Gesperrte Adressen."})
 
 
 ipblock.on_block = _block_log
@@ -305,7 +309,12 @@ def health():
 async def status():
     """Prüft, ob die konfigurierte OpenWebUI erreichbar ist und der API-Schlüssel gilt."""
     result = {"hub": VERSION, "owui_url": OWUI_URL or None, "password_set": bool(HUB_PASSWORD),
-              "reachable": False, "api_key_valid": False, "owui_version": None, "models": None}
+              "reachable": False, "api_key_valid": False, "owui_version": None, "models": None,
+              "inbox": {"last_poll": int(INBOX.last_poll), "error": INBOX.last_error}}
+    if accounts is not None:
+        users = accounts.list_users()
+        result["accounts"] = {"users": len(users), "with_access": sum(1 for u in users if u["access"]),
+                              "access_bad": [u["name"] or u["email"] for u in users if u["access_bad"]]}
     if not OWUI_URL:
         result["error"] = "OWUI_URL ist nicht gesetzt"
         return result
@@ -636,6 +645,8 @@ def _write_json(path: Path, data) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
         tmp.replace(path)
+        if path == DEVICES_FILE:
+            _devices_cache["mtime"] = None   # gleiche mtime (grobe Zeitauflösung): trotzdem neu lesen
     except OSError as e:
         raise HTTPException(500, f"Speichern fehlgeschlagen ({type(e).__name__}) – ist /data als Volume eingebunden?")
 
@@ -747,7 +758,11 @@ async def device_report(request: Request):
     report["words"] = [w for w in report["words"] if w[0].casefold() not in folded]
     _write_json(_dev_file(DEVICE_REPORT_FILE, dev), report)
     _battery_add(dev, report["status"], report["at"])
-    return {"forget": forget, "forget_all": forget_all, "snapshot": report["want_snapshot"]}
+    out = {"forget": forget, "forget_all": forget_all, "snapshot": report["want_snapshot"]}
+    me_dev = _who(request).get("device") or {}
+    if me_dev.get("move"):   # älteres Gerät wurde einem Konto zugeordnet: auf den Hub-Zugang umstellen
+        out["move"] = {"owui_path": "/api/device/owui"}
+    return out
 
 
 def _battery_add(dev: str, st: dict, at: int) -> None:
@@ -983,8 +998,11 @@ async def device_proxy(path: str, request: Request):
     if request.method == "DELETE" and not re.fullmatch(
             r"api/v1/chats/[A-Za-z0-9-]{1,64}|api/v1/notes/[A-Za-z0-9-]{1,64}/delete", path):
         raise HTTPException(405, "Löschen geht nur für einzelne Chats und Notizen")
+    who = _who(request)
+    if (who.get("device") or {}).get("move"):
+        _device_update(who["device"].get("id", ""), move=False)   # spricht jetzt über den Hub: Umzug fertig
     key = _owui_key(request)
-    if accounts is not None and _who(request).get("user") and not key:
+    if accounts is not None and who.get("user") and not key:
         return JSONResponse({"detail": "Für dein Konto ist im Hub noch kein OpenWebUI-Zugang hinterlegt "
                                        "(Hub → Konto) oder er ist abgelaufen."}, status_code=401)
     if not (OWUI_URL and key):
@@ -1011,6 +1029,9 @@ async def device_proxy(path: str, request: Request):
                                                           params=params, content=body), stream=True)
     except httpx.HTTPError as e:
         return _device_error("connect", f"OpenWebUI nicht erreichbar: {type(e).__name__}")
+    if upstream.status_code == 401 and accounts is not None and who.get("user") \
+            and key == accounts.credential(who["user"]):
+        _access_bad(who["user"], "OpenWebUI hat den Zugang abgelehnt")
 
     async def relay():
         try:
@@ -1552,6 +1573,17 @@ def _devices() -> list[dict]:
     return _devices_cache["list"]
 
 
+def _device_update(device_id: str, **changes) -> dict | None:
+    """Eintrag eines gekoppelten Geräts ändern (Name, Besitzer, Umzug)."""
+    devices = [dict(d) for d in _devices()]
+    for d in devices:
+        if d.get("id") == device_id:
+            d.update(changes)
+            _write_json(DEVICES_FILE, devices)
+            return d
+    return None
+
+
 def _clean_url(v) -> str:
     v = (v or "").strip().rstrip("/") if isinstance(v, str) else ""
     if not v:
@@ -1683,6 +1715,7 @@ def _login_result(request: Request, acc: Accounts, status: int, data: dict):
     if status != 200 or data.get("mfa"):
         return JSONResponse(data, status_code=status)   # Fehler oder zweiter Schritt (Code aus der App)
     acc.refresh_token_access(data["user"]["id"], data["session"])
+    acc.tag_session(data["session"], request.headers.get("user-agent", ""))
     resp = JSONResponse({"user": acc.public_user(data["user"]["id"])})
     resp.set_cookie(SESSION_COOKIE, data["session"], max_age=SESSION_TTL_S, httponly=True, samesite="strict",
                     secure=_secure(request), path="/")
@@ -1836,6 +1869,225 @@ def device_remove(device_id: str, request: Request):
     return {"ok": True}
 
 
+@app.patch("/api/devices/{device_id}")
+async def device_rename(device_id: str, request: Request):
+    """Gerät umbenennen (eigene; Admins auch ältere ohne Konto)."""
+    _require_header(request)
+    who = _who(request)
+    target = next((d for d in _devices() if d.get("id") == device_id), None)
+    if target is None:
+        raise HTTPException(404, "Gerät nicht gefunden")
+    mine = accounts is not None and who.get("user") and target.get("user") == who["user"]
+    if not mine and not (who.get("admin") and (accounts is None or not target.get("user"))):
+        raise HTTPException(403, "Nicht dein Gerät")
+    body = await _json_body(request)
+    name = re.sub(r"[\x00-\x1f]", "", str((body or {}).get("name") or "") if isinstance(body, dict) else "").strip()[:60]
+    if not name:
+        raise HTTPException(400, "Bitte einen Namen eingeben")
+    _device_update(device_id, name=name)
+    return {"ok": True, "name": name}
+
+
+@app.get("/api/accounts")
+def accounts_list(request: Request):
+    """Für Admins: Konten im Hub (zum Zuordnen älterer Geräte und für den Überblick)."""
+    acc = _accounts_on()
+    users = acc.list_users()
+    count: dict[str, int] = {}
+    for d in _devices():
+        if d.get("user"):
+            count[d["user"]] = count.get(d["user"], 0) + 1
+    return {"users": [{**u, "devices": count.get(u["id"], 0)} for u in users]}
+
+
+@app.post("/api/devices/{device_id}/owner")
+async def device_adopt(device_id: str, request: Request):
+    """Älteres Gerät (ohne Konto gekoppelt) einem Konto zuordnen. Das Gerät stellt beim nächsten Abgleich auf den
+    Hub-Zugang um (Antwort auf den Bericht: "move") und vergisst den OpenWebUI-Schlüssel des Hubs."""
+    acc = _accounts_on()
+    _require_header(request)
+    who = _who(request)
+    if not who.get("admin"):
+        raise HTTPException(403, "Nur für Admins")
+    target = next((d for d in _devices() if d.get("id") == device_id), None)
+    if target is None:
+        raise HTTPException(404, "Gerät nicht gefunden")
+    if target.get("user"):
+        raise HTTPException(409, "Das Gerät gehört schon einem Konto")
+    body = await _json_body(request)
+    uid = str((body or {}).get("user") or "") if isinstance(body, dict) else ""
+    if not uid or acc.user(uid) is None:
+        raise HTTPException(400, "Dieses Konto kennt der Hub nicht (die Person muss sich einmal im Hub anmelden).")
+    if _first_or(device_id) == "":
+        # das zuerst gekoppelte Gerät nutzte die Dateien ohne Kennung: Einstellungen, Bericht, Akku mitnehmen
+        for base in (DEVICE_SETTINGS_FILE, DEVICE_REPORT_FILE, DATA_DIR / "settings" / "battery.json",
+                     DATA_DIR / "settings" / "snapshot.png"):
+            if base.is_file() and not _dev_file(base, device_id).exists():
+                shutil.copy2(base, _dev_file(base, device_id))
+    _device_update(device_id, user=uid, move=True)
+    acc.audit("device-adopted", device=device_id, user=uid, by=who.get("user") or "admin")
+    return {"ok": True}
+
+
+@app.get("/api/me/sessions")
+def me_sessions(request: Request):
+    acc = _accounts_on()
+    who = _who(request)
+    if who.get("via") != "session":
+        raise HTTPException(403, "Nur aus der angemeldeten Hub-Seite")
+    return {"sessions": acc.list_sessions(who["user"], who["sid"])}
+
+
+@app.delete("/api/me/sessions/{which}")
+def me_sessions_end(which: str, request: Request):
+    """Eine andere Anmeldung beenden oder alle anderen ('others')."""
+    acc = _accounts_on()
+    _require_header(request)
+    who = _who(request)
+    if who.get("via") != "session":
+        raise HTTPException(403, "Nur aus der angemeldeten Hub-Seite")
+    if which != "others" and not re.fullmatch(r"[0-9a-f]{16}", which):
+        raise HTTPException(400, "Unbekannte Sitzung")
+    n = acc.end_sessions(who["user"], who["sid"], which)
+    if not n and which != "others":
+        raise HTTPException(404, "Diese Anmeldung gibt es nicht mehr")
+    return {"ended": n}
+
+
+@app.get("/api/me/check")
+async def me_check(request: Request):
+    """Gilt mein hinterlegter OpenWebUI-Zugang? (Konto → Zugang prüfen)"""
+    acc = _accounts_on()
+    who = _who(request)
+    if not who.get("user"):
+        raise HTTPException(403, "Bitte anmelden")
+    uid = who["user"]
+    u = acc.user(uid) or {}
+    if not u.get("cred_kind"):
+        return {"status": "none", "user": acc.public_user(uid)}
+    key = acc.credential(uid)
+    if not key:
+        _access_bad(uid, "Anmeldung abgelaufen")
+        return {"status": "bad", "user": acc.public_user(uid)}
+    if not OWUI_URL:
+        return {"status": "unreachable", "user": acc.public_user(uid)}
+    code = await _check_key(key)
+    if code == 401:
+        _access_bad(uid, "OpenWebUI hat den Zugang abgelehnt")
+    status = {200: "ok", 401: "bad", 0: "unreachable"}.get(code, "error")
+    return {"status": status, "code": code, "user": acc.public_user(uid)}
+
+
+# ------------------------------------------------------------------ Sicherung (nur Admins)
+
+BACKUP_DIRS = ("settings", "inbox", "books")
+BACKUP_SKIP = {"settings/secret.key", "settings/sessions.json", "settings/blocked.json"}   # nicht mitsichern
+BACKUP_MANIFEST = "owui-ink-backup.json"
+BACKUP_MAX_BYTES = 4 << 30       # ausgepackt höchstens 4 GB
+BACKUP_MAX_UPLOAD = 2 << 30
+BACKUP_MAX_FILES = 50000
+
+
+def _secret_check() -> str:
+    """Kennung des Ablage-Schlüssels (nicht der Schlüssel selbst): passt die Sicherung zum Hub?"""
+    if accounts is None:
+        return ""
+    return hashlib.sha256(b"owui-ink-backup:" + accounts._secret()).hexdigest()[:16]
+
+
+def _backup_files(books: bool) -> list[tuple[Path, str]]:
+    out = []
+    for top in BACKUP_DIRS:
+        if top == "books" and not books:
+            continue
+        base = DATA_DIR / top
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*")):
+            rel = p.relative_to(DATA_DIR).as_posix()
+            if p.is_file() and not p.is_symlink() and rel not in BACKUP_SKIP and not p.name.endswith(".tmp"):
+                out.append((p, rel))
+    return out
+
+
+@app.get("/api/backup")
+def backup_download(request: Request, books: int = 1):
+    """Sicherung als ZIP: Einstellungen, Konten, Geräte, Mitteilungen und (wahlweise) Bücher.
+    Ohne Ablage-Schlüssel und Anmeldungen: die gespeicherten Zugänge sind verschlüsselt."""
+    import tempfile
+    from starlette.background import BackgroundTask
+    files = _backup_files(bool(books))
+    tmp = tempfile.NamedTemporaryFile(prefix="owui-ink-backup-", suffix=".zip", delete=False)
+    tmp.close()
+    with zipfile.ZipFile(tmp.name, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(BACKUP_MANIFEST, json.dumps({"version": VERSION, "created": int(time.time()),
+                                                "books": bool(books), "files": len(files),
+                                                "secret_check": _secret_check()}, indent=1))
+        for p, rel in files:
+            z.write(p, rel)
+    if accounts is not None:
+        accounts.audit("backup", by=_who(request).get("user") or "admin", files=len(files))
+    name = f"owui-ink-sicherung-{time.strftime('%Y-%m-%d')}.zip"
+    return FileResponse(tmp.name, media_type="application/zip", filename=name,
+                        background=BackgroundTask(os.unlink, tmp.name))
+
+
+def _backup_name_ok(name: str) -> bool:
+    parts = name.split("/")
+    return (not name.startswith("/") and "\\" not in name and ".." not in parts and "" not in parts
+            and parts[0] in BACKUP_DIRS and len(parts) >= 2 and name not in BACKUP_SKIP
+            and not re.search(r"[\x00-\x1f:]", name))
+
+
+@app.post("/api/backup")
+async def backup_restore(request: Request):
+    """Sicherung einspielen: vorhandene Dateien mit gleichem Namen werden ersetzt, andere bleiben."""
+    import tempfile
+    _require_header(request)
+    tmp = tempfile.NamedTemporaryFile(prefix="owui-ink-restore-", suffix=".zip", delete=False)
+    try:
+        size = 0
+        with tmp:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > BACKUP_MAX_UPLOAD:
+                    raise HTTPException(413, "Die Sicherung ist zu groß")
+                tmp.write(chunk)
+        try:
+            z = zipfile.ZipFile(tmp.name)
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "Das ist keine ZIP-Datei")
+        with z:
+            try:
+                manifest = json.loads(z.read(BACKUP_MANIFEST))
+            except (KeyError, ValueError):
+                raise HTTPException(400, "Das ist keine Sicherung dieses Hubs (owui-ink-backup.json fehlt)")
+            entries = [i for i in z.infolist() if not i.is_dir() and i.filename != BACKUP_MANIFEST]
+            bad = [i.filename for i in entries if not _backup_name_ok(i.filename)]
+            if bad:
+                raise HTTPException(400, f"Unerwartete Datei in der Sicherung: {bad[0][:80]}")
+            if len(entries) > BACKUP_MAX_FILES or sum(i.file_size for i in entries) > BACKUP_MAX_BYTES:
+                raise HTTPException(400, "Die Sicherung ist zu groß")
+            for i in entries:
+                dest = DATA_DIR / i.filename
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                part = dest.with_name(dest.name + ".restore")
+                with z.open(i) as src, open(part, "wb") as out:
+                    shutil.copyfileobj(src, out)
+                part.replace(dest)
+    finally:
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
+    same = bool(manifest.get("secret_check")) and manifest.get("secret_check") == _secret_check()
+    if accounts is not None:
+        accounts.audit("restore", by=_who(request).get("user") or "admin", files=len(entries))
+    return {"ok": True, "files": len(entries), "version": str(manifest.get("version") or ""),
+            "created": int(manifest.get("created") or 0),
+            "access_kept": same or not manifest.get("secret_check")}
+
+
 @app.post("/api/selftest")
 async def selftest(request: Request):
     """Praxistest gegen die konfigurierte OpenWebUI (Schlüssel des Hubs bzw. des Geräts)."""
@@ -1959,18 +2211,58 @@ async def _poll_box(box: Inbox, key: str, name: str) -> int:
             return await box.poll(client, OWUI_URL, key)
 
 
+def _notify_admins(item: dict) -> None:
+    """Mitteilung des Hubs an die Admins: Feed des Hubs (Hub-Passwort, ältere Geräte) und mit Konten die Admin-Konten."""
+    try:
+        INBOX.add_local(dict(item))
+        if accounts is not None:
+            for uid, u in accounts.users().items():
+                if u.get("role") == "admin":
+                    _user_inbox(uid).add_local(dict(item))
+    except OSError as e:
+        print(f"[hub] Mitteilung nicht gespeichert: {e}", flush=True)
+
+
+def _access_bad(uid: str, why: str) -> None:
+    """Hinterlegter OpenWebUI-Zugang gilt nicht mehr: einmal melden (Konto-Seite und Mitteilung an die Geräte)."""
+    if accounts is None or not accounts.mark_access_bad(uid, why):
+        return
+    try:
+        _user_inbox(uid).add_local({"id": f"h:access:{int(time.time())}", "title": "Zugang zu OpenWebUI",
+                                    "text": f"Dein OpenWebUI-Zugang im Hub gilt nicht mehr ({why}). Deine Geräte "
+                                            "erreichen OpenWebUI erst wieder, wenn du ihn im Hub unter Konto → Zugang "
+                                            "neu einrichtest."})
+    except OSError:
+        pass
+
+
+async def _check_key(key: str) -> int:
+    """Gilt der Zugang? Statuscode von GET /api/models (0 = OpenWebUI nicht erreichbar)."""
+    try:
+        r = await _owui_client().get(f"{OWUI_URL}/api/models", headers={"Authorization": f"Bearer {key}"},
+                                     timeout=httpx.Timeout(15, connect=5))
+        return r.status_code
+    except httpx.HTTPError:
+        return 0
+
+
 async def _inbox_poll() -> int:
     """Eine Runde: der Feed des Hubs und je Konto mit hinterlegtem Zugang der eigene Feed."""
     new = await _poll_box(INBOX, _inbox_key(), "")
     if accounts is not None:
-        for uid in list(accounts.users()):
+        for uid, u in list(accounts.users().items()):
             key = accounts.credential(uid)
             if not key:
+                if u.get("cred_kind") == "token" and u.get("cred"):
+                    _access_bad(uid, "Anmeldung abgelaufen")
                 continue
+            box = _user_inbox(uid)
             try:
-                new += await _poll_box(_user_inbox(uid), key, uid)
+                new += await _poll_box(box, key, uid)
+                if box.auth_failed and OWUI_URL and await _check_key(key) == 401:
+                    _access_bad(uid, "OpenWebUI hat den Zugang abgelehnt")
             except Exception as e:  # ein Konto darf die anderen nicht aufhalten
-                _user_inbox(uid).last_error = type(e).__name__
+                box.last_error = type(e).__name__
     return new
 
 

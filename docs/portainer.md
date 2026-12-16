@@ -132,6 +132,7 @@ Fehlanmeldung zählen ein falsches Hub-Passwort, eine falsche OpenWebUI-Anmeldun
   sperrt sich der Haushalt hinter derselben Adresse nicht selbst aus.
 - **Freigeben:** Im Hub unter **System → Gesperrte Adressen** auf *Freigeben*. Ist man selbst ausgesperrt, die
   Freigabe von einem anderen Netz aus machen (z. B. Handy ohne WLAN). Oder im Volume `settings/blocked.json` löschen.
+- **Mitteilung:** Bei jeder Sperre bekommen die Admins eine Mitteilung (Hub und Geräte).
 
 **Wichtig hinter dem Reverse-Proxy:** Der Hub muss die echte Adresse sehen, sonst sperrt er den Proxy und damit alle.
 

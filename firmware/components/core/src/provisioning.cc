@@ -336,6 +336,24 @@ std::string ApplyAccountPair(std::string_view json, const std::string& hub_url, 
     return st;
 }
 
+bool ApplyHubMove(std::string_view json, AppConfig& cfg) {
+    Json j(cJSON_ParseWithLength(json.data(), json.size()));
+    const cJSON* mv = cJSON_GetObjectItemCaseSensitive(j.get(), "move");
+    if (!cJSON_IsObject(mv)) return false;
+    std::string path = Str(mv, "owui_path");
+    const std::string bearer = "Bearer ";
+    if (path.compare(0, 5, "/api/") != 0 || path.find("://") != std::string::npos) return false;   // nur am Hub
+    if (cfg.hub_url.empty() || cfg.hub_auth.compare(0, bearer.size(), bearer) != 0) return false;
+    std::string token = cfg.hub_auth.substr(bearer.size());
+    std::string url = cfg.hub_url + path;
+    if (token.empty()) return false;
+    if (cfg.url_primary == url && cfg.api_key == token && cfg.url_secondary.empty()) return false;
+    cfg.url_primary = url;
+    cfg.url_secondary.clear();
+    cfg.api_key = token;   // gilt nur am Hub
+    return true;
+}
+
 // ---------------------------------------------------------------- SetupFlow
 
 SetupFlow::SetupFlow(Platform& p, std::string device_name, bool need_wifi)
