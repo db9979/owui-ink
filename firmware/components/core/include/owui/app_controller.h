@@ -244,6 +244,16 @@ public:
     void SnoozeReminder(const std::string& id, int min);  // später erneut
     const Reminder* due_reminder() const;                 // fällig und noch nicht erledigt
     void SyncReminders();                                 // mit dem Hub abgleichen (Tick: alle 5 min, nach Änderung)
+
+    // Wörterbuch im Reader: kurze Erklärung eines Worts im Satz (einmalige Anfrage, kein Chat in OpenWebUI)
+    struct Lookup {
+        std::string word, sentence, text;  // text: Erklärung (leer, solange busy)
+        bool open = false, busy = false, failed = false, offline = false, saved = false;
+    };
+    const Lookup& lookup() const { return lookup_; }
+    void LookupWord(std::string word, std::string sentence);
+    void CloseLookup();
+    void SaveVocab();  // Wort mit Erklärung an die Notiz „Vokabeln“ anhängen
     static bool ClockValid(int64_t unix_s) { return unix_s > 1735689600; }  // nach 2025-01-01: Uhr gestellt
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
     // Mitteilungen aus OpenWebUI (Briefings, Kanäle, Posteingang), gesammelt vom Hub (app_inbox.cc)
@@ -521,6 +531,8 @@ private:
     void TickInbox(int64_t now_ms);
     // Erinnerungen
     ReminderList reminders_;
+    Lookup lookup_;
+    uint32_t lookup_req_ = 0;
     std::string reminder_fired_;  // zuletzt gemeldete fällige (Haptik nur einmal)
     int64_t rem_sync_due_ = 0;
     bool rem_sync_busy_ = false;

@@ -87,6 +87,59 @@ bool FindLabel(lv_obj_t* o, const char* text, lv_area_t& out) {
         if (FindLabel(lv_obj_get_child(o, i), text, out)) return true;
     return false;
 }
+// Label, dessen Text sub enthält; Mitte des ersten Buchstabens von sub in Bildschirmkoordinaten
+bool FindTextPos(lv_obj_t* o, const char* sub, lv_point_t& out) {
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return false;
+    bool span = lv_obj_check_type(o, &lv_spangroup_class);
+    if (lv_obj_check_type(o, &lv_label_class) || span) {
+        std::string t;
+        const lv_font_t* font = nullptr;
+        if (span) {
+            for (uint32_t i = 0; i < lv_spangroup_get_span_count(o); ++i) {
+                lv_span_t* sp = lv_spangroup_get_child(o, static_cast<int32_t>(i));
+                if (const char* x = lv_span_get_text(sp)) t += x;
+                lv_style_value_t v;
+                if (!font && lv_style_get_prop(lv_span_get_style(sp), LV_STYLE_TEXT_FONT, &v) == LV_STYLE_RES_FOUND)
+                    font = static_cast<const lv_font_t*>(v.ptr);
+            }
+        } else {
+            t = lv_label_get_text(o);
+        }
+        size_t f = t.find(sub);
+        if (f != std::string::npos) {
+            uint32_t letter = 0;
+            for (size_t k = 0; k < f; ++k) if ((static_cast<unsigned char>(t[k]) & 0xC0) != 0x80) ++letter;
+            lv_area_t a;
+            lv_obj_get_coords(o, &a);
+            lv_obj_t* l = o;
+            if (span) {  // wie in ui_lookup.cc: gleich umbrochenes, unsichtbares Label
+                l = lv_label_create(lv_obj_get_parent(o));
+                lv_obj_add_flag(l, LV_OBJ_FLAG_IGNORE_LAYOUT);
+                lv_obj_set_width(l, lv_area_get_width(&a));
+                if (font) lv_obj_set_style_text_font(l, font, 0);
+                lv_obj_set_style_text_line_space(l, lv_obj_get_style_text_line_space(o, LV_PART_MAIN), 0);
+                lv_label_set_text(l, t.c_str());
+                lv_obj_update_layout(l);
+            }
+            lv_point_t p;
+            lv_label_get_letter_pos(l, letter + 1, &p);
+            if (span) lv_obj_delete(l);
+            out = {a.x1 + p.x + 4, a.y1 + p.y + 12};
+            return true;
+        }
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i)
+        if (FindTextPos(lv_obj_get_child(o, i), sub, out)) return true;
+    return false;
+}
+
+void LongPress(int x, int y) {
+    g_touch = {true, x, y};
+    Pump(800);
+    g_touch.down = false;
+    Pump(60);
+}
+
 bool TapText(const char* text) {
     lv_area_t a;
     if (!FindLabel(lv_screen_active(), text, a)) return false;
@@ -1576,6 +1629,58 @@ int main(int argc, char** argv) {
         Pump(50);
         expect(s.app->reminders().items().size() == 1 && s.app->due_reminder() == nullptr, "erledigt");
         std::printf("Erinnerungs-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Wörterbuch: lange auf ein Wort im Buch drücken → Erklärung, als Vokabel merken; ohne Netz Hinweis
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        s.ui->Show(ui::Screen::Library);
+        if (auto* r = s.f.http.Find("/api/books"))
+            s.f.http.Respond(r->id, 200, "application/json",
+                             {R"({"books":[{"id":"effi","title":"Effi Briest","author":"Theodor Fontane","chapters":["Erstes Kapitel"]}]})"});
+        Pump(50);
+        Tap(W / 3, 56 + 96 + 50);
+        if (auto* r = s.f.http.Find("/api/books/effi/chapter/0"))
+            s.f.http.Respond(r->id, 200, "text/markdown",
+                             {"# Erstes Kapitel\n\nIn Front des schon seit Kurfürst Georg Wilhelm von der Familie von Briest bewohnten "
+                              "Herrenhauses zu Hohen-Cremmen fiel heller Sonnenschein auf die mittagsstille Dorfstraße. Nach der "
+                              "Park- und Gartenseite hin schloss sich ein rechtwinklig angebauter Seitenflügel an.\n"});
+        Pump(100);
+        expect(s.ui->screen() == ui::Screen::Reader, "Buch offen");
+        lv_point_t p{};
+        expect(FindTextPos(lv_screen_active(), "Sonnenschein", p), "Wort auf der Seite");
+        int page = s.ui->page();
+        LongPress(p.x, p.y);
+        auto* q = s.f.http.Find("/api/chat/completions");
+        expect(q && q->req.body.find("Sonnenschein") != std::string::npos && q->req.body.find("Dorfstraße") != std::string::npos,
+               "Anfrage mit Wort und Satz");
+        expect(s.app->lookup().word == "Sonnenschein", "Wort erkannt");
+        expect(s.ui->page() == page, "langer Druck blättert nicht");
+        Shot("9a_woerterbuch_laedt", "Wörterbuch: lange auf ein Wort drücken");
+        if (q) s.f.http.Respond(q->id, 200, "application/json",
+                                {R"({"choices":[{"message":{"content":"Helles Licht der Sonne. Grundform: der Sonnenschein. Hier: die Straße liegt im vollen Sonnenlicht."}}]})"});
+        Pump(50);
+        Shot("9b_woerterbuch", "Wörterbuch: Erklärung mit „Als Vokabel merken“");
+        expect(TapText(Tr(StrId::LookupSave)), "„Als Vokabel merken“");
+        auto* n = s.f.http.Find("/api/v1/notes/create");
+        expect(n && n->req.body.find("Vokabeln") != std::string::npos, "Notiz Vokabeln");
+        if (n) s.f.http.Respond(n->id, 200, "application/json", {R"({"id":"v1","title":"Vokabeln"})"});
+        Pump(50);
+        expect(s.app->lookup().saved, "gemerkt");
+        expect(TapText(Tr(StrId::Close)), "Schließen");
+        Pump(50);
+        expect(!s.app->lookup().open && s.ui->screen() == ui::Screen::Reader, "Fenster zu, Reader bleibt");
+        LinkState off;
+        off.wifi_up = false;
+        s.app->SetLinkState(off);
+        expect(FindTextPos(lv_screen_active(), "Herrenhauses", p), "zweites Wort");
+        LongPress(p.x, p.y);
+        Pump(50);
+        expect(s.app->lookup().open && s.app->lookup().offline, "ohne Netz: Hinweis");
+        Shot("9c_woerterbuch_offline", "Wörterbuch ohne Netz");
+        std::printf("Wörterbuch-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
     if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen

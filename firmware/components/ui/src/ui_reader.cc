@@ -473,8 +473,13 @@ void Ui::Impl::BuildReader() {
         if (d == LV_DIR_TOP || d == LV_DIR_LEFT) ReaderTurn(true);
         else if (d == LV_DIR_BOTTOM || d == LV_DIR_RIGHT) ReaderTurn(false);
     });
+    // Lange auf ein Wort drücken: nachschlagen (Wörterbuch); das Loslassen danach blättert nicht
+    OnEvent(list.obj, LV_EVENT_PRESSED, [this](lv_event_t*) { reader_long = false; });
+    OnEvent(list.obj, LV_EVENT_LONG_PRESSED, [this](lv_event_t*) { reader_long = ReaderLongPress(); });
     // Antippen: linkes Drittel zurück, rechtes weiter, Mitte zeigt die Leiste
     OnClick(list.obj, [this] {
+        if (reader_long) { reader_long = false; return; }
+        if (app.lookup().open) { app.CloseLookup(); return; }  // Tipp neben das Fenster schließt es
         lv_point_t pt{};
         if (lv_indev_t* in = lv_indev_active()) lv_indev_get_point(in, &pt);
         if (pt.x < kW / 3) { ReaderTurn(false); return; }

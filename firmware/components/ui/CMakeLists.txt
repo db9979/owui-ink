@@ -6,6 +6,7 @@ set(OWUI_UI_SRCS
     src/ui_conversation.cc
     src/ui_keyboard.cc
     src/ui_reader.cc
+    src/ui_lookup.cc
     src/ui_notes.cc
     src/ui_inbox.cc
     src/ui_reminders.cc

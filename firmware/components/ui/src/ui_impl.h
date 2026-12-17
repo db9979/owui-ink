@@ -177,6 +177,12 @@ struct Ui::Impl {
     bool InboxCard(lv_obj_t* parent);           // Startbildschirm: neueste ungelesene als Karte
     void BuildStart(lv_obj_t* parent);          // leeres Gespräch: Begrüßung, Für dich, Schnellstart, Funktionen
 
+    // Wörterbuch im Reader (ui_lookup.cc)
+    lv_obj_t* lookup_box = nullptr;
+    bool reader_long = false;        // langer Druck: das folgende Antippen nicht als Blättern werten
+    bool ReaderLongPress();          // Wort unter dem Finger nachschlagen
+    void ShowLookup();               // Fenster je nach app.lookup()
+
     // Erinnerungen (ui_reminders.cc)
     lv_obj_t* rem_card = nullptr;    // fällige Erinnerung über dem Bildschirm
     std::string rem_card_id;

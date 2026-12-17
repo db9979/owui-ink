@@ -1678,6 +1678,7 @@ void AppController::SaveNote(const std::string& id, std::string title, std::stri
                   return;
               }
               if (auto n = ParseNote(resp)) {
+                  if (id.empty() && title == Tr(StrId::VocabNote)) p_.storage.Set("vocab_id", n->id);  // Vokabeln
                   bool found = false;
                   for (auto& x : notes_)
                       if (x.id == n->id) { x = *n; found = true; }
@@ -2294,6 +2295,82 @@ void AppController::SyncReminders() {
             }
         });
     });
+}
+
+// ---------------------------------------------------------------- Wörterbuch
+
+void AppController::LookupWord(std::string word, std::string sentence) {
+    if (lookup_req_) p_.http.Cancel(lookup_req_);
+    lookup_req_ = 0;
+    lookup_ = Lookup{};
+    lookup_.word = std::move(word);
+    lookup_.sentence = sentence.size() > 600 ? sentence.substr(0, 600) : std::move(sentence);
+    lookup_.open = true;
+    const ModelInfo* m = current_model();
+    if (link_ == NetLink::None || !m) {
+        lookup_.offline = link_ == NetLink::None;
+        lookup_.failed = !lookup_.offline;
+        Notify(kDirtyLookup);
+        return;
+    }
+    lookup_.busy = true;
+    bool de = cfg_.lang == UiLang::De;
+    std::string q = de ? "Erkläre kurz das Wort „" + lookup_.word + "“ in diesem Satz: „" + lookup_.sentence +
+                             "“\nHöchstens drei kurze Sätze: Bedeutung hier, Grundform, und wenn es kein deutsches "
+                             "Wort ist, die deutsche Übersetzung. Ohne Einleitung, ohne Markdown."
+                       : "Briefly explain the word \"" + lookup_.word + "\" in this sentence: \"" + lookup_.sentence +
+                             "\"\nAt most three short sentences: meaning here, base form, and if it is not an English "
+                             "word, the English translation. No preamble, no markdown.";
+    ChatRequestOptions o;
+    o.model = m->id;
+    o.stream = false;
+    o.language = de ? "de" : "en";
+    o.messages.push_back({"user", q});
+    Fetch("POST", "/api/chat/completions", BuildChatRequest(o), 1u << 16,
+          [this](const HttpHead& h, HttpError e, std::string& resp) {
+              lookup_req_ = 0;
+              lookup_.busy = false;
+              std::optional<std::string> t;
+              if (e == HttpError::None && h.status == 200) t = ParseCompletionText(resp);
+              if (t) {
+                  std::string x = *t;
+                  size_t th = x.find("</think>");  // Denkmodelle: nur die Antwort
+                  if (th != std::string::npos) x = x.substr(th + 8);
+                  while (!x.empty() && (x.front() == ' ' || x.front() == '\n')) x.erase(0, 1);
+                  while (!x.empty() && (x.back() == ' ' || x.back() == '\n')) x.pop_back();
+                  lookup_.text = x;
+              }
+              lookup_.failed = lookup_.text.empty();
+              lookup_.offline = lookup_.failed && e != HttpError::None && link_ == NetLink::None;
+              Notify(kDirtyLookup);
+          },
+          &lookup_req_);
+    Notify(kDirtyLookup);
+}
+
+void AppController::CloseLookup() {
+    if (lookup_req_) p_.http.Cancel(lookup_req_);
+    lookup_req_ = 0;
+    lookup_ = Lookup{};
+    Notify(kDirtyLookup);
+}
+
+void AppController::SaveVocab() {
+    if (!lookup_.open || lookup_.text.empty() || lookup_.saved) return;
+    std::string line = "- **" + lookup_.word + "** – " + lookup_.text;
+    for (char& ch : line) if (ch == '\n') ch = ' ';
+    // Liste lokal führen (das Gerät schreibt die Notiz), neueste unten, höchstens ~16 KB
+    std::string md = p_.storage.Get("vocab", "");
+    md += line + "\n";
+    while (md.size() > 16000) {
+        size_t nl = md.find('\n');
+        if (nl == std::string::npos) break;
+        md.erase(0, nl + 1);
+    }
+    p_.storage.Set("vocab", md);
+    lookup_.saved = true;
+    SaveNote(p_.storage.Get("vocab_id", ""), Tr(StrId::VocabNote), md);
+    Notify(kDirtyLookup);
 }
 
 }  // namespace owui

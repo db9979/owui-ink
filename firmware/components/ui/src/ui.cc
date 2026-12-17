@@ -458,6 +458,7 @@ void Ui::Impl::Build() {
     lv_obj_clean(root);
     quick = quick_sheet = toast_box = nullptr;
     rem_card = nullptr;
+    lookup_box = nullptr;
     rem_card_id.clear();
     content = nullptr;
     followups = strip = strip_label = strip_stop = strip_refresh = page_label = listen = error_box = talk_label = nullptr;
@@ -507,6 +508,10 @@ void Ui::Impl::Build() {
         case Screen::Inbox: BuildInbox(); break;
         case Screen::Reminders: BuildReminders(); break;
     }
+    if (app.lookup().open) {  // Wörterbuch-Fenster gehört zum Reader
+        if (screen == Screen::Reader) ShowLookup();
+        else app.CloseLookup();
+    }
     ReminderCard();  // fällige Erinnerung bleibt über jedem Bildschirm
     // Zurück im offenen Chat (aus Liste, Reader, Standby …): Stand aus OpenWebUI still nachladen
     if (screen == Screen::Conversation && built_screen != Screen::Conversation) app.RefreshChat();
@@ -519,6 +524,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     hint = streaming ? RefreshMode::Fast : RefreshMode::Quality;
     InboxChanged(dirty);  // Hinweis, Zähler, Standby-Bild (auch im Dock)
     RemindersChanged(dirty);
+    if (dirty & kDirtyLookup) ShowLookup();
     if (screen == Screen::Dock) {
         ConvState s = app.state();
         if (s == ConvState::Thinking || s == ConvState::Transcribing || app.error()) {

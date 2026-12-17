@@ -1117,6 +1117,44 @@ static void TestOffline() {
 }
 
 // Erinnerungen: am Gerät erkannt (ohne Modell), fällig mit Vibration, Abgleich mit dem Hub
+static void TestLookup() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    LoadModels(f, app);
+    size_t chats = f.http.CountPath("/api/v1/chats/new");
+    app.LookupWord("Sonnenschein", "fiel heller Sonnenschein auf die Dorfstraße");
+    CHECK(app.lookup().open && app.lookup().busy);
+    auto* r = f.http.Find("/api/chat/completions");
+    if (!r) { CHECK(false); return; }
+    CHECK(Contains(r->req.body, "\"stream\":false") && Contains(r->req.body, "Sonnenschein") && Contains(r->req.body, "Dorfstraße"));
+    f.http.Respond(r->id, 200, "application/json",
+                   {R"({"choices":[{"message":{"content":"<think>hm</think>\nLicht der Sonne. Grundform: der Sonnenschein."}}]})"});
+    CHECK(!app.lookup().busy && !app.lookup().failed);
+    CHECK_EQ(app.lookup().text, std::string("Licht der Sonne. Grundform: der Sonnenschein."));
+    CHECK_EQ(f.http.CountPath("/api/v1/chats/new"), chats);  // kein Chat in OpenWebUI
+    // Vokabel: neue Notiz „Vokabeln“, danach dieselbe Notiz erweitern
+    app.SaveVocab();
+    auto* n = f.http.Find("/api/v1/notes/create");
+    CHECK(n && Contains(n->req.body, "Vokabeln") && Contains(n->req.body, "**Sonnenschein**"));
+    if (n) f.http.Respond(n->id, 200, "application/json", {R"({"id":"v1","title":"Vokabeln","data":{"content":{"md":"x"}}})"});
+    CHECK_EQ(f.storage.kv["vocab_id"], std::string("v1"));
+    CHECK(app.lookup().saved);
+    app.LookupWord("mittagsstill", "die mittagsstille Dorfstraße");
+    r = f.http.Find("/api/chat/completions");
+    if (r) f.http.Respond(r->id, 200, "application/json", {R"({"choices":[{"message":{"content":"Ruhig wie am Mittag."}}]})"});
+    app.SaveVocab();
+    n = f.http.Find("/api/v1/notes/v1/update");
+    CHECK(n && Contains(n->req.body, "Sonnenschein") && Contains(n->req.body, "mittagsstill"));
+    app.CloseLookup();
+    CHECK(!app.lookup().open);
+    // ohne Netz: Hinweis, keine Anfrage
+    app.SetLinkState(LinkState{false, false, true});
+    size_t before = f.http.reqs.size();
+    app.LookupWord("Herrenhaus", "des Herrenhauses");
+    CHECK(app.lookup().open && app.lookup().offline && !app.lookup().busy);
+    CHECK_EQ(f.http.reqs.size(), before);
+}
+
 static void TestReminders() {
     FakePlatform f;
     AppConfig c = Cfg();
@@ -1488,6 +1526,7 @@ int main() {
     TestPhotoAndBooks();
     TestOffline();
     TestReminders();
+    TestLookup();
     TestInbox();
     TestDictation();
     TestModelsAndHeaders();
