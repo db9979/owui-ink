@@ -9,7 +9,7 @@ ARG LVGL_VERSION=v9.5.0
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      curl ca-certificates git python3-venv python3-pip xz-utils util-linux acl cmake ninja-build build-essential \
+      curl ca-certificates git python3-venv python3-pip xz-utils util-linux procps acl cmake ninja-build build-essential \
  && rm -rf /var/lib/apt/lists/*
 
 # Emscripten für das virtuelle Gerät; dessen Node dient auch für opencode und Playwright
@@ -48,7 +48,7 @@ RUN bash -c '. /opt/emsdk/emsdk_env.sh >/dev/null 2>&1 \
  && C=/opt/emsdk/upstream/emscripten/cache && chgrp -R werk "$C" && chmod -R g+rwX "$C" \
  && find "$C" -type d -exec chmod g+s {} +
 
-COPY werkstatt/service.py werkstatt/entrypoint.sh werkstatt/opencode.json VERSION /opt/werkstatt/
+COPY werkstatt/service.py werkstatt/llm.py werkstatt/entrypoint.sh werkstatt/opencode.json VERSION /opt/werkstatt/
 RUN chmod +x /opt/werkstatt/entrypoint.sh
 ENV WERKSTATT_DATA=/data/werkstatt WERKSTATT_VORSCHAU=/data/vorschau WERKSTATT_FIRMWARE=/data/firmware \
     OPENCODE_URL=http://127.0.0.1:4096 EMSDK_DIR=/opt/emsdk

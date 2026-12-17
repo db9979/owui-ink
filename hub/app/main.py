@@ -2331,7 +2331,8 @@ async def selftest_speed(request: Request):
 WERKSTATT_URL = os.environ.get("WERKSTATT_URL", "").rstrip("/")
 WERKSTATT_TOKEN = os.environ.get("WERKSTATT_TOKEN", "")
 VORSCHAU_DIR = Path(os.environ.get("OWUI_INK_VORSCHAU_DIR", "/data/vorschau"))
-WERKSTATT_PATHS = re.compile(r"^(status|check|tasks|tasks/\d{1,6}(/(message|approve|accept|discard|abort|events|diff))?|revert/\d{1,6})$")
+WERKSTATT_ADMIN_PATHS = ("check", "config", "config/reset", "models")
+WERKSTATT_PATHS = re.compile(r"^(status|check|config|config/reset|models|tasks|tasks/\d{1,6}(/(message|approve|accept|discard|abort|events|diff))?|revert/\d{1,6})$")
 
 
 @app.api_route("/api/werkstatt/{path:path}", methods=["GET", "POST"])
@@ -2343,6 +2344,9 @@ async def werkstatt_proxy(path: str, request: Request):
         return JSONResponse({"configured": False, "detail": "Werkstatt ist nicht eingerichtet"}, status_code=404)
     if not WERKSTATT_PATHS.match(path):
         raise HTTPException(404, "Unbekannter Werkstatt-Pfad")
+    # Modell-Verbindung und Test nur aus dem Hub, nicht vom Gerät
+    if path in WERKSTATT_ADMIN_PATHS and (getattr(request.state, "who", None) or {}).get("via") == "device":
+        raise HTTPException(403, "Nur im Hub")
     headers = {"Content-Type": "application/json"}
     if WERKSTATT_TOKEN:
         headers["Authorization"] = f"Bearer {WERKSTATT_TOKEN}"

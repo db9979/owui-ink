@@ -43,9 +43,9 @@ Ergebnis: WASM → /vorschau/ im Hub · Firmware (signiert) → /data/firmware/<
 | `WERKSTATT_TOKEN` | ja | langes Zufallswort | Hub und Werkstatt teilen es; die Werkstatt nimmt nur Anfragen mit diesem Token an |
 | `WERKSTATT_REPO` | ja | `https://gitea.example.lan/ich/owui-ink.git` | dein Gitea-Repo (HTTPS) |
 | `WERKSTATT_GIT_TOKEN` | ja | `…` | Gitea-Token aus Schritt 1, wird nur vom Dienst benutzt |
-| `WERKSTATT_LLM_URL` | ja | `http://open-webui:8080/api` | OpenAI-kompatibler Endpunkt; bei OpenWebUI mit `/api` |
-| `WERKSTATT_LLM_KEY` | ja | `sk-…` | eigener Schlüssel für den Agenten (Schritt 2) |
-| `WERKSTATT_MODEL` | ja | `qwen3-coder` | Modell-ID wie in OpenWebUI |
+| `WERKSTATT_LLM_URL` | ja, oder im Hub | `http://open-webui:8080/api` | OpenAI-kompatibler Endpunkt; bei OpenWebUI mit `/api` |
+| `WERKSTATT_LLM_KEY` | ja, oder im Hub | `sk-…` | eigener Schlüssel für den Agenten (Schritt 2) |
+| `WERKSTATT_MODEL` | ja, oder im Hub | `qwen3-coder` | Modell-ID wie in OpenWebUI |
 | `OTA_SIGNING_KEY` | für echte Updates | 64 Hex-Zeichen | privater OTA-Schlüssel ([`updates.md`](updates.md)); leer = nur virtuelles Gerät |
 | `WERKSTATT_TAG` | nein | `latest` | Image-Version |
 
@@ -63,26 +63,38 @@ docker compose --profile hub --profile werkstatt up -d --build
 ```
 Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
 
-### Adresse oder Modell gewechselt
+### Modell-Verbindung im Hub (Adresse, Modell, Schlüssel)
 
-Die Werkstatt liest OpenWebUI-Adresse, Schlüssel und Modell **nur beim Start** aus dem Werkstatt-Stack. Nach einem
-Wechsel:
+Adresse, Modell und Schlüssel lassen sich ab 0.34 im Hub einstellen: *Werkstatt → Modell-Verbindung*. Werte dort gehen
+vor den Stack-Variablen; leere Felder nehmen den Wert aus dem Stack, *Auf Stack-Werte zurücksetzen* löscht alle drei.
 
-1. `WERKSTATT_LLM_URL` auf die neue Adresse setzen, **mit `/api`** am Ende (z. B. `http://open-webui:8080/api`).
-2. `WERKSTATT_MODEL` auf die neue Modell-ID, genau wie in OpenWebUI (*Admin → Modelle*). Das Konto des Agenten braucht
-   Zugriff auf dieses Modell.
-3. `WERKSTATT_LLM_KEY` nur neu, wenn sich die OpenWebUI-Instanz geändert hat (Schlüssel des Agenten-Kontos dort).
-4. Liegt OpenWebUI jetzt in einem anderen Docker-Netz, die `networks:`-Zeilen anpassen.
-5. Stack neu starten („Update the stack“), dann im Hub auf der Werkstatt-Seite **Verbindung testen**.
+- **Laden** holt die Modell-Liste von der eingetragenen Adresse, das Feld *Modell* bietet sie dann zur Auswahl an.
+- **Speichern und testen** speichert, startet den Agenten neu (wenige Sekunden) und prüft die Verbindung.
+- Der Schlüssel liegt nur im Datenordner der Werkstatt (`llm.json`, nur für den Dienst lesbar). Der Hub zeigt ihn nie
+  wieder an, und das Gerät kann diese Einstellungen weder lesen noch ändern.
+- Bei einer **neuen Adresse** muss der Schlüssel neu eingegeben werden: Der bisherige geht nie an einen anderen Server.
+- Während ein Auftrag läuft, lässt sich die Verbindung nicht ändern.
 
-„Agent läuft“ oben heißt nur, dass opencode im Container läuft. Ob das Modell antwortet, zeigt erst **Verbindung
-testen**: Es schickt eine kurze Testfrage über denselben Weg wie ein Auftrag (Plan-Agent, ändert nichts).
+Im Stack bleiben `WERKSTATT_LLM_URL`, `WERKSTATT_MODEL` und `WERKSTATT_LLM_KEY` als Rückfallwerte; sie dürfen auch leer
+sein, wenn alles im Hub steht.
+
+**Verbindung testen** prüft in Schritten und zeigt, wo es hängt:
+
+1. *Adresse*: `<adresse>/models` erreichbar (mit `/api` am Ende).
+2. *Schlüssel*: angenommen.
+3. *Modell*: steht in der Liste, die das Agenten-Konto sieht (sonst nennt der Test die verfügbaren).
+4. *Antwort direkt*: eine kurze Frage direkt an OpenWebUI, mit Zeit – ein großes Modell braucht beim ersten Mal länger.
+5. *Agent*: dieselbe Frage über opencode (Plan-Agent, ändert nichts). Wiederholt opencode intern, weil das Modell einen
+   Fehler meldet, steht dessen Meldung hier statt nur „keine Antwort“.
+
+Bis zu 3 Minuten je Schritt. Klappt 4, aber nicht 5, liegt es meist am Modell: Es muss Werkzeugaufrufe (tool calling)
+beherrschen und den langen Systemtext des Agenten verkraften (Kontextlänge in OpenWebUI bzw. im Modell-Server).
 
 | Meldung beim Test | Ursache |
 |---|---|
-| 401, „Unauthorized“, „invalid api key“ | `WERKSTATT_LLM_KEY` falsch oder von der alten Instanz |
-| „model not found“, 404 | `WERKSTATT_MODEL` falsch, oder das Agenten-Konto darf das Modell nicht nutzen |
-| „connection refused“, „fetch failed“, Zeitüberschreitung | `WERKSTATT_LLM_URL` falsch (fehlt `/api`?) oder anderes Docker-Netz |
+| 401, „Unauthorized“, „invalid api key“ | Schlüssel falsch oder von der alten Instanz |
+| „model not found“, 404 | Modell-ID falsch, oder das Agenten-Konto darf das Modell nicht nutzen |
+| „connection refused“, „fetch failed“, Zeitüberschreitung | Adresse falsch (fehlt `/api`?) oder anderes Docker-Netz |
 | „Agent (opencode) läuft nicht“ | Container-Log ansehen; meist fehlt eine der Variablen |
 
 ## Bedienung

@@ -51,6 +51,18 @@ class WerkstattProxyTest(unittest.TestCase):
             self.assertEqual(self.c.request("POST" if "accept" in p or "revert" in p or p == "check" else "GET",
                                             f"/api/werkstatt/{p}", headers=H).status_code, 200, p)
 
+    def test_model_settings_not_for_devices(self):
+        orig = main._identify
+        main._identify = lambda req: {"admin": True, "user": None, "device": {"id": "d"}, "via": "device"}
+        try:
+            for p in ("config", "config/reset", "models", "check"):
+                self.assertEqual(self.c.post(f"/api/werkstatt/{p}", headers=H, json={}).status_code, 403, p)
+            self.assertEqual(self.c.get("/api/werkstatt/status", headers=H).status_code, 200)
+        finally:
+            main._identify = orig
+        self.assertEqual(self.c.post("/api/werkstatt/config", headers=H, json={"model": "m"}).status_code, 200)
+        self.assertEqual(self.seen[-1][1], "/config")
+
     def test_streams_events(self):
         r = self.c.get("/api/werkstatt/tasks/3/events")  # EventSource schickt keinen eigenen Header
         self.assertTrue(r.headers["content-type"].startswith("text/event-stream"))

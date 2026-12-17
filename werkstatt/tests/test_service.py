@@ -29,6 +29,9 @@ class Stub:
     lost: set = set()         # Sitzungen, die opencode nach einem Neustart nicht mehr kennt
     deleted: list = []        # gelöschte Sitzungen (Verbindungstest)
     model_error = None        # Meldung: Modell antwortet mit Fehler (Verbindungstest)
+    owui_models = ["qwen-neu", "llama-alt"]   # OpenWebUI im Kleinen: /api/models, /api/chat/completions
+    owui_key = "sk-agent"
+    owui_auth: list = []
     n = 0
     cond = threading.Condition()
 
@@ -58,6 +61,11 @@ class StubHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/api/models":
+            Stub.owui_auth.append(self.headers.get("Authorization"))
+            if self.headers.get("Authorization") != f"Bearer {Stub.owui_key}":
+                return self._json({"detail": "Not authenticated"}, 401)
+            return self._json({"data": [{"id": m} for m in Stub.owui_models]})
         if u.path == "/global/health":
             return self._json({"healthy": True})
         if u.path.startswith("/session/") and u.path.count("/") == 2:
@@ -90,6 +98,10 @@ class StubHandler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
         directory = parse_qs(u.query).get("directory", [""])[0]
+        if u.path == "/api/chat/completions":
+            if body.get("model") not in Stub.owui_models:
+                return self._json({"detail": "Model not found"}, 404)
+            return self._json({"choices": [{"message": {"content": "OK"}}]})
         if u.path == "/session":
             Stub.n += 1
             return self._json({"id": f"ses_{Stub.n}"})
@@ -169,7 +181,9 @@ class WerkstattTest(unittest.TestCase):
             "WERKSTATT_FIRMWARE": str(cls.tmp / "firmware"), "WERKSTATT_REPO": str(origin),
             "OPENCODE_URL": f"http://127.0.0.1:{cls.server.server_address[1]}", "OTA_SIGNING_KEY_FILE": str(key),
             "WERKSTATT_TOKEN": "geheim", "WERKSTATT_MAX_LINES": "50",
-            "WERKSTATT_TEST_ENVFAIL": str(cls.tmp / "ENVFAIL"),
+            "WERKSTATT_TEST_ENVFAIL": str(cls.tmp / "ENVFAIL"), "WERKSTATT_RESTART_WAIT": "0",
+            "WERKSTATT_LLM_URL": f"http://127.0.0.1:{cls.server.server_address[1]}/api",
+            "WERKSTATT_MODEL": "qwen-neu", "WERKSTATT_LLM_KEY": "sk-agent",
         }
         cls.old_env = {k: os.environ.get(k) for k in env}
         os.environ.update(env)
@@ -256,6 +270,7 @@ class WerkstattTest(unittest.TestCase):
         r = self.client.post("/check").json()
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["reply"], "OK")
+        self.assertEqual([x["name"] for x in r["steps"]], ["Adresse", "Schlüssel", "Modell", "Antwort direkt", "Agent"])
         self.assertEqual(Stub.agents[n0:], ["plan"], "Test darf nur mit dem Plan-Agenten laufen (keine Änderungen)")
         self.assertIn(Stub.prompts[-1][0], Stub.deleted, "Testsitzung wird gelöscht")
         Stub.model_error = "Model not found: altes-modell"
@@ -265,7 +280,7 @@ class WerkstattTest(unittest.TestCase):
             Stub.model_error = None
         self.assertFalse(r["ok"])
         self.assertIn("Model not found", r["error"])
-        self.assertIn("WERKSTATT_MODEL", r["hint"])
+        self.assertIn("Modell-Verbindung", r["hint"])
         from fastapi.testclient import TestClient
         self.assertEqual(TestClient(self.svc.app).post("/check").status_code, 401)
         self.svc._current["task"] = 99
@@ -273,6 +288,56 @@ class WerkstattTest(unittest.TestCase):
             self.assertEqual(self.client.post("/check").status_code, 409)
         finally:
             self.svc._current["task"] = None
+
+    def test_config_from_hub(self):
+        try:
+            c = self.client.get("/config").json()
+            self.assertEqual((c["model"], c["key_set"], c["source"]["model"]), ("qwen-neu", True, "stack"))
+            self.assertNotIn("sk-agent", json.dumps(c), "Schlüssel verlässt den Dienst nie")
+            # falsches Modell im Hub → Test nennt Schritt Modell und verfügbare
+            self.assertEqual(self.client.post("/config", json={"model": "gibts-nicht"}).status_code, 200)
+            self.assertEqual(self.client.get("/config").json()["source"]["model"], "hub")
+            r = self.client.post("/check").json()
+            self.assertFalse(r["ok"])
+            self.assertEqual(r["steps"][-1]["name"], "Modell")
+            self.assertIn("qwen-neu", r["steps"][-1]["detail"])
+            # falscher Schlüssel
+            self.client.post("/config", json={"model": "", "key": "sk-falsch"})
+            r = self.client.post("/check").json()
+            self.assertEqual((r["steps"][-1]["name"], r["steps"][-1]["ok"]), ("Schlüssel", False))
+            self.client.post("/config", json={"key": "", "clear_key": True})
+            self.assertTrue(self.client.post("/check").json()["ok"])
+            # Datei nur für den Dienst lesbar
+            mode = (self.tmp / "data" / "llm.json").stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600)
+            # neue Adresse ohne neuen Schlüssel: abgelehnt (Schlüssel geht nicht an fremde Server)
+            r = self.client.post("/config", json={"url": "https://fremd.example/api"})
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("Schlüssel neu", r.json()["detail"])
+            self.assertEqual(self.client.post("/config", json={"url": "ftp://x"}).status_code, 400)
+            # Modell-Liste: fremde Adresse bekommt den gespeicherten Schlüssel nicht
+            Stub.owui_auth.clear()
+            ms = self.client.post("/models", json={}).json()
+            self.assertEqual(ms["models"], ["llama-alt", "qwen-neu"])
+            self.assertEqual(Stub.owui_auth[-1], "Bearer sk-agent")
+            other = self.svc.llmcfg.stack()["url"].replace("127.0.0.1", "localhost")
+            Stub.owui_auth.clear()
+            self.assertEqual(self.client.post("/models", json={"url": other}).status_code, 400)
+            self.assertEqual(Stub.owui_auth, [None])
+            # besetzt: nicht speichern
+            self.svc._current["task"] = 98
+            try:
+                self.assertEqual(self.client.post("/config", json={"model": "x"}).status_code, 409)
+            finally:
+                self.svc._current["task"] = None
+        finally:
+            self.client.post("/config/reset")
+        self.assertEqual(self.client.get("/config").json()["source"]["model"], "stack")
+
+    def test_llm_env_helper(self):
+        out = subprocess.run([sys.executable, str(ROOT / "werkstatt/llm.py")], capture_output=True, check=True,
+                             env=dict(os.environ)).stdout.decode()
+        self.assertEqual(out.split("\0")[:3], [os.environ["WERKSTATT_LLM_URL"], "qwen-neu", "sk-agent"])
 
     def test_auth_required(self):
         from fastapi.testclient import TestClient

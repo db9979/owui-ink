@@ -9,8 +9,10 @@ Nur im Docker-Netz erreichbar; der Hub reicht `/api/werkstatt/*` an diesen Diens
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import sys
 import queue
 import re
 import shutil
@@ -24,6 +26,9 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import llm as llmcfg  # noqa: E402
+
 DATA = Path(os.environ.get("WERKSTATT_DATA", "/data/werkstatt"))
 WORK = Path(os.environ.get("WERKSTATT_WORK", str(DATA / "work")))
 RUNS = DATA / "runs"
@@ -35,7 +40,6 @@ OPENCODE = os.environ.get("OPENCODE_URL", "http://127.0.0.1:4096").rstrip("/")
 TOKEN = os.environ.get("WERKSTATT_TOKEN", "")
 GIT_TOKEN_FILE = os.environ.get("WERKSTATT_GIT_TOKEN_FILE", "")
 OTA_KEY_FILE = os.environ.get("OTA_SIGNING_KEY_FILE", "")
-MODEL = os.environ.get("WERKSTATT_MODEL", "")
 
 
 def _own_version() -> str:
@@ -264,6 +268,9 @@ def _watch_events(t: dict, sid: str, stop: threading.Event, ready: threading.Eve
                         err = props.get("error") or {}
                         _log(t, "Fehler beim Modell: " + str((err.get("data") or {}).get("message") or err)[:200]
                              + f" – {LLM_HINT}")
+                    elif (msg := _event_problem(ev)) and msg not in seen:
+                        seen.add(msg)
+                        _log(t, "Modell: " + msg)
         except Exception:  # Verbindung weg: kurz warten, neu verbinden
             if stop.wait(1):
                 return
@@ -804,50 +811,286 @@ def _startup():
 @app.get("/status")
 def status():
     with _lock:
-        return {"ok": True, "agent": _agent_ok(), "model": MODEL, "busy": _current["task"],
+        return {"ok": True, "agent": _agent_ok(), "model": _llm()["model"], "busy": _current["task"],
                 "queue": _jobs.qsize(), "secret_warning": bool(os.environ.get("WERKSTATT_SECRET_WARNING")),
                 "signing": _signing(), "version": SERVICE_VERSION}
 
 
-LLM_HINT = ("WERKSTATT_LLM_URL (OpenWebUI-Adresse mit /api), WERKSTATT_MODEL und WERKSTATT_LLM_KEY im Werkstatt-Stack "
-            "prüfen, danach den Stack neu starten")
+LLM_HINT = ("Adresse (mit /api), Modell und Schlüssel unter „Modell-Verbindung“ im Hub prüfen "
+            "(oder WERKSTATT_LLM_URL, WERKSTATT_MODEL, WERKSTATT_LLM_KEY im Werkstatt-Stack)")
+AGENT_RESTART_WAIT = float(os.environ.get("WERKSTATT_RESTART_WAIT", "3"))
+CHECK_TIMEOUT = int(os.environ.get("WERKSTATT_CHECK_TIMEOUT", "180"))
+
+
+def _llm() -> dict:
+    llmcfg.DATA = DATA
+    return llmcfg.effective()
+
+
+def _llm_headers(key: str) -> dict:
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def _err_text(r: httpx.Response) -> str:
+    try:
+        d = r.json()
+        e = d.get("detail") or d.get("error") or d
+        if isinstance(e, dict):
+            e = e.get("message") or e
+        return f"HTTP {r.status_code}: {str(e)[:200]}"
+    except ValueError:
+        return f"HTTP {r.status_code}: {r.text[:200]}"
+
+
+def _list_models(url: str, key: str) -> list[str]:
+    """Modell-IDs von OpenWebUI; wirft httpx-Fehler bzw. RuntimeError mit lesbarer Meldung."""
+    r = httpx.get(url + "/models", headers=_llm_headers(key), timeout=15)
+    if r.status_code in (401, 403):
+        raise PermissionError(_err_text(r))
+    if r.status_code != 200:
+        raise RuntimeError(_err_text(r))
+    try:
+        data = r.json()
+    except ValueError:
+        raise RuntimeError("Antwort ist kein JSON – stimmt die Adresse (mit /api am Ende)?")
+    items = data.get("data") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise RuntimeError("Keine Modell-Liste – stimmt die Adresse (mit /api am Ende)?")
+    return [str(m.get("id")) for m in items if isinstance(m, dict) and m.get("id")]
+
+
+def _watch_check(sid: str, stop: threading.Event, ready: threading.Event, seen: list):
+    """Während des Tests: Wiederholungen und Fehler von opencode mitschreiben (sonst nur „keine Antwort“)."""
+    try:
+        with httpx.stream("GET", OPENCODE + "/event", params={"directory": str(WORK)},
+                          timeout=httpx.Timeout(10, read=None)) as r:
+            ready.set()
+            for line in r.iter_lines():
+                if stop.is_set():
+                    return
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    ev = json.loads(line[5:])
+                except ValueError:
+                    continue
+                props = ev.get("properties") or {}
+                if props.get("sessionID") != sid:
+                    continue
+                msg = _event_problem(ev)
+                if msg:
+                    seen.append(msg)
+    except Exception:
+        ready.set()
+
+
+def _event_problem(ev: dict) -> str | None:
+    """Fehler oder Wiederholung aus einem opencode-Ereignis als Text."""
+    props = ev.get("properties") or {}
+    if ev.get("type") == "session.error":
+        err = props.get("error") or {}
+        return str((err.get("data") or {}).get("message") or err.get("name") or err)[:300]
+    if ev.get("type") == "session.status":
+        st = props.get("status") or {}
+        if st.get("type") == "retry":
+            return f"Wiederholung {st.get('attempt', '?')}: {str(st.get('message') or '')[:300]}"
+    return None
 
 
 @app.post("/check")
 def check_connection(request: Request):
-    """Verbindungstest: eine kurze Frage über opencode – prüft Adresse, Schlüssel und Modell wie ein echter Auftrag."""
+    """Verbindungstest in Schritten: Adresse → Schlüssel → Modell → Antwort direkt → Antwort über den Agenten."""
     _auth(request)
     with _lock:
         if _current["task"]:
             raise HTTPException(409, "Die Werkstatt arbeitet gerade an einem Auftrag – Test danach wiederholen")
+    cfg = _llm()
+    url, model, key = cfg["url"], cfg["model"], cfg["key"]
+    steps: list[dict] = []
+
+    def done(ok: bool, error: str = "", **extra):
+        out = {"ok": ok, "model": model, "url": url, "steps": steps, **extra}
+        if not ok:
+            out["error"], out["hint"] = error, LLM_HINT
+        return out
+
+    def step(name: str, ok: bool, detail: str = "", t0: float | None = None):
+        steps.append({"name": name, "ok": ok, "detail": detail,
+                      **({"seconds": round(time.time() - t0, 1)} if t0 is not None else {})})
+
+    if not url or not model:
+        step("Einstellungen", False, "Adresse oder Modell fehlt")
+        return done(False, "Adresse oder Modell fehlt")
+    # 1–3: direkt an OpenWebUI
+    t0 = time.time()
+    try:
+        ids = _list_models(url, key)
+        step("Adresse", True, url, t0)
+        step("Schlüssel", True, "angenommen" if key else "ohne Schlüssel")
+    except PermissionError as e:
+        step("Adresse", True, url, t0)
+        step("Schlüssel", False, str(e))
+        return done(False, "Schlüssel abgelehnt: " + str(e))
+    except RuntimeError as e:
+        step("Adresse", False, str(e), t0)
+        return done(False, str(e))
+    except httpx.HTTPError as e:
+        step("Adresse", False, f"nicht erreichbar ({type(e).__name__})", t0)
+        return done(False, f"OpenWebUI unter {url} nicht erreichbar ({type(e).__name__})")
+    if model not in ids:
+        near = [i for i in ids if model.lower()[:6] in i.lower()][:5] or ids[:8]
+        step("Modell", False, "nicht in der Liste. Verfügbar u. a.: " + ", ".join(near))
+        return done(False, f"Modell „{model}“ gibt es dort nicht (oder das Konto darf es nicht nutzen)", models=ids[:50])
+    step("Modell", True, model)
+    t0 = time.time()
+    try:
+        r = httpx.post(url + "/chat/completions", headers=_llm_headers(key), timeout=CHECK_TIMEOUT, json={
+            "model": model, "stream": False, "max_tokens": 32,
+            "messages": [{"role": "user", "content": "Antworte nur mit dem Wort OK."}]})
+        if r.status_code != 200:
+            step("Antwort direkt", False, _err_text(r), t0)
+            return done(False, "Modell antwortet mit Fehler: " + _err_text(r))
+        step("Antwort direkt", True, "", t0)
+    except httpx.TimeoutException:
+        step("Antwort direkt", False, f"keine Antwort in {CHECK_TIMEOUT} s", t0)
+        return done(False, f"Das Modell antwortet nicht in {CHECK_TIMEOUT} s – läuft es (geladen, GPU frei)?")
+    except httpx.HTTPError as e:
+        step("Antwort direkt", False, type(e).__name__, t0)
+        return done(False, f"Verbindung abgebrochen ({type(e).__name__})")
+    # 4: über den Agenten, wie ein Auftrag (Plan-Agent, ändert nichts)
     if not _agent_ok():
-        return {"ok": False, "model": MODEL, "error": "Agent (opencode) läuft nicht – Container-Log ansehen"}
-    t0, sid = time.time(), None
+        step("Agent", False, "opencode läuft nicht")
+        return done(False, "Agent (opencode) läuft nicht – Container-Log ansehen")
+    t0, sid, seen = time.time(), None, []
+    stop, ready = threading.Event(), threading.Event()
     try:
         sid = _oc("POST", "/session", json={"title": "Verbindungstest"})["id"]
-        res = _oc("POST", f"/session/{sid}/message", timeout=90, json={
+        threading.Thread(target=_watch_check, args=(sid, stop, ready, seen), daemon=True).start()
+        ready.wait(5)
+        res = _oc("POST", f"/session/{sid}/message", timeout=CHECK_TIMEOUT, json={
             "agent": "plan", "parts": [{"type": "text", "text": "Antworte nur mit dem Wort OK."}]})
         err = ((res or {}).get("info") or {}).get("error")
         if err:
             msg = str((err.get("data") or {}).get("message") or err.get("name") or err)[:300]
-            return {"ok": False, "model": MODEL, "error": msg, "hint": LLM_HINT}
+            step("Agent", False, msg, t0)
+            return done(False, "Agent: " + msg)
         texts = [p.get("text", "") for p in (res or {}).get("parts", []) if p.get("type") == "text"]
         reply = " ".join(x for x in texts if x).strip()
         if not reply:
-            return {"ok": False, "model": MODEL, "error": "Das Modell hat leer geantwortet", "hint": LLM_HINT}
-        return {"ok": True, "model": MODEL, "reply": reply[:80], "seconds": round(time.time() - t0, 1)}
+            step("Agent", False, "leere Antwort", t0)
+            return done(False, "Das Modell hat dem Agenten leer geantwortet (Werkzeugaufrufe unterstützt?)")
+        step("Agent", True, reply[:80], t0)
+        return done(True, reply=reply[:80], seconds=round(time.time() - t0, 1))
     except httpx.TimeoutException:
         if sid:
             _stop_agent(sid)
-        return {"ok": False, "model": MODEL, "error": "Keine Antwort in 90 s", "hint": LLM_HINT}
+        why = seen[-1] if seen else "keine Fehlermeldung vom Agenten"
+        step("Agent", False, f"keine Antwort in {CHECK_TIMEOUT} s – {why}", t0)
+        return done(False, f"Agent bekommt in {CHECK_TIMEOUT} s keine Antwort: {why}")
     except httpx.HTTPError as e:
-        return {"ok": False, "model": MODEL, "error": f"opencode: {type(e).__name__}", "hint": LLM_HINT}
+        step("Agent", False, type(e).__name__, t0)
+        return done(False, f"opencode: {type(e).__name__}")
     finally:
+        stop.set()
         if sid:
             try:
                 _oc("DELETE", f"/session/{sid}", timeout=10)
             except Exception:
                 pass
+
+
+@app.get("/config")
+def get_config(request: Request):
+    """Modell-Verbindung ohne Schlüssel: nur ob einer gesetzt ist und woher die Werte kommen."""
+    _auth(request)
+    cfg = _llm()
+    st = llmcfg.stack()
+    return {"url": cfg["url"], "model": cfg["model"], "key_set": bool(cfg["key"]), "source": cfg["source"],
+            "stack": {"url": st["url"], "model": st["model"], "key_set": bool(st["key"])}}
+
+
+def _await_agent_restart():
+    if AGENT_RESTART_WAIT <= 0:
+        return
+    time.sleep(AGENT_RESTART_WAIT)
+    end = time.time() + 40
+    while time.time() < end and not _agent_ok():
+        time.sleep(1)
+
+
+@app.post("/config")
+async def set_config(request: Request):
+    """Werte aus dem Hub speichern; leer = Wert aus dem Stack. Der Agent startet danach neu (entrypoint.sh)."""
+    _auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Ungültige Anfrage")
+    with _lock:
+        if _current["task"]:
+            raise HTTPException(409, "Die Werkstatt arbeitet gerade – Änderung danach speichern")
+    old = _llm()
+    llmcfg.DATA = DATA
+    cur = llmcfg.saved()
+    url = llmcfg.norm_url(str(body.get("url", cur["url"]) or ""))
+    model = str(body.get("model", cur["model"]) or "").strip()
+    if url and (msg := llmcfg.check_url(url)):
+        raise HTTPException(400, msg)
+    if len(model) > 200 or any(c.isspace() for c in model):
+        raise HTTPException(400, "Modell-ID ungültig")
+    new_key = body.get("key")
+    key = cur["key"] if new_key is None else str(new_key).strip()
+    if body.get("clear_key"):
+        key = ""
+    if len(key) > 500 or any(c.isspace() for c in key):
+        raise HTTPException(400, "Schlüssel ungültig")
+    eff_url = url or llmcfg.stack()["url"]
+    eff_key = key or llmcfg.stack()["key"]
+    if (new_key is None or not str(new_key).strip()) and eff_key and old["url"] and eff_url \
+            and not llmcfg.same_host(eff_url, old["url"]):
+        raise HTTPException(400, "Bei einer neuen Adresse bitte den Schlüssel neu eingeben – der bisherige geht nicht "
+                                 "an einen anderen Server.")
+    llmcfg.save({"url": url, "model": model, "key": key})
+    await asyncio.to_thread(_await_agent_restart)
+    return get_config(request)
+
+
+@app.post("/config/reset")
+async def reset_config(request: Request):
+    _auth(request)
+    with _lock:
+        if _current["task"]:
+            raise HTTPException(409, "Die Werkstatt arbeitet gerade – danach zurücksetzen")
+    llmcfg.DATA = DATA
+    llmcfg.reset()
+    await asyncio.to_thread(_await_agent_restart)
+    return get_config(request)
+
+
+@app.post("/models")
+async def models(request: Request):
+    """Modelle einer (auch noch ungespeicherten) Adresse; den gespeicherten Schlüssel nur an denselben Server."""
+    _auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    cfg = _llm()
+    url = llmcfg.norm_url(str(body.get("url") or cfg["url"]))
+    if not url or (msg := llmcfg.check_url(url)):
+        raise HTTPException(400, msg if url else "Adresse fehlt")
+    key = str(body.get("key") or "").strip()
+    if not key and cfg["url"] and llmcfg.same_host(url, cfg["url"]):
+        key = cfg["key"]
+    try:
+        ids = await asyncio.to_thread(_list_models, url, key)
+    except PermissionError as e:
+        raise HTTPException(400, "Schlüssel abgelehnt: " + str(e))
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(400, f"{url} nicht erreichbar ({type(e).__name__})")
+    return {"models": sorted(ids)}
 
 
 @app.get("/tasks")

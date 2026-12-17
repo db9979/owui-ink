@@ -2,6 +2,25 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.34.0] – 2026-12-17
+
+### Neu
+- **Werkstatt: Modell-Verbindung im Hub.** OpenWebUI-Adresse, Modell und Schlüssel des Agenten lassen sich auf der
+  Werkstatt-Seite einstellen, ohne den Stack anzufassen.
+  - *Laden* holt die Modell-Liste zur Auswahl.
+  - Nach dem Speichern startet der Agent von selbst neu.
+  - Leere Felder und *Zurücksetzen* nehmen die Stack-Werte.
+  - Der Schlüssel bleibt in der Werkstatt (nur für den Dienst lesbar). Der Hub zeigt ihn nie an, das Gerät hat keinen
+    Zugriff, und bei neuer Adresse muss er neu eingegeben werden.
+- **Verbindung testen in Schritten:** Adresse, Schlüssel, Modell in der Liste, Antwort direkt (mit Zeit), Antwort über
+  den Agenten. Der Test nennt verfügbare Modelle und zeigt Fehler, die opencode sonst still wiederholt. Zeitlimit 3 min
+  je Schritt statt 90 s.
+
+### Geändert
+- Aufträge zeigen Wiederholungen des Modells im Verlauf („Modell: Wiederholung 2: …“) statt nur zu warten.
+- Der Agent startet nach einem Absturz von selbst neu. Fehlen Adresse oder Modell, startet der Container trotzdem; sie
+  lassen sich dann im Hub eintragen.
+
 ## [0.33.1] – 2026-12-17
 
 ### Neu

@@ -125,6 +125,16 @@ def new_task(text, kind="task", planned=False):
     return t
 
 
+LLM = {"url": "", "model": "", "key": ""}   # Werte aus dem Hub (leer = Stack)
+MODELS = ["mock", "qwen3-coder", "qwen38-27b-unsloth-nvfp4"]
+
+
+def config():
+    st = {"url": "http://open-webui:8080/api", "model": "mock", "key_set": True}
+    src = {k: ("hub" if LLM[k] else "stack") for k in ("url", "model", "key")}
+    return {"url": LLM["url"] or st["url"], "model": LLM["model"] or st["model"], "key_set": True, "source": src, "stack": st}
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -145,8 +155,10 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0].strip("/")
+        if path == "config":
+            return self.send(config())
         if path == "status":
-            return self.send({"ok": True, "agent": True, "model": "mock", "busy": None, "version": MOCK_VERSION})
+            return self.send({"ok": True, "agent": True, "model": LLM["model"] or "mock", "busy": None, "version": MOCK_VERSION})
         if path == "tasks":
             items = sorted(TASKS.values(), key=lambda t: int(t["id"]), reverse=True)
             return self.send({"tasks": [short(t) for t in items], "busy": None,
@@ -202,7 +214,28 @@ class H(BaseHTTPRequestHandler):
             body = {}
         if path == "check":
             time.sleep(0.5)
-            return self.send({"ok": True, "model": "mock", "reply": "OK", "seconds": 0.5})
+            m = LLM["model"] or "mock"
+            steps = [{"name": "Adresse", "ok": True, "detail": LLM["url"] or "http://open-webui:8080/api", "seconds": 0.1},
+                     {"name": "Schlüssel", "ok": True, "detail": "angenommen"}]
+            if m not in MODELS:
+                steps.append({"name": "Modell", "ok": False, "detail": "nicht in der Liste. Verfügbar u. a.: " + ", ".join(MODELS)})
+                return self.send({"ok": False, "model": m, "steps": steps, "error": f"Modell „{m}“ gibt es dort nicht",
+                                  "hint": "Adresse (mit /api), Modell und Schlüssel unter „Modell-Verbindung“ im Hub prüfen"})
+            steps += [{"name": "Modell", "ok": True, "detail": m}, {"name": "Antwort direkt", "ok": True, "detail": "", "seconds": 0.2},
+                      {"name": "Agent", "ok": True, "detail": "OK", "seconds": 0.3}]
+            return self.send({"ok": True, "model": m, "reply": "OK", "seconds": 0.5, "steps": steps})
+        if path == "config":
+            for k in ("url", "model"):
+                if k in body:
+                    LLM[k] = str(body[k]).strip()
+            if body.get("key"):
+                LLM["key"] = "gesetzt"
+            return self.send(config())
+        if path == "config/reset":
+            LLM.update(url="", model="", key="")
+            return self.send(config())
+        if path == "models":
+            return self.send({"models": MODELS})
         if path == "tasks":
             text = str(body.get("text", "")).strip()
             if len(text) < 3:

@@ -28,21 +28,49 @@ for f in ${WERKSTATT_GIT_TOKEN_FILE:-} ${OTA_SIGNING_KEY_FILE:-}; do
 done
 
 # Schlüssel des Agenten für die OpenWebUI: einziges Geheimnis, das der Agent sieht.
+# Adresse, Modell und Schlüssel kommen aus dem Stack oder – vorrangig – aus dem Hub (llm.json, werkstatt/llm.py).
 # Die OPENCODE_DISABLE_*-Schalter unten: keine Konfiguration aus der Arbeitskopie (der Agent könnte sich sonst
 # per opencode.json selbst Rechte geben), keine Abrufe von opencode-Servern (Modellkatalog, Updates, Plugins).
+start_agent() {
+  local v=()
+  mapfile -d '' -t v < <(WERKSTATT_DATA="$D" python3 /opt/werkstatt/llm.py)
+  if [ -z "${v[0]:-}" ] || [ -z "${v[1]:-}" ]; then
+    echo "WARNUNG: OpenWebUI-Adresse oder Modell fehlt – im Hub (Werkstatt → Modell-Verbindung) oder im Stack eintragen" >&2
+  fi
+  runuser -u agent -- env -i HOME=/home/agent PATH="$PATH" LANG=C.UTF-8 \
+    WERKSTATT_LLM_URL="${v[0]:-http://unset.invalid/api}" WERKSTATT_LLM_KEY="${v[2]:-}" WERKSTATT_MODEL="${v[1]:-unset}" \
+    OPENCODE_CONFIG=/opt/werkstatt/opencode.json EMSDK_DIR=/opt/emsdk \
+    OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_AUTOUPDATE=1 \
+    OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 OPENCODE_DISABLE_EXTERNAL_SKILLS=1 \
+    OPENCODE_DISABLE_CLAUDE_CODE=1 \
+    bash -c 'umask 002; cd "'"$D"'/work"; exec opencode serve --port 4096 --hostname 127.0.0.1 --pure' &
+  AGENT_PID=$!
+}
+# Wächter (root): Agent neu starten, wenn der Hub die Modell-Verbindung ändert oder der Agent abstürzt
+(
+  AGENT_PID=""; last=""
+  while true; do
+    sig=$(stat -c "%y %s" "$D/llm.json" 2>/dev/null || echo none)
+    if [ "$sig" != "$last" ] || ! kill -0 "$AGENT_PID" 2>/dev/null; then
+      if [ -n "$AGENT_PID" ] && kill -0 "$AGENT_PID" 2>/dev/null; then
+        echo "Modell-Verbindung geändert – Agent startet neu" >&2
+        kill "$AGENT_PID" 2>/dev/null; wait "$AGENT_PID" 2>/dev/null || true
+        pkill -u agent -f "opencode serve" 2>/dev/null || true; sleep 1
+      elif [ -n "$AGENT_PID" ]; then
+        echo "Agent beendet – starte neu" >&2; sleep 3
+      fi
+      start_agent; last=$sig
+    fi
+    sleep 2
+  done
+) &
+
+# Der Dienst prüft die Verbindung auch direkt (Verbindung testen) und braucht dafür den Schlüssel aus dem Stack;
+# der Agent (anderer Nutzer) kann die Umgebung des Dienstes nicht lesen.
 LLM_KEY=""
 if [ -n "${WERKSTATT_LLM_KEY_FILE:-}" ] && [ -r "$WERKSTATT_LLM_KEY_FILE" ]; then LLM_KEY=$(cat "$WERKSTATT_LLM_KEY_FILE"); fi
-LLM_KEY=${LLM_KEY:-${WERKSTATT_LLM_KEY:-}}
-
-runuser -u agent -- env -i HOME=/home/agent PATH="$PATH" LANG=C.UTF-8 \
-  WERKSTATT_LLM_URL="${WERKSTATT_LLM_URL:?OpenWebUI-Adresse fehlt, z. B. http://open-webui:8080/api}" \
-  WERKSTATT_LLM_KEY="$LLM_KEY" WERKSTATT_MODEL="${WERKSTATT_MODEL:?Modell-ID fehlt}" \
-  OPENCODE_CONFIG=/opt/werkstatt/opencode.json EMSDK_DIR=/opt/emsdk \
-  OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_AUTOUPDATE=1 \
-  OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 OPENCODE_DISABLE_EXTERNAL_SKILLS=1 \
-  OPENCODE_DISABLE_CLAUDE_CODE=1 \
-  bash -c 'umask 002; cd "'"$D"'/work"; exec opencode serve --port 4096 --hostname 127.0.0.1 --pure' &
-unset WERKSTATT_LLM_KEY LLM_KEY
+export WERKSTATT_LLM_KEY="${LLM_KEY:-${WERKSTATT_LLM_KEY:-}}"
+unset LLM_KEY WERKSTATT_LLM_KEY_FILE
 
 exec runuser -u werkstatt -- env HOME=/home/werkstatt bash -c \
   'umask 002; git config --global --add safe.directory "*"; exec python3 -m uvicorn service:app --app-dir /opt/werkstatt --host 0.0.0.0 --port 8090'

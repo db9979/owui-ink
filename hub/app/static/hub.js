@@ -657,14 +657,62 @@ async function wstatus() {
     return false;
   }
 }
+const SRC = {hub: 'im Hub gesetzt', stack: 'aus dem Stack', '': 'fehlt'};
+let wllmcfg = null;
+async function wllmload(open) {
+  try { wllmcfg = await api('/api/werkstatt/config'); } catch (e) { return; }  // ältere Werkstatt ohne Einstellungen
+  $('wllmbtn').hidden = false;
+  const c = wllmcfg;
+  $('wllm-url').value = c.source.url === 'hub' ? c.url : '';
+  $('wllm-url').placeholder = c.stack.url || 'http://open-webui:8080/api';
+  $('wllm-model').value = c.source.model === 'hub' ? c.model : '';
+  $('wllm-model').placeholder = c.stack.model || 'Modell-ID wie in OpenWebUI';
+  $('wllm-key').value = '';
+  $('wllm-key').placeholder = c.key_set ? 'gesetzt – leer lassen = unverändert' : 'sk-…';
+  for (const k of ['url', 'model', 'key']) $('wllm-src-' + k).textContent = SRC[c.source[k]] || '';
+  if (open || !c.url || !c.model) wllmshow(true);
+}
+function wllmshow(on) { $('wllm').hidden = !on; $('wllmbtn').setAttribute('aria-expanded', String(on)); }
+async function wllmsave(e) {
+  e.preventDefault();
+  const body = {url: $('wllm-url').value.trim(), model: $('wllm-model').value.trim()};
+  if ($('wllm-key').value.trim()) body.key = $('wllm-key').value.trim();
+  $('wllm-save').disabled = true;
+  try {
+    await api('/api/werkstatt/config', {method: 'POST', body});
+    toast('Gespeichert – Agent ist neu gestartet.');
+    await wllmload(true); wstatus(); await wcheck();
+  } catch (err) { toast(err.message, true); } finally { $('wllm-save').disabled = false; }
+}
+async function wllmreset() {
+  if (!confirm('Adresse, Modell und Schlüssel aus dem Hub löschen und die Werte aus dem Stack nehmen?')) return;
+  try { await api('/api/werkstatt/config/reset', {method: 'POST', body: {}}); toast('Zurückgesetzt – Werte aus dem Stack.'); await wllmload(true); wstatus(); }
+  catch (err) { toast(err.message, true); }
+}
+async function wllmmodels() {
+  const body = {};
+  if ($('wllm-url').value.trim()) body.url = $('wllm-url').value.trim();
+  if ($('wllm-key').value.trim()) body.key = $('wllm-key').value.trim();
+  $('wllm-load').disabled = true;
+  try {
+    const r = await api('/api/werkstatt/models', {method: 'POST', body});
+    $('wllm-models').replaceChildren(...r.models.map((m) => h('option', {value: m})));
+    toast(r.models.length + ' Modelle gefunden – im Feld Modell auswählen.');
+    $('wllm-model').focus();
+  } catch (err) { toast(err.message, true); } finally { $('wllm-load').disabled = false; }
+}
 async function wcheck() {
   const b = $('wcheck'), out = $('wcheckres');
-  b.disabled = true; out.hidden = false; out.className = 'note'; out.textContent = 'Teste die Verbindung zum Modell … (bis 90 s)';
+  b.disabled = true; out.hidden = false; out.className = 'note'; out.textContent = 'Teste die Verbindung zum Modell … (bis 3 min, ein großes Modell lädt beim ersten Mal länger)';
   try {
     const r = await api('/api/werkstatt/check', {method: 'POST', body: {}});
     out.className = 'note ' + (r.ok ? 'ok' : 'err');
-    out.textContent = r.ok ? `Modell antwortet: ${r.model || '?'} (${r.seconds} s) – die Werkstatt ist einsatzbereit.`
+    const head = r.ok ? `Modell antwortet: ${r.model || '?'} (${r.seconds} s über den Agenten) – die Werkstatt ist einsatzbereit.`
       : `Modell ${r.model || '?'} antwortet nicht: ${r.error}` + (r.hint ? `. ${r.hint}.` : '');
+    const steps = (r.steps || []).map((s) => h('li', {class: s.ok ? 'ok' : 'err',
+      text: `${s.ok ? '✓' : '✗'} ${s.name}${s.detail ? ': ' + s.detail : ''}${s.seconds != null ? ` (${s.seconds} s)` : ''}`}));
+    out.replaceChildren(h('div', {text: head}), ...(steps.length ? [h('ul', {class: 'wcheck-steps'}, steps)] : []));
+    if (!r.ok && wllmcfg) wllmshow(true);
   } catch (e) {
     out.className = 'note err'; out.textContent = 'Test nicht möglich: ' + e.message;
   } finally { b.disabled = false; }
@@ -978,7 +1026,12 @@ loaders.inhalte = () => { bload(); };
 loaders['inhalte/foto'] = photoQr;
 loaders['inhalte/mitteilungen'] = ibload;
 $('wcheck').onclick = wcheck;
+$('wllmbtn').onclick = () => wllmshow($('wllm').hidden);
+$('wllm').onsubmit = wllmsave;
+$('wllm-reset').onclick = wllmreset;
+$('wllm-load').onclick = wllmmodels;
 loaders.werkstatt = () => {
+  if (!wllmcfg) wllmload(false);
   const id = location.hash.slice(1).split('/')[1];
   if (id) { if (wsel !== id) wopen(id); else wload(); }
   else { if (wsel) wclose(); wload(); }
