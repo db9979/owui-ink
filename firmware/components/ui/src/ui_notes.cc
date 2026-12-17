@@ -221,6 +221,24 @@ void Ui::Impl::BuildLibrary() {
     if (toc) {  // Inhaltsverzeichnis
         std::string saved = st.Get("book:" + toc->id, "");
         int cur = saved.empty() ? -1 : std::atoi(saved.c_str());
+        // Offline: ganzes Buch auf das Gerät laden (Fortschritt), oder Hinweis, dass es schon da ist
+        const auto& dl = app.book_download();
+        int have = app.offline_chapters(*toc), total = int(toc->chapters.size());
+        if (dl.active && dl.book_id == toc->id) {
+            char buf[96];
+            std::snprintf(buf, sizeof buf, Tr(StrId::BookDownloading), dl.done, dl.total);
+            lv_obj_t* l = Label(list.obj, buf, F().body, Muted());
+            lv_obj_set_style_pad_ver(l, 14, 0);
+        } else if (total > 0 && have >= total) {
+            lv_obj_t* l = Label(list.obj, Tr(StrId::BookDownloaded), F().body, Muted());
+            lv_obj_set_style_pad_ver(l, 14, 0);
+        } else if (total > 0 && app.has_hub()) {
+            lv_obj_t* r = Row(list.obj);
+            lv_obj_t* b = Button(r, Tr(StrId::BookDownload), false, kW - 2 * kPadX, 60);
+            lv_obj_align(b, LV_ALIGN_LEFT_MID, 0, 0);
+            std::string id = toc->id;
+            OnClick(b, [this, id] { app.DownloadBook(id); });
+        }
         Section(list.obj, Tr(StrId::Contents));
         for (size_t i = 0; i < toc->chapters.size(); ++i) {
             lv_obj_t* r = Row(list.obj);
@@ -316,6 +334,12 @@ void Ui::Impl::BuildLibrary() {
         if (!saved.empty()) {
             char buf[64];
             std::snprintf(buf, sizeof buf, Tr(StrId::BookChapter), std::atoi(saved.c_str()) + 1, int(b.chapters.size()));
+            sub += (sub.empty() ? "" : "  ·  ") + std::string(buf);
+        }
+        if (int have = app.offline_chapters(b); have > 0) {  // ohne Netz lesbar
+            char buf[48];
+            if (have >= int(b.chapters.size())) std::snprintf(buf, sizeof buf, "%s", Tr(StrId::BookOffline));
+            else std::snprintf(buf, sizeof buf, Tr(StrId::BookOfflinePart), have, int(b.chapters.size()));
             sub += (sub.empty() ? "" : "  ·  ") + std::string(buf);
         }
         lv_obj_t* s = Label(r, sub, F().small, Muted());

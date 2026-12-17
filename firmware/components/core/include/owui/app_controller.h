@@ -15,6 +15,7 @@
 #include "owui/i18n.h"
 #include "owui/image_pipeline.h"
 #include "owui/net_policy.h"
+#include "owui/offline_cache.h"
 #include "owui/owui_protocol.h"
 #include "owui/platform.h"
 #include "owui/sentence_splitter.h"
@@ -176,6 +177,9 @@ public:
         std::string text;
         bool web = false;
     };
+    // Warteschlange über Neustarts (NVS „q_queue“): gehört zum Chat chat (leer = neuer Chat)
+    static std::string SerializeQueue(const std::string& chat, const std::vector<QueuedQuestion>& q);
+    static std::vector<QueuedQuestion> ParseQueue(std::string_view s, std::string* chat);
     const std::vector<QueuedQuestion>& queued_questions() const { return queue_; }
     std::string queued_question() const { return queue_.empty() ? std::string() : queue_.front().text; }
     void DropQueuedQuestion();  // alle verwerfen
@@ -215,6 +219,20 @@ public:
                  std::vector<std::pair<std::string, std::string>> headers = {});  // ohne: JSON
     struct Chapter { std::string book_id; int index = -1; std::string text; bool loading = false, failed = false; };
     const Chapter& chapter() const { return chapter_; }
+    // Offline-Speicher (offline_cache.h): Kapitel, Chats, Listen. Stand > 0 = aus dem Speicher (Unix-Zeit)
+    OfflineCache& offline() { return *cache_; }
+    int64_t books_offline() const { return books_offline_; }
+    int64_t chats_offline() const { return chats_offline_; }
+    int64_t chat_offline() const { return chat_offline_; }
+    int64_t inbox_offline() const { return inbox_offline_; }
+    std::string OfflineLabel(int64_t saved) const;  // „Offline – Stand von 14:05“
+    int offline_chapters(const BookInfo& b) const;  // gespeicherte Kapitel dieses Buchs
+    void DownloadBook(const std::string& book_id);  // alle Kapitel für offline laden (Fortschritt: book_download)
+    struct BookDownload { std::string book_id; int total = 0, done = 0; bool active = false; };
+    const BookDownload& book_download() const { return book_dl_; }
+    static std::string ChapterKey(const std::string& book_id, int chapter) {
+        return book_id + "/" + std::to_string(chapter);
+    }
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
     // Mitteilungen aus OpenWebUI (Briefings, Kanäle, Posteingang), gesammelt vom Hub (app_inbox.cc)
     void LoadInbox();                                   // sofort nachsehen (Tick: wach 60 s, Standby nach Einstellung)
@@ -489,6 +507,34 @@ private:
     int64_t inbox_due_ = -1;
     uint32_t inbox_req_ = 0, inbox_reply_req_ = 0;
     void TickInbox(int64_t now_ms);
+    // Offline
+    std::unique_ptr<MemFileStore> mem_files_;
+    std::unique_ptr<OfflineCache> cache_;
+    int64_t books_offline_ = 0, chats_offline_ = 0, chat_offline_ = 0, inbox_offline_ = 0;
+    std::deque<std::pair<std::string, int>> dl_queue_;  // Kapitel, die noch geladen werden (Buch, Kapitel)
+    uint32_t dl_req_ = 0;
+    BookDownload book_dl_;
+    std::string restore_chat_;  // Warteschlange gehört zu diesem Chat: erst öffnen, dann senden
+    int64_t restore_due_ = 0;
+    struct InboxOp { char kind = 'r'; std::string id, text; };  // r = gelesen, a = Antwort
+    std::vector<InboxOp> inbox_ops_;
+    bool inbox_ops_req_ = false;
+    static bool IsOfflineError(int status, HttpError e) {
+        return e != HttpError::None || status == 502 || status == 503 || status == 504;
+    }
+    void NoticeOffline(int64_t saved);
+    void QueueChapters(const std::string& book_id, int from, int count);
+    void PumpDownloads();
+    void SaveQueue();
+    void RestoreQueue();
+    void ShowQueuedPlaceholders();
+    void SaveInboxOps();
+    void LoadInboxOps();
+    std::string AccountKey() const;  // kurzer Hash des API-Schlüssels (Listen je Konto)
+    void FlushInboxOps();
+    void ApplyInboxOps();
+    std::string InboxCacheKey() const;
+    bool ApplyOpenedChat(const std::string& raw, int64_t offline_saved);  // false = unlesbar
 };
 
 // multipart/form-data mit einer Datei (für die Transkription), optional mit Textfeld "language"

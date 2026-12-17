@@ -156,6 +156,10 @@ void Ui::Impl::BuildChats() {
             screen = Screen::Conversation;
             Build();
         });
+        if (app.chats_offline() > 0) {  // ohne Netz: gespeicherte Liste
+            lv_obj_t* l = Label(list.obj, app.OfflineLabel(app.chats_offline()), F().small, Muted());
+            lv_obj_set_style_pad_ver(l, 10, 0);
+        }
     } else {
         // Suchbegriff mit ✕ zum Zurücksetzen
         lv_obj_t* r = Row(list.obj);

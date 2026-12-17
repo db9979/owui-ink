@@ -1474,6 +1474,70 @@ int main(int argc, char** argv) {
         std::printf("Mitteilungs-Test: %s\n", ok ? "OK" : "FEHLER");
         if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
+    {
+        // Offline: Buch für offline laden, ohne Netz lesen, gespeicherte Chat-Liste
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        const char* books = R"({"books":[
+            {"id":"effi","title":"Effi Briest","author":"Theodor Fontane","chapters":["Erstes Kapitel","Zweites Kapitel","Drittes Kapitel"]},
+            {"id":"schimmel","title":"Der Schimmelreiter","author":"Theodor Storm","chapters":["Der Schimmelreiter"]}]})";
+        s.ui->Show(ui::Screen::Library);
+        if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 200, "application/json", {books});
+        Pump(50);
+        expect(TapText(Tr(StrId::Contents)), "Inhaltsverzeichnis öffnen");
+        Pump(50);
+        expect(TapText(Tr(StrId::BookDownload)), "„Für offline laden“");
+        std::string text = "# %s\n\nIn Front des schon seit Kurfürst Georg Wilhelm von der Familie von Briest bewohnten "
+                           "Herrenhauses zu Hohen-Cremmen fiel heller Sonnenschein auf die mittagsstille Dorfstraße.\n";
+        const char* names[] = {"Erstes Kapitel", "Zweites Kapitel", "Drittes Kapitel"};
+        for (int i = 0; i < 3; ++i) {
+            Pump(50);
+            auto* r = s.f.http.Find("/api/books/effi/chapter/" + std::to_string(i));
+            expect(r != nullptr, "Kapitel wird für offline geladen");
+            std::string t = text;
+            t.replace(t.find("%s"), 2, names[i]);
+            if (r) s.f.http.Respond(r->id, 200, "text/markdown", {t});
+            Pump(50);
+            if (i == 0) Shot("98_offline_laden", "Buch wird für offline geladen (Fortschritt)");
+        }
+        expect(!s.app->book_download().active && s.app->book_download().done == 3, "alle Kapitel gespeichert");
+        Shot("98a_offline_verfuegbar", "Buch ist offline verfügbar");
+        // Chat-Liste einmal mit Netz laden (wird gespeichert)
+        s.ui->Show(ui::Screen::Conversation);
+        Tap(W - 24 - 75, H - 64);  // „Chats“
+        int64_t now = s.f.sys.unix_s;
+        auto item = [now](const char* id, const char* title, int64_t ago) {
+            return std::string("{\"id\":\"") + id + "\",\"title\":\"" + title + "\",\"updated_at\":" + std::to_string(now - ago) + "}";
+        };
+        if (auto* r = s.f.http.Find("/api/v1/chats/pinned")) s.f.http.Respond(r->id, 200, "application/json", {"[]"});
+        if (auto* r = s.f.http.Find("/api/v1/chats/?page=1"))
+            s.f.http.Respond(r->id, 200, "application/json",
+                             {"[" + item("c1", "Frauenkirche Dresden", 3600) + "," + item("c2", "Rezept Linsensuppe", 90000) + "]"});
+        // Netz weg
+        LinkState off;
+        off.wifi_up = false;
+        s.app->SetLinkState(off);
+        s.f.sys.unix_s += 2 * 3600;
+        s.ui->Show(ui::Screen::Library);
+        if (auto* r = s.f.http.Find("/api/books")) s.f.http.Respond(r->id, 0, "", {}, HttpError::Connect);
+        Pump(50);
+        expect(s.app->books().size() == 2 && !s.app->error(), "Bücherliste aus dem Speicher");
+        Shot("98b_buecher_offline", "Ohne Netz: Bücher aus dem Speicher, „offline“ markiert");
+        Tap(W / 3, 56 + 96 + 50);
+        expect(s.ui->screen() == ui::Screen::Reader && !s.app->chapter().loading &&
+                   s.app->chapter().text.find("Erstes Kapitel") != std::string::npos, "Kapitel ohne Netz lesbar");
+        Shot("98c_lesen_offline", "Ohne Netz lesen");
+        s.ui->Show(ui::Screen::Conversation);
+        Tap(W - 24 - 75, H - 64);  // „Chats“
+        if (auto* r = s.f.http.Find("/api/v1/chats/pinned")) s.f.http.Respond(r->id, 0, "", {}, HttpError::Connect);
+        if (auto* r = s.f.http.Find("/api/v1/chats/?page=1")) s.f.http.Respond(r->id, 0, "", {}, HttpError::Connect);
+        Pump(50);
+        expect(s.app->chats().size() == 2 && s.app->chats_offline() > 0 && !s.app->error(), "Chat-Liste aus dem Speicher");
+        Shot("98d_chats_offline", "Ohne Netz: gespeicherte Chat-Liste");
+        std::printf("Offline-Test: %s\n", ok ? "OK" : "FEHLER");
+        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+    }
     if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen
         std::fputs(SetupPageHtml(), hf);
         std::fclose(hf);

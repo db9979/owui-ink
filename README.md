@@ -2,7 +2,7 @@
 
 Eigene Open-Source-Firmware für den **Metalio E-Ink4 Plus** (ESP32-S31, 4,7" E-Ink, optional 4G): ein moderner KI-Sprachassistent für **deine eigene [OpenWebUI](https://github.com/open-webui/open-webui)-Instanz**. Sprechen oder tippen, Antworten lesen und hören, mit deinen Modellen, Assistenten, Werkzeugen und Wissensdatenbanken. Oberfläche auf Deutsch und Englisch.
 
-> **Status: 0.34.2 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
+> **Status: 0.35.0 – bereit für das Gerät.** Kern, Oberfläche (DE/EN), Hub, Ersteinrichtung und signierte Updates sind fertig und getestet: im PC-Simulator, als WebAssembly-Gerät im Hub und gegen eine echte OpenWebUI 0.14. Die Firmware baut für den ESP32-S31 mit WLAN, Einrichtungs-WLAN und der **Board-Schicht des Herstellers** (Display, Touch, Tasten, Akku). Noch **nicht auf dem Gerät erprobt**; Audio, Vorderlicht, 4G und Bluetooth fehlen noch ([`docs/hardware.md`](docs/hardware.md)).
 
 ## Was es kann
 Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
@@ -17,7 +17,8 @@ Fertig in Kern und Oberfläche (läuft heute im virtuellen Gerät):
 - **Bluetooth-Tastatur** (Bedienlogik, DE/US) und **Freihand fragen** bis zur Sprechpause – Treiber folgen mit der Hardware.
 - **Schnell:** Relay über den Hub, offene Verbindungen, Vorlesen ab dem ersten Teilsatz; Geschwindigkeitsvergleich der Modelle im Hub.
 - **Werkstatt:** OWUI Ink vom Gerät aus weiterentwickeln. Ein lokaler Coding-Agent (opencode mit deinem eigenen Modell, ohne externe KI) setzt Aufträge um, alle Prüfungen laufen, das Ergebnis ist sofort im virtuellen Gerät zu sehen und kommt nach „Übernehmen“ als signiertes Update aufs Gerät ([`docs/werkstatt.md`](docs/werkstatt.md)).
-- **Signierte Firmware-Updates** mit automatischem Rückfall ([`docs/updates.md`](docs/updates.md)).
+- **Signierte Firmware-Updates** mit automatischem Rückfall; der Hub zeigt je Gerät, ob ein Update klappte ([`docs/updates.md`](docs/updates.md)).
+- **Ohne Netz:** gelesene und für offline geladene Bücher, die letzten Chats und Mitteilungen bleiben lesbar; Fragen, Notizen, Gelesen-Markierungen und Antworten warten auch über einen Neustart aufs Netz ([`docs/bedienung.md`](docs/bedienung.md#ohne-netz)).
 
 Geplant bzw. erst auf der Hardware prüfbar:
 - **Bilder** aus Antworten (auch generierte) direkt auf dem E-Ink-Display.

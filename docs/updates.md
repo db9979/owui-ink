@@ -18,6 +18,14 @@ Das Gerät lädt das Image, prüft Größe und SHA-256 beim Schreiben, startet n
 unten). Schlägt ein Update fehl, meldet das Gerät den Grund und versucht dieselbe Version nicht mehr von selbst; von
 Hand geht es weiter.
 
+### Update-Stand im Hub
+
+Das Gerät meldet mit seinem Bericht, welches Update bereitliegt, ob das letzte fehlschlug (Version und Grund;
+„zurück zur alten Version“, wenn die neue nach dem Neustart nicht bestätigt wurde) und von welcher Version es
+zuletzt aktualisiert wurde. Der Hub zeigt das unter **Gerät → Einstellungen → Zustand** und bei mehreren Geräten
+unter **System → Firmware**. Die Merker liegen am Gerät im NVS (`ota_try`, `ota_from`, `ota_fail`), überstehen also
+Neustarts.
+
 ## Was das Gerät prüft
 
 | Prüfung | Ergebnis bei Fehler |

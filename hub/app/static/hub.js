@@ -267,6 +267,8 @@ async function rload() {
 const SCREENS = {conversation: 'Gespräch', keyboard: 'Tastatur', chats: 'Chat-Liste', reader: 'Lesemodus', library: 'Bücher',
   notes: 'Notizen', note_edit: 'Notiz', meeting: 'Meeting', settings: 'Einstellungen', sleep: 'Standby', dock: 'Dock',
   workshop: 'Werkstatt', inbox: 'Mitteilungen', image: 'Bild', sources: 'Quellen', setup: 'Einrichtung', network: 'Netzwerk'};
+const updFailText = (u) => 'auf ' + u.failed + ' fehlgeschlagen' +
+  (u.reason === 'rollback' ? ' – nach dem Neustart zurück zur alten Version' : u.reason ? ': ' + u.reason : '');
 const vnum = (v) => String(v || '').replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
 const vless = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 function dstatus(st, at) {
@@ -281,6 +283,10 @@ function dstatus(st, at) {
     row('Firmware', fw + (old ? ' · veraltet, ' + newest + ' ist verfügbar' : ''), old);
     if (old) setPill($('o-dev-pill'), 'warn', 'Firmware veraltet');
   }
+  const up = st.update || {};
+  if (up.failed) row('Update', updFailText(up), true);
+  else if (up.offer) row('Update', up.offer + ' liegt bereit – installiert sich am Strom in Ruhe oder in den Einstellungen');
+  if (up.from) row('Zuletzt aktualisiert', 'von ' + up.from);
   row('Akku', st.battery >= 0 ? st.battery + ' %' + (st.charging ? ' · lädt' : '') : 'unbekannt');
   row('Strom', st.docked ? 'im Dock' : 'Akku');
   row('Netz', st.online ? 'verbunden' + (st.wifi ? ' · WLAN ' + st.wifi + '/4' : '') : 'offline');
@@ -1089,8 +1095,10 @@ async function fwload() {
     row('Letzter Abruf', st.error ? 'err' : 'ok', st.error ? 'Fehler' : 'in Ordnung',
       ago(st.last_check) + (st.release ? ' · neuestes Release ' + st.release : '') + (st.error ? ' · ' + st.error : ''));
   for (const dev of d.devices)
-    row(dev.name || dev.id, dev.current ? 'ok' : 'warn', dev.version ? (dev.current ? 'aktuell' : 'Update ausstehend') : 'unbekannt',
-      (dev.version ? 'Version ' + dev.version : 'meldet keine Version') + (dev.at ? ' · zuletzt ' + ago(dev.at) : ''));
+    row(dev.name || dev.id, dev.update && dev.update.failed ? 'err' : dev.current ? 'ok' : 'warn',
+      dev.update && dev.update.failed ? 'Update fehlgeschlagen' : dev.version ? (dev.current ? 'aktuell' : 'Update ausstehend') : 'unbekannt',
+      (dev.version ? 'Version ' + dev.version : 'meldet keine Version') + (dev.at ? ' · zuletzt ' + ago(dev.at) : '') +
+      (dev.update && dev.update.failed ? ' · ' + updFailText(dev.update) : dev.update && dev.update.from ? ' · aktualisiert von ' + dev.update.from : ''));
 }
 $('fw-fetch').onclick = async () => {
   $('fw-fetch').disabled = true;

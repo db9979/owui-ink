@@ -121,7 +121,8 @@ struct FakePlatform {
     FakeAudioOut out;
     FakeStorage storage;
     FakeSystem sys;
-    Platform platform{http, in, out, storage, sys};
+    MemFileStore files;  // Offline-Speicher; bleibt für einen zweiten Controller („Neustart“) erhalten
+    Platform platform{http, in, out, storage, sys, &files};
 };
 
 inline std::string Sse(const std::string& delta) {

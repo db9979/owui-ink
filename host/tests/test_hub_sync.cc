@@ -3,6 +3,7 @@
 
 #include "owui/hub_sync.h"
 #include "owui/word_suggest.h"
+#include "../fakes/fake_platform.h"
 #include "check.h"
 
 using namespace owui;
@@ -81,7 +82,11 @@ static void TestReportAndForget() {
         std::string js = DeviceReportJson("1", s, w, {}, &rs);
         CHECK(js.find("\"status\":{\"battery\":81,\"charging\":false,\"docked\":true") != std::string::npos);
         CHECK(js.find("\"screen\":\"reader\"") != std::string::npos);
-        CHECK(js.find("\"book\":\"Faust \\\"I\\\"\"}}") != std::string::npos);
+        CHECK(js.find("\"book\":\"Faust \\\"I\\\"\",\"update\":{}}}") != std::string::npos);
+        rs.update_offer = "0.36.0";
+        rs.updated_from = "0.34.2";
+        js = DeviceReportJson("1", s, w, {}, &rs);
+        CHECK(js.find("\"update\":{\"offer\":\"0.36.0\",\"from\":\"0.34.2\"}}}") != std::string::npos);
     }
     // Bildschirmbild: Anforderung und Kodierung
     CHECK(WantsSnapshot(R"({"forget":[],"snapshot":true})"));
@@ -122,8 +127,41 @@ static void TestReportAndForget() {
     CHECK(!f.all && f.words.empty());
 }
 
+// Update-Stand für den Hub aus den NVS-Merkern
+static void TestUpdateStatus() {
+    fake::FakeStorage sto;
+    ReportStatus a;
+    FillUpdateStatus(a, "0.35.0", sto, false);
+    CHECK(a.update_failed.empty() && a.updated_from.empty());  // nie aktualisiert
+    sto.Set("ota_try", "0.35.0");
+    sto.Set("ota_from", "0.34.2");
+    ReportStatus b;
+    FillUpdateStatus(b, "0.35.0", sto, false);
+    CHECK(b.updated_from == "0.34.2" && b.update_failed.empty());
+    // Download läuft noch: kein Fehlschlag
+    sto.Set("ota_try", "0.36.0");
+    sto.Set("ota_from", "0.35.0");
+    ReportStatus c;
+    FillUpdateStatus(c, "0.35.0", sto, true);
+    CHECK(c.update_failed.empty() && c.updated_from.empty());
+    // nach dem Neustart wieder die alte Version: Rückfall
+    ReportStatus d;
+    FillUpdateStatus(d, "0.35.0", sto, false);
+    CHECK(d.update_failed == "0.36.0" && d.update_reason == "rollback");
+    // Grund gemerkt
+    sto.Set("ota_fail", "0.36.0\nSignatur ungültig");
+    ReportStatus e;
+    FillUpdateStatus(e, "0.35.0", sto, false);
+    CHECK(e.update_failed == "0.36.0" && e.update_reason == "Signatur ungültig");
+    // per Kabel Neueres aufgespielt: kein Fehlschlag mehr
+    ReportStatus f;
+    FillUpdateStatus(f, "0.37.0", sto, false);
+    CHECK(f.update_failed.empty());
+}
+
 int main() {
     TestSettings();
+    TestUpdateStatus();
     TestReportAndForget();
     TEST_MAIN_END();
 }

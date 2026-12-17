@@ -176,6 +176,21 @@ Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und s
 Bei EPUBs werden Bilder, Tabellen und Fußnoten nicht dargestellt (Bildbeschreibungen erscheinen als Text). Die Umwandlung steht in
 `hub/app/epub.py` und `hub/app/pdf.py`.
 
+## Ohne Netz
+
+Das Gerät hält einen Offline-Speicher (auf dem Gerät 5,5 MB Flash, im virtuellen Gerät nur bis zum Neuladen der Seite).
+Er ist ein Zwischenspeicher: Ist er voll, fliegt das am längsten nicht Benutzte heraus.
+
+| Was | Wann gespeichert | Ohne Netz |
+|---|---|---|
+| **Bücher** | jedes gelesene Kapitel; im WLAN (ohne Datensparmodus) die nächsten zwei im Voraus; im Inhaltsverzeichnis **Für offline laden** holt das ganze Buch mit Fortschritt | Bücherliste zeigt „offline“ bzw. „2/9 offline“; gespeicherte Kapitel öffnen sofort, auch mit Netz. Platz für Bücher: etwa 3 MB Text |
+| **Chats** | Chat-Liste (erste Seite, angepinnte) und jeder geöffnete Chat bis 400 KB, höchstens 12 | Liste und Chat mit „Offline – Stand von 14:05“; eine Frage darin wartet in der Warteschlange |
+| **Mitteilungen** | der letzte Abruf | nach einem Neustart sofort da; Gelesen und Antworten gehen raus, sobald das Netz da ist |
+| **Fragen** | Warteschlange (bis 5) samt Chat | übersteht Neustart und Ausschalten; nach dem Start öffnet das Gerät den Chat und sendet dort |
+| **Notizen** | offline geschriebene | wie bisher, werden nachgereicht |
+
+Bilder in Antworten und Seitenbilder von PDF-Büchern („Seiten“, „quer“) brauchen weiter das Netz.
+
 ## Fragen zu Fotos
 
 Das Gerät hat keine Kamera; das Foto kommt vom Handy.

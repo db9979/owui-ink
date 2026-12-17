@@ -328,6 +328,14 @@ constexpr const char* kDe[kN] = {
     "Update wird installiert – nicht ausschalten",
     "Update fehlgeschlagen:",
     "Akku zu schwach, bitte anschließen",
+    "Offline – Stand von %s",
+    "offline",
+    "%d/%d offline",
+    "Für offline laden",
+    "Lädt für offline … %d/%d",
+    "Offline verfügbar",
+    "Buch zu groß für den Offline-Speicher",
+    "Antwort geht raus, sobald das Netz da ist",
 };
 
 constexpr const char* kEn[kN] = {
@@ -650,6 +658,14 @@ constexpr const char* kEn[kN] = {
     "Installing update – do not switch off",
     "Update failed:",
     "battery too low, please plug in",
+    "Offline – as of %s",
+    "offline",
+    "%d/%d offline",
+    "Save for offline",
+    "Saving for offline … %d/%d",
+    "Available offline",
+    "Book too large for offline storage",
+    "Reply will be sent once online",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

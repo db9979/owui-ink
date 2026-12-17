@@ -73,6 +73,56 @@ public:
     virtual void Set(std::string_view key, std::string_view value) = 0;
 };
 
+// Dateien für den Offline-Speicher (Gerät: SPIFFS auf der Partition "assets"). Ein Cache: Inhalt darf
+// jederzeit verloren gehen. Namen kurz halten (SPIFFS: höchstens 31 Zeichen), nur [a-z0-9_.].
+struct FileInfo {
+    std::string name;
+    size_t size = 0;
+};
+
+class FileStore {
+public:
+    virtual ~FileStore() = default;
+    virtual bool Read(std::string_view name, std::string& out) const = 0;
+    virtual bool Write(std::string_view name, std::string_view data) = 0;  // ganz ersetzen
+    virtual void Remove(std::string_view name) = 0;
+    virtual std::vector<FileInfo> List() const = 0;
+    virtual size_t Capacity() const = 0;  // nutzbare Bytes insgesamt
+};
+
+// Im RAM (Host-Tests, virtuelles Gerät, Rückfall ohne Dateisystem)
+class MemFileStore : public FileStore {
+public:
+    explicit MemFileStore(size_t capacity = 8u << 20) : cap_(capacity) {}
+    bool Read(std::string_view name, std::string& out) const override {
+        for (const auto& [n, d] : files_)
+            if (n == name) { out = d; return true; }
+        return false;
+    }
+    bool Write(std::string_view name, std::string_view data) override {
+        for (auto& [n, d] : files_)
+            if (n == name) { d.assign(data); ++writes; return true; }
+        files_.emplace_back(std::string(name), std::string(data));
+        ++writes;
+        return true;
+    }
+    void Remove(std::string_view name) override {
+        for (size_t i = 0; i < files_.size(); ++i)
+            if (files_[i].first == name) { files_.erase(files_.begin() + static_cast<long>(i)); return; }
+    }
+    std::vector<FileInfo> List() const override {
+        std::vector<FileInfo> out;
+        for (const auto& [n, d] : files_) out.push_back({n, d.size()});
+        return out;
+    }
+    size_t Capacity() const override { return cap_; }
+    int writes = 0;
+
+private:
+    size_t cap_;
+    std::vector<std::pair<std::string, std::string>> files_;
+};
+
 class System {
 public:
     virtual ~System() = default;
@@ -94,6 +144,7 @@ struct Platform {
     AudioOut& audio_out;
     Storage& storage;
     System& system;
+    FileStore* files = nullptr;  // Offline-Speicher; nullptr = nur im RAM (geht beim Neustart verloren)
 };
 
 }  // namespace owui

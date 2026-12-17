@@ -594,7 +594,9 @@ def firmware_info(request: Request):
     for dev, name in entries:
         r = _read_json(_dev_file(DEVICE_REPORT_FILE, dev), None)
         if isinstance(r, dict) and r.get("at"):
-            devs.append({"id": dev, "name": name, "at": r.get("at", 0), "version": r.get("version", "")})
+            upd = (r.get("status") or {}).get("update") if isinstance(r.get("status"), dict) else None
+            devs.append({"id": dev, "name": name, "at": r.get("at", 0), "version": r.get("version", ""),
+                         "update": upd if isinstance(upd, dict) else {}})
     newest = latest["version"] if latest else ""
     for d in devs:
         d["current"] = bool(newest) and bool(d.get("version")) and _version_tuple(d["version"]) >= _version_tuple(newest)
@@ -784,6 +786,18 @@ def _clean_status(raw) -> dict:
         v = raw.get(k)
         if isinstance(v, str):
             out[k] = "".join(c for c in v[:120] if c.isprintable())
+    upd = raw.get("update")
+    if isinstance(upd, dict):   # Firmware-Update: angeboten, fehlgeschlagen (mit Grund), aktualisiert von
+        u = {}
+        for k in ("offer", "failed", "from"):
+            v = upd.get(k)
+            if isinstance(v, str) and re.fullmatch(r"v?\d{1,4}(\.\d{1,4}){1,3}([-+][0-9A-Za-z.]{1,20})?", v):
+                u[k] = v
+        reason = upd.get("reason")
+        if "failed" in u and isinstance(reason, str):
+            u["reason"] = "".join(c for c in reason[:160] if c.isprintable())
+        if u:
+            out["update"] = u
     return out
 
 

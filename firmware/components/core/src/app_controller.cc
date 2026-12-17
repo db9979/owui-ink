@@ -78,13 +78,39 @@ AppController::AppController(Platform& p, AppConfig cfg)
     words_.Load(p_.storage);
     std::string q = p_.storage.Get("quick", "");
     if (!q.empty()) quick_ = ParseQuickActions(q);
+    // Offline-Speicher: Gerät SPIFFS, sonst (Tests, WASM) im RAM
+    FileStore* fs = p_.files;
+    if (!fs) {
+        mem_files_ = std::make_unique<MemFileStore>();
+        fs = mem_files_.get();
+    }
+    cache_ = std::make_unique<OfflineCache>(*fs);
+    {
+        std::string raw;
+        int64_t saved = 0;
+        if (has_hub() && cache_->Get(CacheKind::Lists, "books", raw, &saved)) {
+            books_ = ParseBookList(raw);
+            book_folders_ = ParseBookFolders(raw);
+            books_offline_ = saved;
+        }
+        if (has_hub() && cache_->Get(CacheKind::Lists, "inbox/" + AccountKey(), raw, &saved)) {
+            if (auto f = ParseInbox(raw)) {
+                inbox_ = std::move(*f);
+                for (const InboxItem& i : inbox_.items) inbox_known_.push_back(i.id);
+                inbox_offline_ = saved;
+            }
+        }
+    }
+    LoadInboxOps();
+    ApplyInboxOps();
+    RestoreQueue();
 }
 
 AppController::~AppController() {
     SaveWords(true);
     p_.audio_out.on_idle = nullptr;
     for (uint32_t id : {chat_req_, stt_req_, followup_req_, save_req_, chats_req_, open_req_, ws_list_req_,
-                        ws_task_req_, ws_action_req_, ws_events_req_, ws_check_req_})
+                        ws_task_req_, ws_action_req_, ws_events_req_, ws_check_req_, dl_req_})
         if (id) p_.http.Cancel(id);
     for (auto& t : tts_)
         if (t.req && !t.done) p_.http.Cancel(t.req);
@@ -198,7 +224,10 @@ const ModelInfo* AppController::current_model() const {
 
 // ---------------------------------------------------------------- Modelle
 
-void AppController::Start() { LoadModels(); }
+void AppController::Start() {
+    LoadModels();
+    if (!restore_chat_.empty() && !queue_.empty()) OpenChat(restore_chat_);  // Warteschlange gehört dorthin
+}
 
 void AppController::LoadModels() {
     if (!CheckNetwork()) return;
@@ -261,11 +290,99 @@ void AppController::QueueQuestion(std::string text) {
     if (queue_.size() >= kMaxQueued) queue_.erase(queue_.begin());  // voll: die älteste fällt weg
     DropQueuedPlaceholders();
     queue_.push_back({text, force_web_});
+    ShowQueuedPlaceholders();
+    SaveQueue();
+    SetNotice(Tr(StrId::QuestionQueued));
+    Notify(kDirtyMessages | kDirtyState);
+}
+
+void AppController::ShowQueuedPlaceholders() {
+    DropQueuedPlaceholders();
     for (size_t i = 0; i < queue_.size(); ++i)
         messages_.push_back({i ? kQueuedId + std::to_string(i) : std::string(kQueuedId), "user", queue_[i].text,
                              {}, false, false, {}, {}, {}, 0});
-    SetNotice(Tr(StrId::QuestionQueued));
-    Notify(kDirtyMessages | kDirtyState);
+    Notify(kDirtyMessages);
+}
+
+namespace {
+constexpr size_t kMaxQueuedText = 4096;
+
+// Eine Zeile je Eintrag: \n und \\ maskiert (Text darf Zeilenumbrüche enthalten)
+std::string EscapeLine(std::string_view t) {
+    std::string o;
+    for (char c : t) {
+        if (c == '\\') o += "\\\\";
+        else if (c == '\n') o += "\\n";
+        else if (c == '\t') o += "\\t";
+        else o += c;
+    }
+    return o;
+}
+
+std::string UnescapeLine(std::string_view t) {
+    std::string o;
+    for (size_t i = 0; i < t.size(); ++i) {
+        if (t[i] == '\\' && i + 1 < t.size()) {
+            char n = t[++i];
+            o += n == 'n' ? '\n' : n == 't' ? '\t' : n;
+        } else {
+            o += t[i];
+        }
+    }
+    return o;
+}
+
+std::vector<std::string_view> SplitLines(std::string_view s) {
+    std::vector<std::string_view> out;
+    size_t a = 0;
+    while (a < s.size()) {
+        size_t e = s.find('\n', a);
+        if (e == std::string_view::npos) e = s.size();
+        out.push_back(s.substr(a, e - a));
+        a = e + 1;
+    }
+    return out;
+}
+}  // namespace
+
+std::string AppController::SerializeQueue(const std::string& chat, const std::vector<QueuedQuestion>& q) {
+    std::string out = "q1\t" + chat + "\n";
+    size_t n = 0;
+    for (const auto& e : q) {
+        if (n++ >= kMaxQueued) break;
+        std::string t = e.text.size() > kMaxQueuedText ? Truncate(e.text, kMaxQueuedText) : e.text;
+        out += e.web ? "w\t" : "-\t";
+        out += EscapeLine(t);
+        out += '\n';
+    }
+    return out;
+}
+
+std::vector<AppController::QueuedQuestion> AppController::ParseQueue(std::string_view s, std::string* chat) {
+    std::vector<QueuedQuestion> q;
+    auto lines = SplitLines(s);
+    if (lines.empty() || lines[0].substr(0, 3) != "q1\t") return q;
+    if (chat) *chat = std::string(lines[0].substr(3));
+    for (size_t i = 1; i < lines.size() && q.size() < kMaxQueued; ++i) {
+        std::string_view l = lines[i];
+        if (l.size() < 3 || l[1] != '\t' || (l[0] != 'w' && l[0] != '-')) continue;
+        std::string t = UnescapeLine(l.substr(2));
+        if (!t.empty()) q.push_back({std::move(t), l[0] == 'w'});
+    }
+    return q;
+}
+
+void AppController::SaveQueue() {
+    p_.storage.Set("q_queue", queue_.empty() ? "" : SerializeQueue(restore_chat_.empty() ? chat_id_ : restore_chat_, queue_));
+}
+
+void AppController::RestoreQueue() {
+    std::string chat;
+    auto q = ParseQueue(p_.storage.Get("q_queue", ""), &chat);
+    if (q.empty()) return;
+    queue_ = std::move(q);
+    restore_chat_ = chat;  // leer: neuer Chat – Platzhalter gleich zeigen
+    if (restore_chat_.empty()) ShowQueuedPlaceholders();
 }
 
 void AppController::DropQueuedPlaceholders() {
@@ -277,14 +394,25 @@ void AppController::DropQueuedPlaceholders() {
 void AppController::DropQueuedQuestion() {
     if (queue_.empty()) return;
     queue_.clear();
+    restore_chat_.clear();
+    SaveQueue();
     DropQueuedPlaceholders();
     Notify(kDirtyMessages | kDirtyState);
 }
 
 void AppController::SendQueuedQuestion() {
     if (queue_.empty() || link_ == NetLink::None || fsm_.state() != ConvState::Idle) return;
+    if (!restore_chat_.empty()) {
+        // nach einem Neustart: erst den Chat öffnen, zu dem die Fragen gehören
+        if (!open_req_ && p_.system.NowMs() >= restore_due_) {
+            restore_due_ = p_.system.NowMs() + 30000;
+            OpenChat(restore_chat_);
+        }
+        return;
+    }
     QueuedQuestion q = queue_.front();
     queue_.erase(queue_.begin());
+    SaveQueue();
     DropQueuedPlaceholders();  // die übrigen stehen bis zu ihrer Reihe nur in der Leiste
     SetNotice(Tr(StrId::QuestionSending));
     Ask(std::move(q.text), q.web);  // still, wie getippt (Vorlesen nach Einstellung)
@@ -571,7 +699,12 @@ void AppController::NewChat() {
     native_parent_.clear();
     remote_running_ = false;
     branch_chosen_.clear();
-    queue_.clear();
+    if (!queue_.empty() || !restore_chat_.empty()) {
+        queue_.clear();
+        restore_chat_.clear();
+        SaveQueue();
+    }
+    chat_offline_ = 0;
     if (refresh_req_) { p_.http.Cancel(refresh_req_); refresh_req_ = 0; }
     StopNative(false);
     save_pending_ = false;
@@ -846,6 +979,7 @@ void AppController::Tick(int64_t now_ms) {
     if (!queue_.empty() && link_ != NetLink::None && fsm_.state() == ConvState::Idle && !p_.audio_out.Busy())
         SendQueuedQuestion();
     TickInbox(now_ms);
+    PumpDownloads();
     if (meeting_.active && !meeting_.paused) {
         int64_t t = p_.system.NowMs();
         if (t - meeting_chunk_start_ >= kMeetingSegmentMs) MeetingCut(false);
@@ -1207,7 +1341,14 @@ void AppController::LoadChats(bool more, bool quiet) {
              [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
              [this, head, resp](HttpError e) {
                  pinned_req_ = 0;
-                 if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) return;
+                 std::string key = "pinned/" + AccountKey();
+                 if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) {
+                     std::string raw;
+                     if (!IsOfflineError(head->status, e) || !cache_->Get(CacheKind::Lists, key, raw)) return;
+                     *resp = std::move(raw);  // ohne Netz: gespeicherter Stand
+                 } else {
+                     cache_->Put(CacheKind::Lists, key, *resp, p_.system.UnixSeconds());
+                 }
                  pinned_ = ParseChatList(*resp);
                  for (auto& c : pinned_) c.pinned = true;
                  MergeChats();
@@ -1224,15 +1365,27 @@ void AppController::LoadChats(bool more, bool quiet) {
          [resp](std::string_view d) { if (resp->size() < (1u << 20)) resp->append(d); },
          [this, head, resp, more, page, quiet](HttpError e) {
              chats_req_ = 0;
+             bool first = !more && chat_query_.empty();
+             std::string key = "chats/" + AccountKey();
+             int64_t saved = 0;
              if (e != HttpError::None || head->status != 200 || !IsJsonContentType(head->content_type)) {
-                 if (!quiet) HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
-                 Notify(kDirtyChats);
-                 return;
+                 std::string raw;
+                 if (first && IsOfflineError(head->status, e) && cache_->Get(CacheKind::Lists, key, raw, &saved)) {
+                     *resp = std::move(raw);  // ohne Netz: letzte gespeicherte Liste
+                     if (!quiet) NoticeOffline(saved);
+                 } else {
+                     if (!quiet) HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
+                     Notify(kDirtyChats);
+                     return;
+                 }
+             } else if (first) {
+                 cache_->Put(CacheKind::Lists, key, *resp, p_.system.UnixSeconds());
              }
+             if (first || saved) chats_offline_ = saved;
              auto list = ParseChatList(*resp);
              if (!more) recent_.clear();
              // Suche: OpenWebUI liefert 60 je Seite; weniger heißt, das war alles
-             chats_more_ = chat_query_.empty() ? !list.empty() : list.size() >= 60;
+             chats_more_ = saved ? false : chat_query_.empty() ? !list.empty() : list.size() >= 60;
              chats_page_ = page;
              for (auto& c : list) recent_.push_back(std::move(c));
              MergeChats();
@@ -1311,6 +1464,7 @@ void AppController::DeleteChat(const std::string& id) {
              pinned_.erase(std::remove_if(pinned_.begin(), pinned_.end(), gone), pinned_.end());
              recent_.erase(std::remove_if(recent_.begin(), recent_.end(), gone), recent_.end());
              MergeChats();
+             cache_->Drop(CacheKind::Chat, id);
              if (chat_id_ == id) NewChat();
              Notify(kDirtyChats | kDirtyMessages);
          }});
@@ -1602,11 +1756,29 @@ void AppController::LoadBooks() {
     books_req_ = 0;
     FetchReq(HubRequest("GET", "/api/books"), 1u << 20, [this](const HttpHead& h, HttpError e, std::string& resp) {
         if (e != HttpError::None || h.status != 200 || !IsJsonContentType(h.content_type)) {
-            HandleHttpFailure(h.status, e, resp, StrId::BooksMissing);
+            std::string raw;
+            int64_t saved = 0;
+            if (IsOfflineError(h.status, e) && cache_->Get(CacheKind::Lists, "books", raw, &saved)) {
+                // ohne Hub: gespeicherte Liste (die Bibliothek markiert, was offline lesbar ist)
+                books_ = ParseBookList(raw);
+                book_folders_ = ParseBookFolders(raw);
+                books_offline_ = saved;
+                NoticeOffline(saved);
+            } else {
+                HandleHttpFailure(h.status, e, resp, StrId::BooksMissing);
+            }
             Notify(kDirtyBooks);
             return;
         }
         std::vector<BookInfo> fresh = ParseBookList(resp);
+        // Buch im Hub neu aufbereitet (Darstellung, Kapitelzahl): gespeicherte Kapitel passen nicht mehr
+        for (const BookInfo& o : books_)
+            for (const BookInfo& n : fresh)
+                if (o.id == n.id && (o.mode != n.mode || o.chapters.size() != n.chapters.size()))
+                    for (size_t i = 0; i < o.chapters.size(); ++i)
+                        cache_->Drop(CacheKind::Chapter, ChapterKey(o.id, static_cast<int>(i)));
+        cache_->Put(CacheKind::Lists, "books", resp, p_.system.UnixSeconds());
+        books_offline_ = 0;
         // Darstellung im Hub umgestellt (Text ↔ Seiten): das gemerkte Kapitel passt nicht mehr
         for (const BookInfo& o : books_)
             for (const BookInfo& n : fresh)
@@ -1628,6 +1800,15 @@ void AppController::OpenChapter(const std::string& book_id, int chapter) {
     if (chapter_req_) p_.http.Cancel(chapter_req_);
     chapter_req_ = 0;
     chapter_ = {book_id, chapter, {}, true, false};
+    bool prefetch = link_ == NetLink::Wifi && !policy_.saving && policy_.background_sync;
+    if (std::string text; cache_->Get(CacheKind::Chapter, ChapterKey(book_id, chapter), text)) {
+        // Kapitel ändern sich bei gleicher Buch-ID nicht: sofort aus dem Speicher, auch mit Netz
+        chapter_.loading = false;
+        chapter_.text = std::move(text);
+        if (prefetch) QueueChapters(book_id, chapter + 1, 2);
+        Notify(kDirtyBooks);
+        return;
+    }
     FetchReq(HubRequest("GET", "/api/books/" + UrlEncode(book_id) + "/chapter/" + std::to_string(chapter)), 4u << 20,
              [this, book_id, chapter](const HttpHead& h, HttpError e, std::string& resp) {
                  if (chapter_.book_id != book_id || chapter_.index != chapter) return;
@@ -1636,7 +1817,10 @@ void AppController::OpenChapter(const std::string& book_id, int chapter) {
                      chapter_.failed = true;
                      HandleHttpFailure(h.status, e, resp, StrId::BooksMissing);
                  } else {
+                     cache_->Put(CacheKind::Chapter, ChapterKey(book_id, chapter), resp, p_.system.UnixSeconds());
                      chapter_.text = std::move(resp);
+                     if (link_ == NetLink::Wifi && !policy_.saving && policy_.background_sync)
+                         QueueChapters(book_id, chapter + 1, 2);  // weiterlesen geht auch ohne Netz
                  }
                  Notify(kDirtyBooks);
              }, &chapter_req_);
@@ -1652,31 +1836,68 @@ void AppController::OpenChat(const std::string& id) {
     if (open_req_) p_.http.Cancel(open_req_);
     auto head = std::make_shared<HttpHead>();
     auto resp = std::make_shared<std::string>();
+    if (id != restore_chat_) {  // anderer Chat gewählt: die Warteschlange geht in diesen
+        restore_chat_.clear();
+        if (!queue_.empty()) SaveQueue();
+    }
     open_req_ = Send(MakeRequest("GET", "/api/v1/chats/" + id),
         {[head](const HttpHead& h) { *head = h; },
          [resp](std::string_view d) { if (resp->size() < (16u << 20)) resp->append(d); },
-         [this, head, resp](HttpError e) {
+         [this, head, resp, id](HttpError e) {
              open_req_ = 0;
-             std::optional<LoadedChat> chat;
-             if (e == HttpError::None && head->status == 200 && IsJsonContentType(head->content_type))
-                 chat = ParseChat(*resp);
-             if (!chat) {
-                 HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
+             bool ok = e == HttpError::None && head->status == 200 && IsJsonContentType(head->content_type);
+             if (ok && ApplyOpenedChat(*resp, 0)) {
+                 if (resp->size() <= cache_->MaxEntry(CacheKind::Chat))
+                     cache_->Put(CacheKind::Chat, id, *resp, p_.system.UnixSeconds());
                  return;
              }
-             NewChat();  // laufendes Gespräch beenden, Zustand leeren
-             chat_id_ = chat->id;
-             MergeLoaded(*chat);
-             MarkChatSeen();
-             // Assistent des Chats übernehmen, wenn es ihn auf der Instanz (noch) gibt
-             for (const auto& mi : models_)
-                 if (mi.id == chat->model && cfg_.model != mi.id) {
-                     cfg_.model = mi.id;
-                     p_.storage.Set("model", mi.id);
-                     Notify(kDirtyModels);
+             std::string raw;
+             int64_t saved = 0;
+             if (IsOfflineError(head->status, e) && cache_->Get(CacheKind::Chat, id, raw, &saved) &&
+                 ApplyOpenedChat(raw, saved)) {
+                 NoticeOffline(saved);
+                 return;
+             }
+             if (id == restore_chat_) {
+                 if (!IsOfflineError(head->status, e)) {
+                     // Chat gibt es nicht mehr: die Warteschlange geht in einen neuen Chat
+                     restore_chat_.clear();
+                     SaveQueue();
+                     ShowQueuedPlaceholders();
+                     Notify(kDirtyState);
                  }
-             Notify(kDirtyMessages | kDirtyFollowUps);
+                 return;  // ohne Netz: still später erneut (SendQueuedQuestion)
+             }
+             HandleHttpFailure(head->status, e, *resp, StrId::RequestFailed);
          }});
+}
+
+bool AppController::ApplyOpenedChat(const std::string& raw, int64_t offline_saved) {
+    std::optional<LoadedChat> chat = ParseChat(raw);
+    if (!chat) return false;
+    // Nach einem Neustart: die gemerkte Warteschlange gehört zu diesem Chat und bleibt erhalten
+    std::vector<QueuedQuestion> keep;
+    if (!restore_chat_.empty() && chat->id == restore_chat_) keep = queue_;
+    NewChat();  // laufendes Gespräch beenden, Zustand leeren
+    chat_id_ = chat->id;
+    chat_offline_ = offline_saved;
+    MergeLoaded(*chat);
+    if (!offline_saved) MarkChatSeen();
+    if (!keep.empty()) {
+        queue_ = std::move(keep);
+        SaveQueue();
+        ShowQueuedPlaceholders();
+        Notify(kDirtyState);
+    }
+    // Assistent des Chats übernehmen, wenn es ihn auf der Instanz (noch) gibt
+    for (const auto& mi : models_)
+        if (mi.id == chat->model && cfg_.model != mi.id) {
+            cfg_.model = mi.id;
+            p_.storage.Set("model", mi.id);
+            Notify(kDirtyModels);
+        }
+    Notify(kDirtyMessages | kDirtyFollowUps);
+    return true;
 }
 
 UiMessage AppController::FromLoaded(const LoadedMessage& m) {
@@ -1768,6 +1989,9 @@ void AppController::ReloadChat(const std::string& via) {
              if (path_via.empty() && !messages_.empty() && !branch_chosen_.empty()) path_via = branch_chosen_;
              auto chat = ParseChat(*resp, path_via);  // Nachladen ist still: Fehler stören das Gespräch nicht
              if (!chat || chat->id != chat_id_) return;
+             if (resp->size() <= cache_->MaxEntry(CacheKind::Chat))
+                 cache_->Put(CacheKind::Chat, id, *resp, p_.system.UnixSeconds());
+             chat_offline_ = 0;
              if (!via.empty()) branch_chosen_ = via;
              if (MergeLoaded(*chat)) Notify(kDirtyMessages | kDirtyFollowUps);
              MarkChatSeen();
@@ -1804,6 +2028,7 @@ void AppController::SetLinkState(const LinkState& s) {
     Notify(kDirtyNet);
     if (before == NetLink::None && link_ != NetLink::None) {
         FlushNotes();          // offline gemerkte Notizen nachreichen
+        FlushInboxOps();       // Gelesen-Markierungen und Antworten aus dem Offline-Betrieb
         SendQueuedQuestion();  // und die offline gestellte Frage
     }
 }
@@ -1848,6 +2073,128 @@ void AppController::SetLanguage(UiLang lang) {
 void AppController::SetWebSearch(bool on) {
     cfg_.web_search = on;
     p_.storage.Set("web_search", on ? "1" : "0");
+}
+
+}  // namespace owui
+
+namespace owui {
+
+// ---------------------------------------------------------------- Offline
+
+std::string AppController::AccountKey() const {
+    uint64_t h = 1469598103934665603ull;  // FNV-1a: Listen getrennt je Konto, ohne den Schlüssel selbst zu speichern
+    for (char c : cfg_.api_key) {
+        h ^= static_cast<unsigned char>(c);
+        h *= 1099511628211ull;
+    }
+    char buf[9];
+    std::snprintf(buf, sizeof buf, "%08x", static_cast<unsigned>(h >> 32));
+    return buf;
+}
+
+std::string AppController::OfflineLabel(int64_t saved) const {
+    char when[32] = "?";
+    if (saved > 0) {
+        std::time_t t = static_cast<std::time_t>(saved);
+        std::time_t now = static_cast<std::time_t>(p_.system.UnixSeconds());
+        std::tm a{}, b{};
+        localtime_r(&t, &a);
+        localtime_r(&now, &b);
+        bool today = a.tm_year == b.tm_year && a.tm_yday == b.tm_yday;
+        std::strftime(when, sizeof when, today ? "%H:%M" : "%d.%m. %H:%M", &a);
+    }
+    char buf[96];
+    std::snprintf(buf, sizeof buf, Tr(StrId::OfflineState), when);
+    return buf;
+}
+
+void AppController::NoticeOffline(int64_t saved) { SetNotice(OfflineLabel(saved)); }
+
+int AppController::offline_chapters(const BookInfo& b) const {
+    int n = 0;
+    for (size_t i = 0; i < b.chapters.size(); ++i)
+        if (cache_->Has(CacheKind::Chapter, ChapterKey(b.id, static_cast<int>(i)))) ++n;
+    return n;
+}
+
+void AppController::QueueChapters(const std::string& book_id, int from, int count) {
+    const BookInfo* book = nullptr;
+    for (const BookInfo& b : books_)
+        if (b.id == book_id) book = &b;
+    if (!book) return;
+    for (int c = from; c < from + count && c < static_cast<int>(book->chapters.size()); ++c) {
+        if (c < 0 || cache_->Has(CacheKind::Chapter, ChapterKey(book_id, c))) continue;
+        bool queued = false;
+        for (const auto& q : dl_queue_) queued = queued || (q.first == book_id && q.second == c);
+        if (!queued) dl_queue_.emplace_back(book_id, c);
+    }
+}
+
+void AppController::DownloadBook(const std::string& book_id) {
+    const BookInfo* book = nullptr;
+    for (const BookInfo& b : books_)
+        if (b.id == book_id) book = &b;
+    if (!book || !has_hub()) return;
+    if (!CheckNetwork()) return;
+    // anderes Buch lief noch: dessen Rest verwerfen, das Vorladen bleibt
+    if (book_dl_.active && book_dl_.book_id != book_id) dl_queue_.clear();
+    book_dl_ = {book_id, static_cast<int>(book->chapters.size()), offline_chapters(*book), true};
+    QueueChapters(book_id, 0, book_dl_.total);
+    if (book_dl_.done >= book_dl_.total) {
+        book_dl_.active = false;
+        SetNotice(Tr(StrId::BookDownloaded));
+    }
+    Notify(kDirtyBooks);
+}
+
+void AppController::PumpDownloads() {
+    if (dl_req_ || dl_queue_.empty() || link_ == NetLink::None || !has_hub()) return;
+    std::string book_id = dl_queue_.front().first;
+    int ch = dl_queue_.front().second;
+    dl_queue_.pop_front();
+    if (cache_->Has(CacheKind::Chapter, ChapterKey(book_id, ch))) {
+        if (book_dl_.active && book_dl_.book_id == book_id && ++book_dl_.done >= book_dl_.total) {
+            book_dl_.active = false;
+            SetNotice(Tr(StrId::BookDownloaded));
+            Notify(kDirtyBooks);
+        }
+        return PumpDownloads();
+    }
+    auto finish = [this](bool ok) {
+        book_dl_.active = false;
+        if (!ok) {
+            SetNotice(Tr(StrId::BookTooBig));
+        } else {
+            // Budget voll: der Speicher hat ältere Kapitel dieses Buchs schon wieder verdrängt
+            for (const BookInfo& b : books_)
+                if (b.id == book_dl_.book_id) ok = offline_chapters(b) >= book_dl_.total;
+            SetNotice(Tr(ok ? StrId::BookDownloaded : StrId::BookTooBig));
+        }
+        Notify(kDirtyBooks);
+    };
+    FetchReq(HubRequest("GET", "/api/books/" + UrlEncode(book_id) + "/chapter/" + std::to_string(ch)), 4u << 20,
+             [this, book_id, ch, finish](const HttpHead& h, HttpError e, std::string& resp) {
+                 bool mine = book_dl_.active && book_dl_.book_id == book_id;
+                 if (e != HttpError::None || h.status != 200) {
+                     if (mine) {  // ohne Netz abgebrochen: der Rest kommt beim nächsten „Für offline laden“
+                         dl_queue_.clear();
+                         book_dl_.active = false;
+                         if (!IsOfflineError(h.status, e)) HandleHttpFailure(h.status, e, resp, StrId::BooksMissing);
+                         Notify(kDirtyBooks);
+                     }
+                     return;
+                 }
+                 bool stored = cache_->Put(CacheKind::Chapter, ChapterKey(book_id, ch), resp, p_.system.UnixSeconds());
+                 if (!mine) return;
+                 if (!stored) {
+                     dl_queue_.clear();
+                     finish(false);
+                     return;
+                 }
+                 ++book_dl_.done;
+                 if (book_dl_.done >= book_dl_.total) finish(true);
+                 else Notify(kDirtyBooks);
+             }, &dl_req_);
 }
 
 }  // namespace owui

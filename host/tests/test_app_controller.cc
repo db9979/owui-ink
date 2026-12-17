@@ -974,6 +974,148 @@ static void TestInbox() {
     CHECK(app.inbox().empty());
 }
 
+// Ohne Netz: Bücher, Chats, Mitteilungen und Warteschlange aus dem Offline-Speicher (auch nach Neustart)
+static void TestOffline() {
+    FakePlatform f;
+    AppConfig c = Cfg();
+    c.hub_url = "http://hub.lan:8800/";
+    const HttpError kOff = HttpError::Connect;
+    {
+        AppController app(f.platform, c);
+        LoadModels(f, app);
+        app.LoadBooks();
+        auto* bl = f.http.Find("/api/books");
+        if (!bl) { CHECK(false); return; }
+        f.http.Respond(bl->id, 200, "application/json",
+                       {R"({"books":[{"id":"b1","title":"Effi","chapters":["Eins","Zwei"]},)"
+                        R"({"id":"b2","title":"Stechlin","chapters":["A","B","C"]}]})"});
+        app.OpenChapter("b1", 0);
+        auto* ch = f.http.Find("/api/books/b1/chapter/0");
+        if (!ch) { CHECK(false); return; }
+        f.http.Respond(ch->id, 200, "text/markdown", {"# Eins"});
+        // WLAN: das nächste Kapitel lädt im Hintergrund vor
+        app.Tick(f.sys.NowMs());
+        auto* pre = f.http.Find("/api/books/b1/chapter/1");
+        CHECK(pre != nullptr);
+        if (pre) f.http.Respond(pre->id, 200, "text/markdown", {"# Zwei"});
+        CHECK_EQ(app.offline_chapters(app.books()[0]), 2);
+        // ganzes Buch für offline
+        app.DownloadBook("b2");
+        CHECK(app.book_download().active && app.book_download().total == 3 && app.book_download().done == 0);
+        for (int i = 0; i < 3; ++i) {
+            app.Tick(f.sys.NowMs());
+            auto* r = f.http.Find("/api/books/b2/chapter/" + std::to_string(i));
+            if (!r) { CHECK(false); return; }
+            f.http.Respond(r->id, 200, "text/markdown", {"Kapitel " + std::to_string(i)});
+        }
+        CHECK(!app.book_download().active && app.book_download().done == 3);
+        CHECK_EQ(app.TakeNotice(), std::string(Tr(StrId::BookDownloaded)));
+
+        // Chats: Liste und geöffneter Chat werden gespeichert
+        app.LoadChats();
+        auto* list = f.http.Find("/api/v1/chats/?page=1");
+        if (!list) { CHECK(false); return; }
+        f.http.Respond(list->id, 200, "application/json",
+                       {R"([{"id":"c1","title":"Dresden","updated_at":1797000000},{"id":"c2","title":"Rezept","updated_at":1796000000}])"});
+        if (auto* pin = f.http.Find("/api/v1/chats/pinned")) f.http.Respond(pin->id, 200, "application/json", {"[]"});
+        app.OpenChat("c1");
+        auto* get = f.http.Find("/api/v1/chats/c1");
+        if (!get) { CHECK(false); return; }
+        f.http.Respond(get->id, 200, "application/json", {R"({"id":"c1","title":"Dresden","chat":{"models":["mock-gpt"],
+          "history":{"currentId":"a1","messages":{
+            "u1":{"id":"u1","parentId":null,"role":"user","content":"Wo ist die Frauenkirche?"},
+            "a1":{"id":"a1","parentId":"u1","role":"assistant","content":"In Dresden."}}}}})"});
+        CHECK(app.chat_offline() == 0);
+
+        // Mitteilungen
+        app.Tick(f.sys.NowMs());
+        auto* ib = f.http.Find("/api/device/inbox");
+        if (!ib) { CHECK(false); return; }
+        f.http.Respond(ib->id, 200, "application/json", {R"({"rev":3,"unread":1,"items":[
+            {"id":"c:m1","kind":"channel","title":"#familie","text":"Essen um 7?","from":"Anna","at":200,"channel_id":"ch1","read":false}]})"});
+        CHECK_EQ(app.inbox_unread(), 1);
+    }
+    // „Neustart“ ohne Netz: neuer Controller, gleicher Speicher
+    f.http.reqs.clear();
+    {
+        AppController app(f.platform, c);
+        LoadModels(f, app);
+        CHECK(app.books().size() == 2 && app.books_offline() > 0);
+        CHECK_EQ(app.offline_chapters(app.books()[1]), 3);
+        CHECK(app.inbox().size() == 1 && app.inbox_unread() == 1 && app.inbox_offline() > 0);
+        app.SetLinkState(LinkState{false, false, true});
+        size_t before = f.http.reqs.size();
+        app.OpenChapter("b1", 1);  // aus dem Speicher, ohne Anfrage
+        CHECK(!app.chapter().loading && app.chapter().text == "# Zwei");
+        CHECK_EQ(f.http.reqs.size(), before);
+        app.OpenChapter("b1", 0);
+        CHECK_EQ(app.chapter().text, std::string("# Eins"));
+        // Bücherliste ohne Hub: gespeicherter Stand, kein Fehler
+        app.LoadBooks();
+        if (auto* bl = f.http.Find("/api/books")) f.http.Respond(bl->id, 0, "", {}, kOff);
+        CHECK(!app.error() && app.books().size() == 2);
+        CHECK(Contains(app.TakeNotice(), "Offline"));
+        // Chat-Liste und Chat ohne Netz
+        app.LoadChats();
+        if (auto* pin = f.http.Find("/api/v1/chats/pinned")) f.http.Respond(pin->id, 0, "", {}, kOff);
+        if (auto* l = f.http.Find("/api/v1/chats/?page=1")) f.http.Respond(l->id, 0, "", {}, kOff);
+        CHECK(!app.error() && app.chats().size() == 2 && app.chats_offline() > 0 && !app.chats_more());
+        app.OpenChat("c1");
+        if (auto* g = f.http.Find("/api/v1/chats/c1")) f.http.Respond(g->id, 0, "", {}, kOff);
+        CHECK(!app.error() && app.chat_id() == "c1" && app.messages().size() == 2 && app.chat_offline() > 0);
+        app.OpenChat("c2");  // nie geöffnet: Fehler wie bisher
+        if (auto* g = f.http.Find("/api/v1/chats/c2")) f.http.Respond(g->id, 0, "", {}, kOff);
+        CHECK(app.error().has_value());
+        app.DismissError();
+        CHECK_EQ(app.chat_id(), std::string("c1"));
+        // Frage im offline geöffneten Chat: wartet, auch über einen Neustart
+        app.SubmitText("Wann gebaut?\nUnd von wem?");
+        CHECK_EQ(app.queued_questions().size(), size_t(1));
+        std::string chat;
+        auto q = AppController::ParseQueue(f.storage.kv["q_queue"], &chat);
+        CHECK(chat == "c1" && q.size() == 1 && q[0].text == "Wann gebaut?\nUnd von wem?");
+        // Mitteilung offline gelesen und beantwortet
+        app.MarkInboxRead("c:m1");
+        CHECK_EQ(app.inbox_unread(), 0);
+        CHECK(!f.storage.kv["inbox_ops"].empty());
+        app.ReplyInbox("c:m1", "Ja, gern");
+        CHECK_EQ(app.TakeNotice(), std::string(Tr(StrId::InboxReplyLater)));
+        CHECK(f.http.Find("/reply") == nullptr);
+    }
+    f.http.reqs.clear();
+    {
+        AppController app(f.platform, c);
+        LoadModels(f, app);  // Start öffnet den Chat der Warteschlange
+        app.SetLinkState(LinkState{false, false, true});
+        CHECK_EQ(app.inbox_unread(), 0);  // gemerkte Gelesen-Markierung gilt weiter
+        auto* g = f.http.Find("/api/v1/chats/c1");
+        if (!g) { CHECK(false); return; }
+        f.http.Respond(g->id, 0, "", {}, kOff);
+        CHECK(app.chat_id() == "c1" && app.queued_questions().size() == 1);
+        CHECK(AppController::IsQueuedId(app.messages().back().id));
+        // Netz wieder da: Mitteilungen nachreichen, Frage im richtigen Chat senden
+        LinkState on;
+        on.wifi_up = true;
+        app.SetLinkState(on);
+        auto* rd = f.http.Find("/api/device/inbox/c%3Am1/read");
+        CHECK(rd != nullptr);
+        if (rd) f.http.Respond(rd->id, 200, "application/json", {"{}"});
+        auto* rp = f.http.Find("/api/device/inbox/c%3Am1/reply");
+        CHECK(rp && Contains(rp->req.body, "Ja, gern"));
+        if (rp) f.http.Respond(rp->id, 200, "application/json", {"{}"});
+        CHECK(f.storage.kv["inbox_ops"].empty());
+        auto* cq = f.http.Find("/api/chat/completions");
+        CHECK(cq && Contains(cq->req.body, "Frauenkirche") && Contains(cq->req.body, "Wann gebaut?"));
+        CHECK(app.queued_questions().empty() && f.storage.kv["q_queue"].empty());
+    }
+    // Serialisierung: Sonderzeichen überstehen
+    std::string chat;
+    auto q = AppController::ParseQueue(
+        AppController::SerializeQueue("", {{"a\\b\tc", true}, {"zwei\nZeilen", false}}), &chat);
+    CHECK(chat.empty() && q.size() == 2 && q[0].text == "a\\b\tc" && q[0].web && q[1].text == "zwei\nZeilen");
+    CHECK(AppController::ParseQueue("Müll", nullptr).empty());
+}
+
 static void TestPhotoAndBooks() {
     FakePlatform f;
     AppConfig c = NativeCfg();
@@ -1295,6 +1437,7 @@ int main() {
     TestChatSearchPinDelete();
     TestNotes();
     TestPhotoAndBooks();
+    TestOffline();
     TestInbox();
     TestDictation();
     TestModelsAndHeaders();

@@ -18,6 +18,7 @@
 #include "lvgl.h"
 #include "board_plus.h"
 #include "esp_http.h"
+#include "file_store_esp.h"
 #include "plus_hal.h"
 #include "main_queue.h"
 #include "nvs_flash.h"
@@ -116,7 +117,9 @@ extern "C" void app_main(void) {
     static NoAudioIn ain;
     static NoAudioOut aout;
     static EspSystem sys;
-    static owui::Platform platform{http, ain, aout, storage, sys};
+    static owui::esp::SpiffsFileStore files;  // Offline-Speicher (Bücher, Chats, Listen)
+    bool files_ok = files.Init();
+    static owui::Platform platform{http, ain, aout, storage, sys, files_ok ? &files : nullptr};
     static owui::RefreshPlanner planner;
     static owui::esp::WifiNet wifi;
     if (!wifi.Init()) ESP_LOGE(TAG, "WLAN konnte nicht gestartet werden");

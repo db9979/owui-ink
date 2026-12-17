@@ -16,6 +16,7 @@ App-Skelett `plus-app-base` (`tools/firmware-pocket-skill/…/assets/plus-app-ba
 | WLAN, Einrichtungs-WLAN, DNS-Umleitung | `firmware/main/wifi_net.cc` | fertig |
 | HTTP(S) mit Zertifikatsbündel, Streaming, Verbindungs-Vorrat, TLS-Session-Tickets, Vorab-Aufbau | `firmware/main/esp_http.cc` | fertig; Wiederverwendung im Log prüfen (`EspHttp::Stats`) |
 | Speicher (NVS-Partition `appdata`) | `firmware/main/nvs_storage.cc` | fertig |
+| Offline-Speicher (SPIFFS auf der Partition `assets`, 5,5 MB, unter `/cache`): Bücher, Chats, Listen | `firmware/main/file_store_esp.cc` | ab 0.35; die Partitionstabelle bleibt gleich, kommt also per Update. Beim ersten Start wird die Partition formatiert (sie war ungenutzt) |
 | PSRAM Octal 200 MHz, Flash DIO 80 MHz, Konsole über USB | `firmware/sdkconfig.defaults` | wie im Herstellerskelett |
 
 ## Inbetriebnahme – Prüfliste für den ersten Start

@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "cJSON.h"
+#include "owui/firmware_update.h"
 #include "owui/word_suggest.h"
 
 namespace owui {
@@ -113,10 +114,36 @@ std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, 
         Esc(out, st.chat);
         out += ",\"book\":";
         Esc(out, st.book);
-        out += '}';
+        out += ",\"update\":{";
+        bool any = false;
+        for (auto [k, v] : {std::pair<const char*, const std::string*>{"offer", &st.update_offer},
+                            {"failed", &st.update_failed}, {"reason", &st.update_reason}, {"from", &st.updated_from}}) {
+            if (v->empty()) continue;
+            if (any) out += ',';
+            any = true;
+            out += '"';
+            out += k;
+            out += "\":";
+            Esc(out, *v);
+        }
+        out += "}}";
     }
     out += '}';
     return out;
+}
+
+void FillUpdateStatus(ReportStatus& st, std::string_view running, const Storage& storage, bool installing) {
+    std::string tried = storage.Get("ota_try", ""), from = storage.Get("ota_from", ""), fail = storage.Get("ota_fail", "");
+    if (tried.empty()) return;
+    if (tried == running) {
+        if (!from.empty() && from != running) st.updated_from = from;
+        return;  // ein älterer Fehlschlag zählt nicht mehr
+    }
+    if (installing || CompareVersions(running, tried) > 0) return;  // per Kabel schon Neueres aufgespielt
+    st.update_failed = tried;
+    size_t nl = fail.find('\n');
+    if (!fail.empty() && fail.substr(0, nl) == tried) st.update_reason = nl == std::string::npos ? "" : fail.substr(nl + 1);
+    else st.update_reason = "rollback";  // neue Version gestartet, aber nicht bestätigt: alte läuft wieder
 }
 
 bool WantsSnapshot(std::string_view json) {

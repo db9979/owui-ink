@@ -300,10 +300,15 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   check(/0\.1\.0 · veraltet/.test(await page.textContent('#dstatus')), 'Warnung bei veralteter Firmware');
   // Akkuverlauf und Bildschirmbild
   await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
-    data: {version: '0.1.0', settings: {start_recent: 3, start_tiles: 31}, words: [], status: {battery: 70, online: true, screen: 'reader', book: 'Effi Briest', queued: 2}}});
+    data: {version: '0.1.0', settings: {start_recent: 3, start_tiles: 31}, words: [], status: {battery: 70, online: true, screen: 'reader', book: 'Effi Briest', queued: 2,
+             update: {failed: '0.2.0', reason: 'rollback', from: '0.0.9'}}}});
   await page.reload(); await page.waitForTimeout(800);
   check(await page.locator('#dbat svg polyline').count() === 1, 'Akkuverlauf als Linie');
   check(/2 Fragen warten/.test(await page.textContent('#dstatus')), 'Warteschlange mit Anzahl');
+  {
+    const t = await page.textContent('#dstatus');
+    check(/0\.2\.0 fehlgeschlagen – nach dem Neustart zurück/.test(t) && /von 0\.0\.9/.test(t), 'Update-Stand des Geräts (Fehlschlag, aktualisiert von)');
+  }
   check(await page.locator('#devselw').isHidden(), 'Geräteauswahl nur bei mehreren Geräten');
   await page.click('#dshot');
   check(await toast(/Angefordert/), 'Bildschirmbild angefordert');

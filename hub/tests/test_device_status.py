@@ -44,6 +44,23 @@ class DeviceStatusTest(unittest.TestCase):
         self.assertEqual(rep["settings"]["start_recent"], 2)
         self.assertEqual(rep["settings"]["start_tiles"], 6)
 
+    def test_update_status(self):
+        self.c.post("/api/device/report", headers=H, json={
+            "version": "0.35.0", "settings": {}, "words": [],
+            "status": {"battery": 50, "update": {"offer": "0.36.0", "failed": "0.36.0", "reason": "Signatur\x00 ungültig",
+                                                 "from": "<script>", "fremd": "x"}}})
+        up = self.c.get("/api/device/report", headers=H).json()["status"]["update"]
+        self.assertEqual(up, {"offer": "0.36.0", "failed": "0.36.0", "reason": "Signatur ungültig"})
+        fw = self.c.get("/api/firmware", headers=H).json()
+        self.assertEqual(fw["devices"][0]["update"]["failed"], "0.36.0")
+        # ohne Fehlschlag kein Grund; leeres update fällt weg
+        self.c.post("/api/device/report", headers=H, json={
+            "version": "0.36.0", "settings": {}, "words": [], "status": {"update": {"reason": "x", "from": "0.35.0"}}})
+        self.assertEqual(self.c.get("/api/device/report", headers=H).json()["status"]["update"], {"from": "0.35.0"})
+        self.c.post("/api/device/report", headers=H, json={
+            "version": "0.36.0", "settings": {}, "words": [], "status": {"update": {}}})
+        self.assertNotIn("update", self.c.get("/api/device/report", headers=H).json()["status"])
+
     def test_start_settings_limited(self):
         r = self.c.put("/api/device/settings", headers=H, json={"start_recent": 9, "start_tiles": 99})
         self.assertEqual(r.status_code, 200, r.text)

@@ -328,6 +328,14 @@ enum class StrId : unsigned {
     ToastUpdateStart,
     ToastUpdateFailed,
     BatteryLow,
+    OfflineState,
+    BookOffline,
+    BookOfflinePart,
+    BookDownload,
+    BookDownloading,
+    BookDownloaded,
+    BookTooBig,
+    InboxReplyLater,
     Count  // muss letzter Eintrag bleiben
 };
 

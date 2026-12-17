@@ -55,6 +55,8 @@ ReportStatus Ui::Impl::CurrentStatus() const {
     size_t a = lb.find('\n');
     if (a != std::string::npos) st.book = lb.substr(a + 1, lb.find('\n', a + 1) - a - 1);
     st.queued = static_cast<int>(app.queued_questions().size());
+    if (ota_offer) st.update_offer = ota_offer->version;
+    FillUpdateStatus(st, OWUI_VERSION, app.platform().storage, ota_installing);
     return st;
 }
 
@@ -113,7 +115,12 @@ void Ui::Impl::MoveToHubIfAsked(const std::string& body) {
 void Ui::Impl::TickOta() {
     if (!updater.install || updater.public_key.empty() || ota_busy || ota_installing) return;
     if (!app.has_hub() || app.link() == NetLink::None || screen == Screen::Setup) return;
-    if (ota_due < 0) ota_due = now + OtaPolicy::kFirstCheckMs;
+    if (ota_due < 0) {
+        ota_due = now + OtaPolicy::kFirstCheckMs;
+        // Fehlschlag über den Neustart merken: nicht von selbst erneut versuchen
+        std::string fail = app.platform().storage.Get("ota_fail", "");
+        if (ota_failed_version.empty() && !fail.empty()) ota_failed_version = fail.substr(0, fail.find('\n'));
+    }
     if (now >= ota_due) {
         ota_due = now + OtaPolicy::kCheckEveryMs;
         ota_busy = true;
@@ -152,10 +159,14 @@ void Ui::Impl::StartUpdate(bool manual) {
     ShowToast(Tr(StrId::ToastUpdateStart));
     if (screen == Screen::Settings) Rebuild();
     std::string version = ota_offer->version;
+    Storage& sto = app.platform().storage;
+    sto.Set("ota_try", version);        // für den Bericht an den Hub (FillUpdateStatus)
+    sto.Set("ota_from", OWUI_VERSION);
     updater.install(*ota_offer, [this, version](bool ok, const std::string& why) {
         ota_installing = false;   // bei Erfolg startet das Gerät neu, hier kommt nur der Fehlschlag an
         if (ok) return;
         ota_failed_version = version;
+        app.platform().storage.Set("ota_fail", version + "\n" + why);
         ota_due = now + OtaPolicy::kRetryMs;
         ShowToast(std::string(Tr(StrId::ToastUpdateFailed)) + " " + why);
         if (screen == Screen::Settings) Rebuild();

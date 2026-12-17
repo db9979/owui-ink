@@ -96,6 +96,10 @@ void Ui::Impl::BuildInbox() {
     list.obj = ListBox(root, kStatusH + 96);
     int64_t now = app.unix_now();
     int text_w = kW - 2 * kPadX - 40;
+    if (app.inbox_offline() > 0 && !app.inbox().empty()) {  // nach Neustart ohne Netz: gespeicherter Stand
+        lv_obj_t* l = Label(list.obj, app.OfflineLabel(app.inbox_offline()), F().small, Muted());
+        lv_obj_set_style_pad_ver(l, 10, 0);
+    }
     for (const InboxItem& i : app.inbox()) {
         lv_obj_t* r = Row(list.obj);
         lv_obj_t* meta = Label(r, MetaLine(i, now), F().small, Muted());

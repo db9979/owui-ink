@@ -2,6 +2,17 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.35.0] – 2026-12-17
+
+### Neu
+- **Ohne Netz bleibt das Gerät brauchbar (Offline-Speicher).**
+  - Gerät: SPIFFS auf der bisher ungenutzten Partition `assets` (5,5 MB). Die Partitionstabelle bleibt gleich, es kommt per Update.
+  - Bücher: Gelesene Kapitel werden gespeichert, im WLAN die nächsten zwei vorgeladen. Neu im Inhaltsverzeichnis: **Für offline laden** (ganzes Buch, mit Fortschritt). Die Bibliothek zeigt „offline“ bzw. „x/y offline“.
+  - Chats: Chat-Liste und die zuletzt geöffneten Chats (höchstens 12, je bis 400 KB) sind ohne Netz lesbar, mit „Offline – Stand von …“.
+  - Mitteilungen: Der letzte Stand ist nach einem Neustart sofort da. Offline gelesen oder beantwortet geht raus, sobald das Netz da ist.
+  - Warteschlange: Offline gestellte Fragen überstehen Neustart und Ausschalten und landen im richtigen Chat.
+- **Update-Stand je Gerät im Hub.** Das Gerät meldet ein bereitliegendes Update, einen Fehlschlag (Version und Grund, auch Rückfall nach dem Neustart) und von welcher Version es zuletzt aktualisiert wurde. Zu sehen unter Gerät → Zustand und System → Firmware.
+
 ## [0.34.2] – 2026-12-17
 
 ### Geändert
