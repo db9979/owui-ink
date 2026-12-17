@@ -1538,6 +1538,46 @@ int main(int argc, char** argv) {
         std::printf("Offline-Test: %s\n", ok ? "OK" : "FEHLER");
         if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
     }
+    {
+        // Erinnerungen: „Erinnere mich …“, nächste auf dem Start, Liste, fällige Karte (Später / Erledigt)
+        setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+        tzset();
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        bool en = getenv("OWUI_SIM_LANG_EN") != nullptr;
+        s.ui->Show(ui::Screen::Keyboard);
+        s.ui->SetKeyboardText(en ? "Remind me in 20 minutes to take the tea out" : "Erinnere mich in 20 Minuten an den Tee");
+        s.ui->KeyboardSubmit();
+        Pump(50);
+        expect(s.app->reminders().items().size() == 1, "Erinnerung angelegt");
+        expect(s.f.http.CountPath("/api/chat/completions") == 0, "ohne Modell");
+        s.app->AddReminder(s.f.sys.unix_s + 86400 - 4 * 3600, en ? "Call the dentist" : "Zahnarzt anrufen");
+        s.ui->Show(ui::Screen::Conversation);
+        Pump(50);
+        Shot("99_erinnerung_start", "Start: nächste Erinnerung unter dem Datum");
+        s.ui->Show(ui::Screen::Reminders);
+        Pump(50);
+        expect(s.ui->screen() == ui::Screen::Reminders, "Bildschirm Erinnerungen");
+        Shot("99a_erinnerungen", "Erinnerungen: Liste mit „Erledigt“");
+        s.ui->Show(ui::Screen::Conversation);
+        int hap = s.f.sys.haptics;
+        s.f.sys.unix_s += 21 * 60;
+        Pump(100);
+        expect(s.f.sys.haptics - hap == 3, "dreimal Vibration");
+        Shot("99b_erinnerung_faellig", "Fällige Erinnerung: Karte mit „Erledigt“ und „In 10 Min.“");
+        expect(TapText(Tr(StrId::ReminderSnooze)), "„In 10 Min.“");
+        Pump(50);
+        expect(s.app->due_reminder() == nullptr && s.app->reminders().items().size() == 2, "später erneut");
+        s.f.sys.unix_s += 11 * 60;
+        Pump(100);
+        expect(s.app->due_reminder() != nullptr, "wieder fällig");
+        expect(TapText(Tr(StrId::ReminderDone)), "„Erledigt“");
+        Pump(50);
+        expect(s.app->reminders().items().size() == 1 && s.app->due_reminder() == nullptr, "erledigt");
+        std::printf("Erinnerungs-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
     if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen
         std::fputs(SetupPageHtml(), hf);
         std::fclose(hf);

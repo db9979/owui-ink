@@ -37,6 +37,7 @@ const char* ScreenName(Screen s) {
         case Screen::Library: return "library";
         case Screen::Workshop: return "workshop";
         case Screen::Inbox: return "inbox";
+        case Screen::Reminders: return "reminders";
     }
     return "?";
 }

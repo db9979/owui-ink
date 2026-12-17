@@ -52,13 +52,27 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   await page.fill('#s_volume', '30');
   await page.click('#s_font button[data-v="2"]');
   await page.click('label.switch:has(#s_dock_light)');
+  await page.selectOption('#s_tz', 'GMT0BST,M3.5.0/1,M10.5.0');
   check(!(await page.isDisabled('#dsave')), 'Änderung aktiviert „An das Gerät senden“');
   const dock = await page.isChecked('#s_dock_light');
   await page.click('#dsave');
   check(await toast(/Gesendet/), 'Rückmeldung „Gesendet“');
   const st = (await get('api/device/settings')).settings || {};
-  check(st.volume === 30 && st.font === 2 && st.dock_light === dock, `Hub hat die Werte (${JSON.stringify(st)})`);
+  check(st.volume === 30 && st.font === 2 && st.dock_light === dock && st.tz === 'GMT0BST,M3.5.0/1,M10.5.0', `Hub hat die Werte (${JSON.stringify(st)})`);
   await shot('ui_geraet');
+
+  // Erinnerungen: anlegen und löschen
+  await page.fill('#remat', '2030-05-04T17:30');
+  await page.fill('#remtext', 'Tee kochen');
+  await page.click('#remadd');
+  check(await toast(/Erinnerung gespeichert/), 'Erinnerung gespeichert');
+  let rem = await get('api/device/reminders');
+  check(rem.items.length === 1 && rem.items[0].text === 'Tee kochen', `Erinnerung im Hub (${JSON.stringify(rem)})`);
+  check(/Tee kochen/.test(await page.textContent('#remlist')), 'Erinnerung in der Liste');
+  await page.click('#remlist button[aria-label*="Tee kochen"]');
+  check(await toast(/Gelöscht/), 'Erinnerung gelöscht');
+  rem = await get('api/device/reminders');
+  check(rem.items.length === 0 && rem.rev === 2, 'Hub-Liste leer, rev 2');
 
   // Schnellstart: Kachel hinzufügen und speichern
   await page.click('[data-tabs="geraet"] button[data-t="schnellstart"]');

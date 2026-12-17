@@ -60,7 +60,7 @@ static void TestReportAndForget() {
     CHECK(j.find("\"light\":30") != std::string::npos);
     CHECK(j.find("model") == std::string::npos);
     std::string jm = DeviceReportJson("0.14.0", s, w, "ink-\"x");
-    CHECK(jm.find("\"inbox_min\":15,\"start_recent\":3,\"start_tiles\":31,\"model\":\"ink-\\\"x\"}") != std::string::npos);
+    CHECK(jm.find("\"start_tiles\":31,\"tz\":\"CET-1CEST,M3.5.0,M10.5.0/3\",\"model\":\"ink-\\\"x\"}") != std::string::npos);
     // Startbildschirm aus dem Hub, begrenzt
     {
         int64_t r3 = 0;
@@ -70,6 +70,11 @@ static void TestReportAndForget() {
         CHECK_EQ(st.start_tiles, 5);
         CHECK(ApplyHubSettings(R"({"rev":2,"settings":{"start_tiles":-3}})", st, r3));
         CHECK_EQ(st.start_tiles, 0);
+        // Zeitzone: nur gültige POSIX-TZ
+        CHECK(ApplyHubSettings(R"({"rev":3,"settings":{"tz":"GMT0BST,M3.5.0/1,M10.5.0"}})", st, r3));
+        CHECK_EQ(st.tz, std::string("GMT0BST,M3.5.0/1,M10.5.0"));
+        CHECK(ApplyHubSettings(R"({"rev":4,"settings":{"tz":"x;rm -rf"}})", st, r3));
+        CHECK_EQ(st.tz, std::string("GMT0BST,M3.5.0/1,M10.5.0"));
     }
     // Zustand für die Statusanzeige im Hub
     {

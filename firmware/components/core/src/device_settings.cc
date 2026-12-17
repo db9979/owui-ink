@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 
 namespace owui {
 
@@ -30,6 +31,7 @@ void DeviceSettings::Load(const Storage& s) {
     inbox_min = GetInt(s, "inbox_min", d.inbox_min);
     start_recent = GetInt(s, "start_recent", d.start_recent);
     start_tiles = GetInt(s, "start_tiles", d.start_tiles);
+    tz = s.Get("tz", d.tz);
     Clamp();
 }
 
@@ -45,6 +47,7 @@ void DeviceSettings::Save(Storage& s) const {
     s.Set("inbox_min", std::to_string(inbox_min));
     s.Set("start_recent", std::to_string(start_recent));
     s.Set("start_tiles", std::to_string(start_tiles));
+    s.Set("tz", tz);
 }
 
 void DeviceSettings::Clamp() {
@@ -57,6 +60,16 @@ void DeviceSettings::Clamp() {
     inbox_min = std::clamp(inbox_min, 0, 240);
     start_recent = std::clamp(start_recent, 0, 4);
     start_tiles = std::clamp(start_tiles, 0, kAllTiles);
+    if (!ValidTz(tz)) tz = kDefaultTz;
+}
+
+bool DeviceSettings::ValidTz(const std::string& tz) {
+    if (tz.empty() || tz.size() > 48) return false;
+    for (char c : tz)
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              std::string_view(",./+-<>:").find(c) != std::string_view::npos))
+            return false;
+    return true;
 }
 
 int PowerPolicy::LightLevel(int64_t now_ms) const {

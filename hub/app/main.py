@@ -51,6 +51,7 @@ DATA_DIR = Path(os.environ.get("OWUI_INK_DATA_DIR", "/data"))
 QUICK_FILE = DATA_DIR / "settings" / "quick.json"
 QUICK_MAX, QUICK_LABEL_MAX, QUICK_PROMPT_MAX = 8, 40, 1000
 DEVICE_SETTINGS_FILE = DATA_DIR / "settings" / "device.json"   # im Hub gewünschte Einstellungen
+REMINDERS_FILE = DATA_DIR / "settings" / "reminders.json"        # Erinnerungen je Gerät (auch vom Handy angelegt)
 DEVICE_REPORT_FILE = DATA_DIR / "settings" / "report.json"     # letzter Bericht des Geräts
 # Mehrere Geräte: das erste (bzw. das virtuelle) nutzt die Dateien oben, gekoppelte Geräte eigene je Geräte-ID.
 BATTERY_KEEP_S = 7 * 86400
@@ -762,6 +763,9 @@ def _clean_settings(raw) -> dict:
     for key in ("dock_light", "inbox"):
         if isinstance(raw.get(key), bool):
             out[key] = raw[key]
+    tz = raw.get("tz")   # POSIX-TZ wie DeviceSettings::ValidTz
+    if isinstance(tz, str) and re.fullmatch(r"[A-Za-z0-9,./+\-<>:]{1,48}", tz):
+        out["tz"] = tz
     model = raw.get("model")
     if isinstance(model, str) and 0 < len(model) <= 200 and model.isprintable():
         out["model"] = model  # Standard-Assistent (OpenWebUI-Modell-ID)
@@ -834,6 +838,48 @@ async def put_device_settings(request: Request):
     merged = {**base, **settings}
     _write_json(_dev_file(DEVICE_SETTINGS_FILE, dev), {"rev": rev, "settings": merged})
     return {"rev": rev, "settings": merged}
+
+
+def _clean_reminders(raw) -> list[dict]:
+    out, seen = [], set()
+    for it in raw if isinstance(raw, list) else []:
+        if not isinstance(it, dict):
+            continue
+        rid, at, text = it.get("id"), it.get("at"), it.get("text", "")
+        if (not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", rid) or rid in seen
+                or not isinstance(at, (int, float)) or isinstance(at, bool) or not 1_000_000_000 < at < 10_000_000_000
+                or not isinstance(text, str)):
+            continue
+        seen.add(rid)
+        out.append({"id": rid, "at": int(at), "text": "".join(c for c in text[:300] if c.isprintable())})
+        if len(out) >= 50:
+            break
+    return sorted(out, key=lambda r: r["at"])
+
+
+@app.get("/api/device/reminders")
+def get_reminders(request: Request):
+    """Erinnerungen des Geräts. Das Gerät gleicht ab (AppController::SyncReminders); im Hub lassen sie sich
+    anlegen und löschen, z. B. vom Handy."""
+    d = _read_json(_dev_file(REMINDERS_FILE, _device_id(request)), {})
+    rev = d.get("rev") if isinstance(d.get("rev"), int) else 0
+    return {"rev": rev, "items": _clean_reminders(d.get("items"))}
+
+
+@app.put("/api/device/reminders")
+async def put_reminders(request: Request):
+    body = await _json_body(request)
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        raise HTTPException(400, "Erwartet {items: [...]}")
+    dev = _device_id(request)
+    old = _read_json(_dev_file(REMINDERS_FILE, dev), {})
+    rev = old.get("rev") if isinstance(old.get("rev"), int) else 0
+    base = body.get("base_rev")
+    if isinstance(base, int) and not isinstance(base, bool) and base != rev:
+        raise HTTPException(409, "Inzwischen geändert – bitte neu laden")
+    items = _clean_reminders(body["items"])
+    _write_json(_dev_file(REMINDERS_FILE, dev), {"rev": rev + 1, "items": items})
+    return {"rev": rev + 1, "items": items}
 
 
 def _clean_words(raw) -> list[list]:

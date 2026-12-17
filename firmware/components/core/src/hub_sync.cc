@@ -63,6 +63,8 @@ bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_re
     GetInt(set, "inbox_min", n.inbox_min);
     GetInt(set, "start_recent", n.start_recent);
     GetInt(set, "start_tiles", n.start_tiles);
+    const cJSON* tz = cJSON_GetObjectItemCaseSensitive(set, "tz");
+    if (cJSON_IsString(tz) && DeviceSettings::ValidTz(tz->valuestring)) n.tz = tz->valuestring;
     n.Clamp();
     s = n;
     last_rev = r;
@@ -79,7 +81,7 @@ std::string DeviceSettingsJson(const DeviceSettings& s) {
            ",\"font\":" + std::to_string(s.font) + ",\"sleep_min\":" + std::to_string(s.sleep_min) +
            ",\"dock_light\":" + (s.dock_light ? "true" : "false") + ",\"inbox\":" + (s.inbox ? "true" : "false") +
            ",\"inbox_min\":" + std::to_string(s.inbox_min) + ",\"start_recent\":" + std::to_string(s.start_recent) +
-           ",\"start_tiles\":" + std::to_string(s.start_tiles) + "}";
+           ",\"start_tiles\":" + std::to_string(s.start_tiles) + ",\"tz\":\"" + s.tz + "\"}";  // tz: nur sichere Zeichen
 }
 
 std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, const WordSuggest& words,

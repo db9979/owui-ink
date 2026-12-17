@@ -177,6 +177,16 @@ struct Ui::Impl {
     bool InboxCard(lv_obj_t* parent);           // Startbildschirm: neueste ungelesene als Karte
     void BuildStart(lv_obj_t* parent);          // leeres Gespräch: Begrüßung, Für dich, Schnellstart, Funktionen
 
+    // Erinnerungen (ui_reminders.cc)
+    lv_obj_t* rem_card = nullptr;    // fällige Erinnerung über dem Bildschirm
+    std::string rem_card_id;
+    void ReminderCard();             // zeigen/schließen je nach app.due_reminder()
+    void CloseReminderCard();
+    bool NextReminderLine(lv_obj_t* parent);  // Startbildschirm: nächste Erinnerung
+    void OpenReminders();
+    void BuildReminders();
+    void RemindersChanged(uint32_t dirty);
+
     // Werkstatt (lokaler Coding-Agent über den Hub)
     int kb_workshop = 0;             // Tastatur: 1 neuer Auftrag, 2 Nachbessern, 3 Antwort auf eine Mitteilung, 4 Auftrag erst planen, 5 Frage zur Buchseite
     std::string book_ask_context;    // kb_workshop == 5: Text der Seite mit Buch und Kapitel

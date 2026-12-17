@@ -20,7 +20,7 @@ namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
-enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources, Reader, Notes, NoteEdit, Library, Workshop, Inbox };
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources, Reader, Notes, NoteEdit, Library, Workshop, Inbox, Reminders };
 const char* ScreenName(Screen s);  // z. B. "reader" (Bericht an den Hub, Tests)
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)

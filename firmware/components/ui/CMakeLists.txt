@@ -8,6 +8,7 @@ set(OWUI_UI_SRCS
     src/ui_reader.cc
     src/ui_notes.cc
     src/ui_inbox.cc
+    src/ui_reminders.cc
     src/ui_hubsync.cc
     src/ui_start.cc
     src/ui_workshop.cc

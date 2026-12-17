@@ -72,6 +72,38 @@ class DeviceStatusTest(unittest.TestCase):
         self.c.post("/api/device/report", headers=H, json={"version": "0.20.0", "settings": {}, "words": []})
         self.assertEqual(self.c.get("/api/device/report", headers=H).json()["status"], {})
 
+    def test_timezone_setting(self):
+        self.c.put("/api/device/settings", headers=H, json={"tz": "GMT0BST,M3.5.0/1,M10.5.0"})
+        self.assertEqual(self.c.get("/api/device/settings", headers=H).json()["settings"]["tz"], "GMT0BST,M3.5.0/1,M10.5.0")
+        self.c.put("/api/device/settings", headers=H, json={"tz": "x;rm -rf /"})
+        self.assertEqual(self.c.get("/api/device/settings", headers=H).json()["settings"].get("tz"),
+                         "GMT0BST,M3.5.0/1,M10.5.0")
+
+    def test_reminders(self):
+        main.REMINDERS_FILE.unlink(missing_ok=True)
+        r = self.c.get("/api/device/reminders", headers=H).json()
+        self.assertEqual(r, {"rev": 0, "items": []})
+        items = [{"id": "r-b", "at": 1797170000, "text": "Tee\x00 kochen"},
+                 {"id": "r-a", "at": 1797160000, "text": "Brot"},
+                 {"id": "r-a", "at": 1797160001, "text": "doppelt"},
+                 {"id": "bad id!", "at": 1797160000, "text": "x"},
+                 {"id": "r-c", "at": True, "text": "bool"},
+                 {"id": "r-d", "at": 5, "text": "zu früh"}]
+        r = self.c.put("/api/device/reminders", headers=H, json={"items": items})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["rev"], 1)
+        got = self.c.get("/api/device/reminders", headers=H).json()
+        self.assertEqual([i["id"] for i in got["items"]], ["r-a", "r-b"])  # sortiert nach Zeit
+        self.assertEqual(got["items"][1]["text"], "Tee kochen")
+        # veraltete base_rev: abgelehnt
+        r = self.c.put("/api/device/reminders", headers=H, json={"base_rev": 0, "items": []})
+        self.assertEqual(r.status_code, 409)
+        r = self.c.put("/api/device/reminders", headers=H, json={"base_rev": 1, "items": []})
+        self.assertEqual(r.json(), {"rev": 2, "items": []})
+        self.assertEqual(self.c.put("/api/device/reminders", headers=H, json={"x": 1}).status_code, 400)
+        self.assertEqual(len(main._clean_reminders([{"id": f"r{i}", "at": 1797160000 + i, "text": "t"}
+                                                    for i in range(80)])), 50)
+
 
 class MultiDeviceTest(unittest.TestCase):
     def setUp(self):
@@ -107,6 +139,12 @@ class MultiDeviceTest(unittest.TestCase):
         a = self.c.get("/api/device/settings", headers={**H, "Authorization": "Bearer tok-a"}).json()
         self.assertEqual(b["settings"]["light"], 10)
         self.assertNotEqual((a.get("settings") or {}).get("light"), 10)
+        self.c.put("/api/device/reminders?device=bbbbbbbbbbbb", headers=H,
+                   json={"items": [{"id": "r-1", "at": 1797160000, "text": "Zweites"}]})
+        rb = self.c.get("/api/device/reminders", headers={**H, "Authorization": "Bearer tok-b"}).json()
+        ra = self.c.get("/api/device/reminders", headers={**H, "Authorization": "Bearer tok-a"}).json()
+        self.assertEqual([i["text"] for i in rb["items"]], ["Zweites"])
+        self.assertNotIn("Zweites", [i["text"] for i in ra["items"]])
         names = [d["name"] for d in self.c.get("/api/devices", headers=H).json()["devices"]]
         self.assertEqual(names, ["Erstes", "Zweites"])
 

@@ -2,6 +2,7 @@
 // Geräteeinstellungen (Licht, Ton, Schrift, Energie) und die Logik dahinter – portabel und host-testbar.
 #pragma once
 #include <cstdint>
+#include <string>
 
 #include "owui/platform.h"
 
@@ -19,6 +20,9 @@ struct DeviceSettings {
     int inbox_min = 15;       // im Standby alle so viele Minuten nach Mitteilungen sehen, 0 = nie
     int start_recent = 3;     // Startbildschirm: höchstens so viele „Letzte Chats“ (0–4)
     int start_tiles = kAllTiles;  // Startbildschirm: sichtbare Funktionskacheln (Bits kTile…)
+    std::string tz = kDefaultTz;  // Zeitzone als POSIX-TZ (Uhr, Erinnerungen)
+    static constexpr const char* kDefaultTz = "CET-1CEST,M3.5.0,M10.5.0/3";
+    static bool ValidTz(const std::string& tz);  // kurz, nur Zeichen einer POSIX-TZ
 
     static constexpr int kTileMeeting = 1, kTileChats = 2, kTileNotes = 4, kTileBooks = 8, kTileWorkshop = 16;
     static constexpr int kAllTiles = 31;

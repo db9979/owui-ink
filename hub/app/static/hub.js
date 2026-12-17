@@ -142,13 +142,14 @@ $('btn').onclick = async () => {
 };
 
 // ---------------------------------------------------------------- Gerät: Bericht, Einstellungen, Wörter
-const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'start_recent', 'start_tiles'];
+const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'start_recent', 'start_tiles', 'tz'];
 const tileBoxes = () => [...document.querySelectorAll('#s_start_tiles input[data-bit]')];
 let report = null, words = [], dsaved = null;
 function dread() {
   const v = {};
   for (const k of DKEYS) {
     if (k === 'font') { v.font = Number($('s_font').dataset.v || 1); continue; }
+    if (k === 'tz') { v.tz = $('s_tz').value; continue; }
     if (k === 'start_tiles') { v.start_tiles = tileBoxes().reduce((n, b) => n | (b.checked ? Number(b.dataset.bit) : 0), 0); continue; }
     const el = $('s_' + k); v[k] = el.type === 'checkbox' ? el.checked : Number(el.value);
   }
@@ -159,6 +160,11 @@ function dshow(st) {
   for (const k of DKEYS) {
     if (st[k] === undefined) continue;
     if (k === 'font') { setFont(st.font); continue; }
+    if (k === 'tz') {
+      const sel = $('s_tz');
+      if (![...sel.options].some((o) => o.value === st.tz)) sel.append(new Option(st.tz, st.tz));
+      sel.value = st.tz; continue;
+    }
     if (k === 'start_tiles') { for (const b of tileBoxes()) b.checked = (st.start_tiles & Number(b.dataset.bit)) !== 0; continue; }
     const el = $('s_' + k); if (el.type === 'checkbox') el.checked = st[k]; else el.value = st[k];
   }
@@ -262,6 +268,7 @@ async function rload() {
       if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true, inbox: true, inbox_min: 15, start_recent: 3, start_tiles: 31});
     }
     words = r.words || []; wrender();
+    remload();
   } catch (e) { $('devinfo').textContent = 'Konnte den Gerätestand nicht laden.'; }
 }
 const SCREENS = {conversation: 'Gespräch', keyboard: 'Tastatur', chats: 'Chat-Liste', reader: 'Lesemodus', library: 'Bücher',
@@ -366,6 +373,39 @@ function qrender() {
   if (!quick.length) box.append(h('div', {class: 'empty'}, 'Keine Kacheln – „+ Kachel“ legt eine an.'));
   $('qadd').disabled = quick.length >= 8; $('qcount').textContent = quick.length + '/8';
 }
+// ---------------------------------------------------------------- Gerät: Erinnerungen (/api/device/reminders)
+let rems = {rev: 0, items: []};
+const remWhen = (at) => new Date(at * 1000).toLocaleString('de-DE', {weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+async function remload() {
+  try { rems = await api(dq('/api/device/reminders')); } catch (e) { rems = {rev: 0, items: []}; }
+  remrender();
+}
+function remrender() {
+  const box = $('remlist'); box.textContent = '';
+  const now = Date.now() / 1000;
+  for (const r of rems.items)
+    box.append(h('div', {class: 'row item' + (r.at < now ? ' muted' : '')},
+      h('span', {class: 'num', style: 'min-width:150px', text: remWhen(r.at)}), h('span', {style: 'flex:1', text: r.text}),
+      h('button', {class: 'btn ghost sm', title: 'Löschen', 'aria-label': '„' + r.text + '“ löschen', text: '✕',
+        onclick: () => remput(rems.items.filter((x) => x.id !== r.id), 'Gelöscht. Das Gerät übernimmt es beim nächsten Abgleich.')})));
+  if (!rems.items.length) box.append(h('div', {class: 'empty'}, 'Keine Erinnerungen.'));
+  $('remcount').textContent = String(rems.items.length);
+}
+async function remput(items, done) {
+  try { rems = await api(dq('/api/device/reminders'), {method: 'PUT', body: {base_rev: rems.rev, items}}); remrender(); toast(done); return true; }
+  catch (e) {
+    toast(e.status === 409 ? 'Das Gerät hat inzwischen etwas geändert – Liste neu geladen.' : (e.message || 'Speichern fehlgeschlagen.'), true);
+    remload(); return false;
+  }
+}
+$('remform').onsubmit = async (e) => {
+  e.preventDefault();
+  const at = Math.floor(new Date($('remat').value).getTime() / 1000), text = $('remtext').value.trim();
+  if (!at || !text) return;
+  const id = 'h-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  if (await remput([...rems.items, {id, at, text}], 'Erinnerung gespeichert.')) { $('remtext').value = ''; }
+};
+
 async function qload() {
   try { const d = await api('/api/device/quick'); quick = (d.actions || QDEF).map((q) => ({...q})); if (d.error) toast(d.error, true); }
   catch (e) { quick = QDEF.map((q) => ({...q})); toast('Konnte Kacheln nicht laden.', true); }

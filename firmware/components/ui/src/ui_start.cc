@@ -158,6 +158,7 @@ void Ui::Impl::BuildStart(lv_obj_t* parent) {
         OnClick(Chip(badges, buf, true), [this] { from_settings = false; OpenWorkshop(); });
     }
 
+    NextReminderLine(parent);
     if (app.photo()) PhotoStrip(parent, kW - 2 * kPadX, 150);  // Foto vom Handy: Frage dazu sprechen oder tippen
     bool card = app.has_hub() && ds.inbox && InboxCard(parent);
 

@@ -108,7 +108,26 @@
         </div>
         <div class="card"><div class="card-head"><h2>Assistent</h2></div>
           <label class="field"><span>Standard-Assistent <span class="hint">gilt sofort, wenn kein Gespräch läuft, sonst ab dem nächsten neuen Chat</span></span>
-            <select class="input" id="s_model"><option value="">wie am Gerät gewählt</option></select></label></div>
+            <select class="input" id="s_model"><option value="">wie am Gerät gewählt</option></select></label>
+          <label class="field"><span>Zeitzone <span class="hint">für die Uhr und Erinnerungen am Gerät</span></span>
+            <select class="input" id="s_tz">
+              <option value="CET-1CEST,M3.5.0,M10.5.0/3">Mitteleuropa (Berlin, Wien, Zürich)</option>
+              <option value="WET0WEST,M3.5.0/1,M10.5.0">Westeuropa (Lissabon)</option>
+              <option value="GMT0BST,M3.5.0/1,M10.5.0">Großbritannien, Irland</option>
+              <option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Osteuropa (Athen, Helsinki)</option>
+              <option value="MSK-3">Moskau, Istanbul</option>
+              <option value="EST5EDT,M3.2.0,M11.1.0">USA Ost (New York)</option>
+              <option value="CST6CDT,M3.2.0,M11.1.0">USA Mitte (Chicago)</option>
+              <option value="PST8PDT,M3.2.0,M11.1.0">USA West (Los Angeles)</option>
+              <option value="UTC0">UTC</option>
+            </select></label></div>
+        <div class="card"><div class="card-head"><div><h2>Erinnerungen</h2><p class="muted small">Am Gerät per „Erinnere mich um 17 Uhr an …“ oder hier. Das Gerät gleicht alle 5 Minuten ab, vibriert zur Zeit und zeigt die Erinnerung.</p></div><span class="badge num" id="remcount">0</span></div>
+          <div id="remlist" class="list"></div>
+          <form class="row" id="remform" style="margin-top:12px;flex-wrap:wrap" autocomplete="off">
+            <input class="input" type="datetime-local" id="remat" aria-label="Zeitpunkt" required style="max-width:230px">
+            <input class="input" id="remtext" maxlength="300" placeholder="Woran erinnern?" aria-label="Text" required style="flex:1;min-width:180px">
+            <button class="btn primary" id="remadd">Hinzufügen</button>
+          </form></div>
         <div class="card"><div class="card-head"><div><h2>Startbildschirm</h2><p class="muted small">Was der Start im leeren Gespräch zeigt. „Mitteilungen“ folgt dem Schalter oben, „Werkstatt“ erscheint nur, wenn der Hub eine hat.</p></div></div>
           <div class="grid cols-2" style="gap:12px">
             <label class="field"><span>Letzte Chats</span><select class="input" id="s_start_recent"><option value="0">keine</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>

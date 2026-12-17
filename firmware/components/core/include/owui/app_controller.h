@@ -16,6 +16,7 @@
 #include "owui/image_pipeline.h"
 #include "owui/net_policy.h"
 #include "owui/offline_cache.h"
+#include "owui/reminders.h"
 #include "owui/owui_protocol.h"
 #include "owui/platform.h"
 #include "owui/sentence_splitter.h"
@@ -116,6 +117,9 @@ enum Dirty : uint32_t {
     kDirtyBooks = 16384,     // Bücherliste oder Kapitel geladen
     kDirtyWorkshop = 32768,  // Werkstatt: Liste, offene Aufgabe oder Verfügbarkeit geändert
     kDirtyInbox = 65536,     // Mitteilungen geändert (neue, gelesen)
+    kDirtyReminders = 131072,  // Erinnerungen geändert oder eine fällig (due_reminder)
+    kDirtyLookup = 262144,     // Wörterbuch: Ergebnis da
+    kDirtyAudiobook = 524288,  // Hörbuch: Satz, Kapitel oder Timer geändert
 };
 
 class AppController {
@@ -233,6 +237,14 @@ public:
     static std::string ChapterKey(const std::string& book_id, int chapter) {
         return book_id + "/" + std::to_string(chapter);
     }
+    // Erinnerungen (reminders.h): „Erinnere mich …“ in SubmitText, Liste, fällige, Abgleich mit dem Hub
+    const ReminderList& reminders() const { return reminders_; }
+    void AddReminder(int64_t at, std::string text);
+    void DoneReminder(const std::string& id);            // erledigt oder gelöscht
+    void SnoozeReminder(const std::string& id, int min);  // später erneut
+    const Reminder* due_reminder() const;                 // fällig und noch nicht erledigt
+    void SyncReminders();                                 // mit dem Hub abgleichen (Tick: alle 5 min, nach Änderung)
+    static bool ClockValid(int64_t unix_s) { return unix_s > 1735689600; }  // nach 2025-01-01: Uhr gestellt
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
     // Mitteilungen aus OpenWebUI (Briefings, Kanäle, Posteingang), gesammelt vom Hub (app_inbox.cc)
     void LoadInbox();                                   // sofort nachsehen (Tick: wach 60 s, Standby nach Einstellung)
@@ -507,6 +519,13 @@ private:
     int64_t inbox_due_ = -1;
     uint32_t inbox_req_ = 0, inbox_reply_req_ = 0;
     void TickInbox(int64_t now_ms);
+    // Erinnerungen
+    ReminderList reminders_;
+    std::string reminder_fired_;  // zuletzt gemeldete fällige (Haptik nur einmal)
+    int64_t rem_sync_due_ = 0;
+    bool rem_sync_busy_ = false;
+    void SaveReminders();
+    void TickReminders(int64_t now_ms);
     // Offline
     std::unique_ptr<MemFileStore> mem_files_;
     std::unique_ptr<OfflineCache> cache_;

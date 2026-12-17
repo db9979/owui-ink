@@ -86,6 +86,7 @@ void Ui::Show(Screen s) {
     if (s == Screen::Library) { impl_->OpenLibrary(); return; }
     if (s == Screen::Workshop) { impl_->OpenWorkshop(); return; }
     if (s == Screen::Inbox) { impl_->OpenInbox(); return; }
+    if (s == Screen::Reminders) { impl_->OpenReminders(); return; }
     impl_->screen = s;
     impl_->Build();
 }
@@ -456,6 +457,8 @@ void Ui::Impl::KeyLong(Key k) {
 void Ui::Impl::Build() {
     lv_obj_clean(root);
     quick = quick_sheet = toast_box = nullptr;
+    rem_card = nullptr;
+    rem_card_id.clear();
     content = nullptr;
     followups = strip = strip_label = strip_stop = strip_refresh = page_label = listen = error_box = talk_label = nullptr;
     st_time = st_net = st_batt = st_model = st_speech = nullptr;
@@ -502,7 +505,9 @@ void Ui::Impl::Build() {
         case Screen::Library: BuildLibrary(); break;
         case Screen::Workshop: BuildWorkshop(); break;
         case Screen::Inbox: BuildInbox(); break;
+        case Screen::Reminders: BuildReminders(); break;
     }
+    ReminderCard();  // fällige Erinnerung bleibt über jedem Bildschirm
     // Zurück im offenen Chat (aus Liste, Reader, Standby …): Stand aus OpenWebUI still nachladen
     if (screen == Screen::Conversation && built_screen != Screen::Conversation) app.RefreshChat();
     built_screen = screen;
@@ -513,6 +518,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     bool streaming = !app.messages().empty() && app.messages().back().streaming;
     hint = streaming ? RefreshMode::Fast : RefreshMode::Quality;
     InboxChanged(dirty);  // Hinweis, Zähler, Standby-Bild (auch im Dock)
+    RemindersChanged(dirty);
     if (screen == Screen::Dock) {
         ConvState s = app.state();
         if (s == ConvState::Thinking || s == ConvState::Transcribing || app.error()) {

@@ -25,6 +25,7 @@ set(OWUI_CORE_SRCS
     src/app_workshop.cc
     src/app_inbox.cc
     src/offline_cache.cc
+    src/reminders.cc
     src/glyphs.cc
     third_party/monocypher/monocypher.c
     third_party/monocypher/monocypher-ed25519.c

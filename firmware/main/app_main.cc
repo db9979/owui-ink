@@ -26,6 +26,7 @@
 #include "owui/app_controller.h"
 #include "owui/i18n.h"
 #include "owui/provisioning.h"
+#include "owui/reminders.h"
 #include "owui_ui/ui.h"
 #include "ota_esp.h"
 #include "wifi_net.h"
@@ -76,6 +77,27 @@ std::string SetupPassword(owui::Storage& s, owui::System& sys) {
     pw = word() + "-" + std::to_string(1000 + sys.Random() % 9000) + "-" + word();
     s.Set("ap_pass", pw);
     return pw;
+}
+
+// Uhr: Zeitzone aus den Einstellungen (POSIX-TZ), Uhrzeit und Datum in der Statuszeile, sobald SNTP gültig ist
+void ClockTick(owui::ui::Ui& ui, owui::ui::DeviceStatus& status, const owui::System& sys) {
+    static std::string tz;
+    static int64_t last_min = -1;
+    if (ui.settings().tz != tz) {
+        tz = ui.settings().tz;
+        setenv("TZ", tz.c_str(), 1);
+        tzset();
+        last_min = -1;
+    }
+    int64_t now = sys.UnixSeconds();
+    if (!owui::AppController::ClockValid(now) || now / 60 == last_min) return;
+    last_min = now / 60;
+    std::string t, d;
+    owui::FormatClock(now, owui::GetUiLang() == owui::UiLang::En, &t, &d);
+    if (t == status.time && d == status.date) return;
+    status.time = t;
+    status.date = d;
+    ui.SetDeviceStatus(status);
 }
 
 }  // namespace
@@ -191,6 +213,7 @@ extern "C" void app_main(void) {
         ui.Tick(sys.NowMs());
         if (setup) setup->Tick();  // Kopplung über Konten: beim Hub nach der Bestätigung fragen
         board.Poll(ui, status, sys.NowMs());
+        ClockTick(ui, status, sys);
         if (!app.models().empty()) health.ServerReached(sys.NowMs());  // OpenWebUI hat geantwortet
         owui::esp::OtaHealthTick(health, sys.NowMs());
         if (restart_at && sys.NowMs() > restart_at) esp_restart();

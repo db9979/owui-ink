@@ -1116,6 +1116,55 @@ static void TestOffline() {
     CHECK(AppController::ParseQueue("Müll", nullptr).empty());
 }
 
+// Erinnerungen: am Gerät erkannt (ohne Modell), fällig mit Vibration, Abgleich mit dem Hub
+static void TestReminders() {
+    FakePlatform f;
+    AppConfig c = Cfg();
+    c.hub_url = "http://hub.lan:8800/";
+    AppController app(f.platform, c);
+    LoadModels(f, app);
+    app.SetLinkState(LinkState{false, false, true});  // geht auch ohne Netz
+    size_t before = f.http.reqs.size();
+    app.SubmitText("Erinnere mich in 20 Minuten an den Tee");
+    CHECK_EQ(f.http.reqs.size(), before);
+    CHECK(app.reminders().items().size() == 1 && app.reminders().items()[0].text == "den Tee");
+    CHECK(Contains(app.TakeNotice(), "gespeichert"));
+    CHECK(!f.storage.kv["reminders"].empty());
+    app.Tick(f.sys.NowMs());
+    CHECK(app.due_reminder() == nullptr && f.sys.haptics == 0);
+    f.sys.unix_s += 1200;
+    app.Tick(f.sys.NowMs());
+    CHECK(app.due_reminder() && app.due_reminder()->text == "den Tee" && f.sys.haptics == 3);
+    app.Tick(f.sys.NowMs());
+    CHECK_EQ(f.sys.haptics, 3);  // nur einmal
+    std::string id = app.due_reminder()->id;
+    app.SnoozeReminder(id, 10);
+    CHECK(app.due_reminder() == nullptr);
+    f.sys.unix_s += 600;
+    app.Tick(f.sys.NowMs());
+    CHECK(app.due_reminder() && f.sys.haptics == 6);
+    // Abgleich: Hub hat eine vom Handy, das Gerät eine eigene → beide, PUT an den Hub
+    LinkState on;
+    on.wifi_up = true;
+    app.SetLinkState(on);
+    f.sys.now += 1000;
+    app.Tick(f.sys.NowMs());
+    auto* g = f.http.Find("/api/device/reminders");
+    if (!g) { CHECK(false); return; }
+    f.http.Respond(g->id, 200, "application/json",
+                   {R"({"rev":2,"items":[{"id":"h1","at":)" + std::to_string(f.sys.unix_s + 3600) + R"(,"text":"vom Handy"}]})"});
+    CHECK(app.reminders().items().size() == 2);
+    auto* put = f.http.Find("/api/device/reminders");
+    CHECK(put && put->req.method == "PUT" && Contains(put->req.body, "vom Handy") && Contains(put->req.body, "den Tee"));
+    if (put) f.http.Respond(put->id, 200, "application/json", {R"({"rev":3,"items":[]})"});
+    CHECK_EQ(f.storage.kv["rem_rev"], std::string("3"));
+    app.DoneReminder(id);
+    CHECK(app.reminders().items().size() == 1 && app.reminders().dirty());
+    // „Erinnere mich an …“ ohne Zeit geht wie bisher an das Modell
+    app.SubmitText("Erinnere mich an nichts");
+    CHECK(f.http.Find("/api/chat/completions") != nullptr);
+}
+
 static void TestPhotoAndBooks() {
     FakePlatform f;
     AppConfig c = NativeCfg();
@@ -1438,6 +1487,7 @@ int main() {
     TestNotes();
     TestPhotoAndBooks();
     TestOffline();
+    TestReminders();
     TestInbox();
     TestDictation();
     TestModelsAndHeaders();
