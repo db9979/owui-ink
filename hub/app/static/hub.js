@@ -645,7 +645,7 @@ async function wstatus() {
     let hv = '';
     try { hv = (await (await fetch('/health', {cache: 'no-store'})).json()).version || ''; } catch (e) {}
     const wv = st.version || '';
-    setPill($('wstat'), st.agent ? 'ok' : 'warn', (st.agent ? 'Agent bereit' + (st.model ? ' · ' + st.model : '') : 'Agent nicht erreichbar') + (wv ? ' · Werkstatt ' + wv : ''));
+    setPill($('wstat'), st.agent ? 'ok' : 'warn', (st.agent ? 'Agent läuft' + (st.model ? ' · ' + st.model : '') : 'Agent nicht erreichbar') + (wv ? ' · Werkstatt ' + wv : ''));
     const old = hv && wv !== hv;
     $('wver').hidden = !old;
     if (old) $('wver').textContent = 'Werkstatt-Image ' + (wv ? 'ist ' + wv : 'meldet keine Version (älter als 0.18.14)') + ', der Hub ist ' + hv +
@@ -656,6 +656,18 @@ async function wstatus() {
     if (current === 'werkstatt') location.hash = '#uebersicht';
     return false;
   }
+}
+async function wcheck() {
+  const b = $('wcheck'), out = $('wcheckres');
+  b.disabled = true; out.hidden = false; out.className = 'note'; out.textContent = 'Teste die Verbindung zum Modell … (bis 90 s)';
+  try {
+    const r = await api('/api/werkstatt/check', {method: 'POST', body: {}});
+    out.className = 'note ' + (r.ok ? 'ok' : 'err');
+    out.textContent = r.ok ? `Modell antwortet: ${r.model || '?'} (${r.seconds} s) – die Werkstatt ist einsatzbereit.`
+      : `Modell ${r.model || '?'} antwortet nicht: ${r.error}` + (r.hint ? `. ${r.hint}.` : '');
+  } catch (e) {
+    out.className = 'note err'; out.textContent = 'Test nicht möglich: ' + e.message;
+  } finally { b.disabled = false; }
 }
 async function wload() {
   let d;
@@ -965,6 +977,7 @@ loaders['geraet/schnellstart'] = () => { if (!qloaded) qload(); };
 loaders.inhalte = () => { bload(); };
 loaders['inhalte/foto'] = photoQr;
 loaders['inhalte/mitteilungen'] = ibload;
+$('wcheck').onclick = wcheck;
 loaders.werkstatt = () => {
   const id = location.hash.slice(1).split('/')[1];
   if (id) { if (wsel !== id) wopen(id); else wload(); }

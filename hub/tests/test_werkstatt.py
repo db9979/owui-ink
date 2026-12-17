@@ -47,8 +47,8 @@ class WerkstattProxyTest(unittest.TestCase):
         self.assertEqual(json.loads(body), {"text": "Mach was"})
         self.c.get("/api/werkstatt/tasks/12?log=20&evil=1", headers=H)
         self.assertEqual(self.seen[-1][2], {"log": "20"})
-        for p in ("status", "tasks/3/accept", "tasks/3/diff", "revert/3"):
-            self.assertEqual(self.c.request("POST" if "accept" in p or "revert" in p else "GET",
+        for p in ("status", "check", "tasks/3/accept", "tasks/3/diff", "revert/3"):
+            self.assertEqual(self.c.request("POST" if "accept" in p or "revert" in p or p == "check" else "GET",
                                             f"/api/werkstatt/{p}", headers=H).status_code, 200, p)
 
     def test_streams_events(self):

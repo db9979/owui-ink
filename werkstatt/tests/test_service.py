@@ -27,6 +27,8 @@ class Stub:
     agents: list = []         # gewählter opencode-Agent je Nachricht (None = Standard)
     aborted: list = []
     lost: set = set()         # Sitzungen, die opencode nach einem Neustart nicht mehr kennt
+    deleted: list = []        # gelöschte Sitzungen (Verbindungstest)
+    model_error = None        # Meldung: Modell antwortet mit Fehler (Verbindungstest)
     n = 0
     cond = threading.Condition()
 
@@ -79,6 +81,10 @@ class StubHandler(BaseHTTPRequestHandler):
                 return
         self._json({}, 404)
 
+    def do_DELETE(self):
+        Stub.deleted.append(urlparse(self.path).path.split("/")[2])
+        self._json(True)
+
     def do_POST(self):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
@@ -95,6 +101,9 @@ class StubHandler(BaseHTTPRequestHandler):
             if sid in Stub.lost:
                 return self._json({"name": "NotFoundError"}, 404)
             text = body["parts"][0]["text"]
+            if Stub.model_error:
+                return self._json({"info": {"role": "assistant", "error": {
+                    "name": "APIError", "data": {"message": Stub.model_error}}}, "parts": []})
             Stub.prompts.append((sid, text))
             Stub.agents.append(body.get("agent"))
             summary = Stub.behaviour(sid, text, Path(directory))
@@ -240,6 +249,30 @@ class WerkstattTest(unittest.TestCase):
         self.assertTrue(targets and all(vor in p.parents for p in targets), targets)
         self.assertEqual(sorted(p.name for p in parent.iterdir()), ["vorschau"])
         self.assertEqual(sorted(p.name for p in vor.iterdir()), ["index.html", "werkstatt.json"])
+
+    def test_check_connection(self):
+        Stub.behaviour = lambda sid, text, d: "OK"
+        n0 = len(Stub.agents)
+        r = self.client.post("/check").json()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["reply"], "OK")
+        self.assertEqual(Stub.agents[n0:], ["plan"], "Test darf nur mit dem Plan-Agenten laufen (keine Änderungen)")
+        self.assertIn(Stub.prompts[-1][0], Stub.deleted, "Testsitzung wird gelöscht")
+        Stub.model_error = "Model not found: altes-modell"
+        try:
+            r = self.client.post("/check").json()
+        finally:
+            Stub.model_error = None
+        self.assertFalse(r["ok"])
+        self.assertIn("Model not found", r["error"])
+        self.assertIn("WERKSTATT_MODEL", r["hint"])
+        from fastapi.testclient import TestClient
+        self.assertEqual(TestClient(self.svc.app).post("/check").status_code, 401)
+        self.svc._current["task"] = 99
+        try:
+            self.assertEqual(self.client.post("/check").status_code, 409)
+        finally:
+            self.svc._current["task"] = None
 
     def test_auth_required(self):
         from fastapi.testclient import TestClient

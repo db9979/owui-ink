@@ -190,8 +190,10 @@
     <!-- Werkstatt -->
     <section id="s-werkstatt" data-section hidden>
       <header class="page-head"><div><h1>Werkstatt</h1><p>Aufträge an den Coding-Agenten auf deinem Server – eigene KI, keine Cloud. Geprüfte Änderungen erscheinen sofort in der <a href="vorschau/" target="_blank">Vorschau</a>, aufs Gerät kommen sie erst nach „Übernehmen“.</p></div>
-        <span class="pill" id="wstat">–</span></header>
+        <div class="row"><span class="pill" id="wstat">–</span>
+          <button class="btn sm ghost" id="wcheck" title="Prüft OpenWebUI-Adresse, Schlüssel und Modell mit einer kurzen Testfrage">Verbindung testen</button></div></header>
       <div class="note warn" id="wver" hidden></div>
+      <div class="note" id="wcheckres" hidden></div>
       <div class="werk">
         <div class="werk-list">
           <div class="card wnew">

@@ -200,6 +200,9 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             body = {}
+        if path == "check":
+            time.sleep(0.5)
+            return self.send({"ok": True, "model": "mock", "reply": "OK", "seconds": 0.5})
         if path == "tasks":
             text = str(body.get("text", "")).strip()
             if len(text) < 3:

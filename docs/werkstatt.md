@@ -63,6 +63,28 @@ docker compose --profile hub --profile werkstatt up -d --build
 ```
 Die Variablen kommen dann aus einer `.env`-Datei. Lege sie nicht ins Repo.
 
+### Adresse oder Modell gewechselt
+
+Die Werkstatt liest OpenWebUI-Adresse, Schlüssel und Modell **nur beim Start** aus dem Werkstatt-Stack. Nach einem
+Wechsel:
+
+1. `WERKSTATT_LLM_URL` auf die neue Adresse setzen, **mit `/api`** am Ende (z. B. `http://open-webui:8080/api`).
+2. `WERKSTATT_MODEL` auf die neue Modell-ID, genau wie in OpenWebUI (*Admin → Modelle*). Das Konto des Agenten braucht
+   Zugriff auf dieses Modell.
+3. `WERKSTATT_LLM_KEY` nur neu, wenn sich die OpenWebUI-Instanz geändert hat (Schlüssel des Agenten-Kontos dort).
+4. Liegt OpenWebUI jetzt in einem anderen Docker-Netz, die `networks:`-Zeilen anpassen.
+5. Stack neu starten („Update the stack“), dann im Hub auf der Werkstatt-Seite **Verbindung testen**.
+
+„Agent läuft“ oben heißt nur, dass opencode im Container läuft. Ob das Modell antwortet, zeigt erst **Verbindung
+testen**: Es schickt eine kurze Testfrage über denselben Weg wie ein Auftrag (Plan-Agent, ändert nichts).
+
+| Meldung beim Test | Ursache |
+|---|---|
+| 401, „Unauthorized“, „invalid api key“ | `WERKSTATT_LLM_KEY` falsch oder von der alten Instanz |
+| „model not found“, 404 | `WERKSTATT_MODEL` falsch, oder das Agenten-Konto darf das Modell nicht nutzen |
+| „connection refused“, „fetch failed“, Zeitüberschreitung | `WERKSTATT_LLM_URL` falsch (fehlt `/api`?) oder anderes Docker-Netz |
+| „Agent (opencode) läuft nicht“ | Container-Log ansehen; meist fehlt eine der Variablen |
+
 ## Bedienung
 
 **Am Gerät** (Kachel *Werkstatt* auf dem Startbildschirm oder *Einstellungen → Werkstatt*):

@@ -2331,7 +2331,7 @@ async def selftest_speed(request: Request):
 WERKSTATT_URL = os.environ.get("WERKSTATT_URL", "").rstrip("/")
 WERKSTATT_TOKEN = os.environ.get("WERKSTATT_TOKEN", "")
 VORSCHAU_DIR = Path(os.environ.get("OWUI_INK_VORSCHAU_DIR", "/data/vorschau"))
-WERKSTATT_PATHS = re.compile(r"^(status|tasks|tasks/\d{1,6}(/(message|approve|accept|discard|abort|events|diff))?|revert/\d{1,6})$")
+WERKSTATT_PATHS = re.compile(r"^(status|check|tasks|tasks/\d{1,6}(/(message|approve|accept|discard|abort|events|diff))?|revert/\d{1,6})$")
 
 
 @app.api_route("/api/werkstatt/{path:path}", methods=["GET", "POST"])

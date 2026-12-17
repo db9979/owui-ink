@@ -2,6 +2,18 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.33.1] – 2026-12-17
+
+### Neu
+- **Werkstatt: „Verbindung testen“.** Der Knopf auf der Werkstatt-Seite im Hub schickt eine kurze Testfrage an das
+  Modell, über denselben Weg wie ein Auftrag (Plan-Agent, ändert nichts). Er zeigt sofort, ob OpenWebUI-Adresse,
+  Schlüssel und Modell stimmen. Fehler nennen die Variable, die zu prüfen ist.
+
+### Geändert
+- Die Statuszeile sagt „Agent läuft“ statt „Agent bereit“. Sie prüft nur, ob opencode läuft, nicht das Modell.
+- „Fehler beim Modell“ in Aufträgen nennt jetzt `WERKSTATT_LLM_URL`, `WERKSTATT_MODEL` und `WERKSTATT_LLM_KEY`.
+- Doku `werkstatt.md`: Abschnitt „Adresse oder Modell gewechselt“ mit Fehlertabelle.
+
 ## [0.33.0] – 2026-12-16
 
 ### Neu

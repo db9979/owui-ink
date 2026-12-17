@@ -262,7 +262,8 @@ def _watch_events(t: dict, sid: str, stop: threading.Event, ready: threading.Eve
                                 _log(t, text)
                     elif ev.get("type") == "session.error":
                         err = props.get("error") or {}
-                        _log(t, "Fehler beim Modell: " + str((err.get("data") or {}).get("message") or err)[:200])
+                        _log(t, "Fehler beim Modell: " + str((err.get("data") or {}).get("message") or err)[:200]
+                             + f" – {LLM_HINT}")
         except Exception:  # Verbindung weg: kurz warten, neu verbinden
             if stop.wait(1):
                 return
@@ -806,6 +807,47 @@ def status():
         return {"ok": True, "agent": _agent_ok(), "model": MODEL, "busy": _current["task"],
                 "queue": _jobs.qsize(), "secret_warning": bool(os.environ.get("WERKSTATT_SECRET_WARNING")),
                 "signing": _signing(), "version": SERVICE_VERSION}
+
+
+LLM_HINT = ("WERKSTATT_LLM_URL (OpenWebUI-Adresse mit /api), WERKSTATT_MODEL und WERKSTATT_LLM_KEY im Werkstatt-Stack "
+            "prüfen, danach den Stack neu starten")
+
+
+@app.post("/check")
+def check_connection(request: Request):
+    """Verbindungstest: eine kurze Frage über opencode – prüft Adresse, Schlüssel und Modell wie ein echter Auftrag."""
+    _auth(request)
+    with _lock:
+        if _current["task"]:
+            raise HTTPException(409, "Die Werkstatt arbeitet gerade an einem Auftrag – Test danach wiederholen")
+    if not _agent_ok():
+        return {"ok": False, "model": MODEL, "error": "Agent (opencode) läuft nicht – Container-Log ansehen"}
+    t0, sid = time.time(), None
+    try:
+        sid = _oc("POST", "/session", json={"title": "Verbindungstest"})["id"]
+        res = _oc("POST", f"/session/{sid}/message", timeout=90, json={
+            "agent": "plan", "parts": [{"type": "text", "text": "Antworte nur mit dem Wort OK."}]})
+        err = ((res or {}).get("info") or {}).get("error")
+        if err:
+            msg = str((err.get("data") or {}).get("message") or err.get("name") or err)[:300]
+            return {"ok": False, "model": MODEL, "error": msg, "hint": LLM_HINT}
+        texts = [p.get("text", "") for p in (res or {}).get("parts", []) if p.get("type") == "text"]
+        reply = " ".join(x for x in texts if x).strip()
+        if not reply:
+            return {"ok": False, "model": MODEL, "error": "Das Modell hat leer geantwortet", "hint": LLM_HINT}
+        return {"ok": True, "model": MODEL, "reply": reply[:80], "seconds": round(time.time() - t0, 1)}
+    except httpx.TimeoutException:
+        if sid:
+            _stop_agent(sid)
+        return {"ok": False, "model": MODEL, "error": "Keine Antwort in 90 s", "hint": LLM_HINT}
+    except httpx.HTTPError as e:
+        return {"ok": False, "model": MODEL, "error": f"opencode: {type(e).__name__}", "hint": LLM_HINT}
+    finally:
+        if sid:
+            try:
+                _oc("DELETE", f"/session/{sid}", timeout=10)
+            except Exception:
+                pass
 
 
 @app.get("/tasks")

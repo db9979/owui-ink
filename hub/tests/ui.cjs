@@ -147,6 +147,11 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
 
   // Werkstatt: Auftrag geben, bis „bereit“, Diff zeigen, übernehmen (Dialog)
   await nav('werkstatt');
+  await page.click('#wcheck');
+  await page.waitForFunction(() => /Modell antwortet/.test(document.querySelector('#wcheckres')?.textContent || ''), null, {timeout: 8000}).catch(() => {});
+  check(/Modell antwortet: mock/.test(await page.textContent('#wcheckres')), 'Verbindung testen zeigt das Ergebnis');
+  check(/Agent läuft/.test(await page.textContent('#wstat')), 'Statuszeile: Agent läuft');
+  await shot('ui_werkstatt_check');
   await page.fill('#wtext', 'Mache den Hinweis Halten zum Sprechen kurz');
   await page.keyboard.press('Control+Enter');
   check(await toast(/Auftrag angenommen/), 'Auftrag per Strg+Enter gesendet');
