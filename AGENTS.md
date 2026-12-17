@@ -35,7 +35,7 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
 | UI-Texte DE/EN | `firmware/components/core/include/owui/i18n.h` (`StrId`), `src/i18n.cc` – neue nur mit `tools/addstr.py` |
 | Gesprächslogik, Hub, Werkstatt | `firmware/components/core/src/app_controller.cc`, `app_workshop.cc`, `include/owui/app_controller.h` |
 | Geräte-Einstellungen | `include/owui/device_settings.h`, `src/device_settings.cc`, Test `host/tests/test_device_settings.cc` |
-| Uhrzeit/Datum | nur Text in `DeviceStatus::time/date`. Gesetzt im virtuellen Gerät (`web/device/device_main.cc`, `owui_set_clock`) und im Simulator; **auf dem echten Gerät gibt es noch keine Uhrzeitquelle** (kein SNTP in `firmware/main/`). |
+| Uhrzeit/Datum | Text in `DeviceStatus::time/date`. Gerät: SNTP plus Zeitzone aus der Einstellung `tz`, gesetzt jede Minute von `ClockTick` (`firmware/main/app_main.cc`, Format aus `FormatClock` in `owui/reminders.h`). Virtuelles Gerät: `owui_set_clock`; Tests spulen mit `owui_advance_clock` vor. |
 | Gerät (nur Hardware) | `firmware/main/app_main.cc` (setzt `DeviceStatus`), `board_plus.cc`; Herstellercode `plus_hal/`, `epdiy/` nicht ändern |
 | Kern-Tests | `host/tests/test_*.cc` mit `host/tests/check.h`; neue Datei in `host/CMakeLists.txt` (foreach-Liste) eintragen |
 | Simulator-Szenen | `host/sim/sim_main.cc` (Szenen nummeriert, je ein PNG) |

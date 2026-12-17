@@ -44,12 +44,40 @@ App-Skelett `plus-app-base` (`tools/firmware-pocket-skill/…/assets/plus-app-ba
 11. **Latenz messen:** Loslassen → Transkript, erstes Wort, erster Ton (stehen im Log und in `latency()`). Mit und ohne
     Hub-Relay vergleichen; die zweite Frage sollte über die offene Verbindung spürbar schneller starten.
 
+## Audio (gebaut, Test am Gerät offen)
+
+Mikrofon und Lautsprecher hängen am Bluetooth-Audio-Chip; das ESP ist dort I2S-Slave.
+
+- **Komponente `bt_audio`** (nach dem MIT-Code des Herstellers): UART1 (TX 39, RX 38, 115200) schickt `AT+RX=2`, dann
+  `AT+MODE=1`, und wartet auf `SET MODE 1` (drei Wiederholungen). Danach I2S-Duplex: BCLK 42, WS 43, DOUT 44, DIN 45,
+  16 kHz, 32 bit stereo; links Mikrofon, rechts Rücksignal. Verstärker über `plus_hal::SetAudioAmplifier`, nur während
+  der Wiedergabe an.
+- **`firmware/main/audio_esp.cc`:** `EspAudioIn` nimmt bis 60 s als WAV (16 kHz mono) im PSRAM auf und liefert den
+  Pegel für den Freihand-Modus. `EspAudioOut` dekodiert die MP3 aus OpenWebUI mit minimp3, rechnet auf 16 kHz mono um,
+  regelt die Lautstärke und meldet das Ende über die UI-Schleife.
+- Startet der Chip nicht, läuft das Gerät stumm weiter; das Log sagt `bt_audio: Audio nicht verfügbar`.
+
+**Prüfablauf am Gerät** (Log über USB, `idf.py monitor`):
+
+1. Nach dem Start im Log: `bt_audio: Audio bereit (I2S-Slave, 16000 Hz)`. Kommt dreimal „Audio-Modus nicht
+   bestätigt“, antwortet der Chip nicht auf die AT-Befehle.
+2. Eine Frage stellen mit Sprachausgabe an: Die Antwort ist zu hören, die Lautstärketasten wirken.
+3. Sprechtaste halten und eine Frage sprechen: Im Log steht `audio_esp: Aufnahme: x,x s`, die Frage erscheint als
+   Text. Ist sie leer oder Rauschen, liegt das Mikrofon vermutlich im anderen Kanal (in `bt_audio::ReadMic` den
+   rechten Kanal nehmen) oder der Pegel passt nicht (Verschiebung `>> 12`).
+4. Im Buch **Vorlesen** mit 15-Minuten-Timer: blättert mit und stoppt.
+5. Klingt die Ausgabe zu schnell, zu langsam oder verzerrt, stimmt die Abtastrate des Chips nicht mit 16 kHz überein.
+
+## Uhr
+
+SNTP stellt die Uhr, sobald WLAN da ist. Die Zeitzone ist eine Geräteeinstellung (`tz`, POSIX-Format, im Hub wählbar).
+Die UI-Schleife setzt jede Minute Uhrzeit und Datum in der Statuszeile (`ClockTick` in `firmware/main/app_main.cc`).
+
 ## Noch offen (braucht das Gerät)
 
 | Lücke | Warum offen | Ansatz |
 |---|---|---|
 | **HOME und ‹ ›** (Tasten am Rahmen) | `plus_hal` verwirft Berührungen außerhalb des Panels; die Rahmentasten sind Touchflächen der Abdeckung | Rohwerte von `ReadPointer` außerhalb 684×1216 auswerten, Grenzen am Gerät ausmessen |
-| **Mikrofon und Lautsprecher** | Audio läuft über den Bluetooth-Chip (I2S BCLK 42, WS 43, DOUT 44, DIN 45; Steuerung über UART1 TX 39/RX 38; Verstärker an TCA P04) | I2S-Treiber für `AudioIn`/`AudioOut`, Steuerbefehle aus der Herstellerdoku; bis dahin läuft `NoAudio` |
 | **Vorderlicht** | Ansteuerung im Skelett nicht enthalten | PWM-Kanal aus dem Schaltplan; `Light()` in der Platform anbinden |
 | **4G** | Modem über `uart_eth_modem` (Apache-2.0) | Phase 2b, nach WLAN |
 | **Bluetooth-Tastatur** | Bedienlogik (`hid_keyboard.cc`, `Ui::OnHid`) fertig; es fehlt der BLE-HID-Host | NimBLE-Central mit HID-over-GATT; als Vorlage `BleKeyboardHost` aus dem freeink-SDK (MIT), Bericht an `HidKeyboard::Report` |

@@ -20,6 +20,7 @@
 #include "esp_http.h"
 #include "file_store_esp.h"
 #include "plus_hal.h"
+#include "audio_esp.h"
 #include "main_queue.h"
 #include "nvs_flash.h"
 #include "nvs_storage.h"
@@ -35,20 +36,9 @@ static const char* TAG = "owui-ink";
 
 namespace {
 
-// Platzhalter bis Phase 2 (Audio über den BT-Audio-Chip, siehe docs/hardware.md)
-class NoAudioIn : public owui::AudioIn {
-public:
-    void Start() override {}
-    std::string StopAndTakeWav() override { return {}; }
-};
-class NoAudioOut : public owui::AudioOut {
-public:
-    void Enqueue(std::string) override {}
-    void Stop() override {}
-    bool Busy() const override { return false; }
-};
 class EspSystem : public owui::System {
 public:
+    explicit EspSystem(owui::esp::EspAudioOut& out) : out_(out) {}
     int64_t NowMs() const override { return esp_timer_get_time() / 1000; }
     int64_t UnixSeconds() const override {
         time_t t = time(nullptr);
@@ -57,6 +47,11 @@ public:
     uint32_t Random() override { return esp_random(); }
     void Restart() override { esp_restart(); }
     void PowerOff() override { plus_hal::PowerOff(); }  // Aus-Bild, Panel fertig, Tiefschlaf (kehrt nicht zurück)
+    void Haptic(int) override { plus_hal::Pulse(); }  // fester kurzer Puls (Erinnerungen, Tasten)
+    void SetVolume(int percent) override { out_.SetVolume(percent); }
+
+private:
+    owui::esp::EspAudioOut& out_;
 };
 
 uint32_t TickMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
@@ -136,9 +131,9 @@ extern "C" void app_main(void) {
     lv_display_set_flush_cb(disp, NoFlush);
 
     static owui::esp::EspHttp http;
-    static NoAudioIn ain;
-    static NoAudioOut aout;
-    static EspSystem sys;
+    static owui::esp::EspAudioIn ain;
+    static owui::esp::EspAudioOut aout;
+    static EspSystem sys(aout);
     static owui::esp::SpiffsFileStore files;  // Offline-Speicher (Bücher, Chats, Listen)
     bool files_ok = files.Init();
     static owui::Platform platform{http, ain, aout, storage, sys, files_ok ? &files : nullptr};
@@ -151,8 +146,12 @@ extern "C" void app_main(void) {
     app.on_change = [](uint32_t dirty) { ui.OnAppChange(dirty); };
     static owui::esp::PlusBoard board;
     std::string board_err;
-    if (board.Init(&board_err)) board.Attach(disp, &ui);
-    else ESP_LOGE(TAG, "Hardware nicht bereit: %s", board_err.c_str());
+    if (board.Init(&board_err)) {
+        board.Attach(disp, &ui);
+        owui::esp::AudioHardwareStart();  // BT-Audio-Chip im Hintergrund; ohne ihn läuft das Gerät stumm weiter
+    } else {
+        ESP_LOGE(TAG, "Hardware nicht bereit: %s", board_err.c_str());
+    }
 
     static owui::ui::DeviceStatus status;
     status.setup_ssid = "OWUI-Ink-" + wifi.MacSuffix();

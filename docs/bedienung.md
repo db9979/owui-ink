@@ -173,8 +173,31 @@ Notizen liegen in **OpenWebUI** (Bereich „Notizen“ der Weboberfläche) und s
 5. **Fragen:** eine Frage zu dieser Seite. Die Tastatur öffnet sich; die Frage geht als neuer Chat ab, zusammen mit dem
    Text der Seite, dem Buchtitel und dem Kapitel. *Abbrechen* führt zurück ins Buch.
 
+6. **Vorlesen (Hörbuch):** In der Leiste startet **Vorlesen** das Buch ab der aktuellen Seite. Das Gerät liest
+   Kapitel für Kapitel weiter, blättert mit und merkt sich die Stelle; beim nächsten Mal geht es dort weiter. Oben steht
+   „Liest vor“ und mit Timer die Restzeit („noch 23 min“). **Timer** wechselt zwischen aus, 15, 30 und 60 Minuten und
+   *Kapitelende*. Ist die Zeit um, endet das Vorlesen nach dem laufenden Satz. Die Sprachausgabe kommt aus OpenWebUI,
+   darum braucht Vorlesen Netz; ohne Netz kommt ein Hinweis.
+7. **Wörterbuch:** Lange auf ein Wort drücken. Unten erscheint eine kurze Erklärung (Bedeutung im Satz, Grundform, bei
+   fremder Sprache die Übersetzung), gefragt beim gerade gewählten Modell, ohne dass ein Chat entsteht. **Als Vokabel
+   merken** hängt Wort und Erklärung an die OpenWebUI-Notiz **Vokabeln** an (ohne Netz wartet der Eintrag wie andere
+   Notizen). Geht in Textbüchern und im Lesemodus, nicht in der Seitenansicht von PDFs.
+
 Bei EPUBs werden Bilder, Tabellen und Fußnoten nicht dargestellt (Bildbeschreibungen erscheinen als Text). Die Umwandlung steht in
 `hub/app/epub.py` und `hub/app/pdf.py`.
+
+## Erinnerungen
+
+- **Am Gerät:** „Erinnere mich um 17 Uhr an den Anruf“, „… um 17:30 …“, „… in 20 Minuten …“, „… in 2 Stunden …“,
+  „… morgen um 8 …“ – getippt oder gesprochen. Auf Englisch: „remind me at 5 pm / in 20 minutes / tomorrow at 8 …“. Das
+  Gerät legt die Erinnerung selbst an, ohne Modell und auch ohne Netz, und bestätigt mit der Uhrzeit.
+- **Fällig:** Das Gerät vibriert dreimal und zeigt eine Karte mit **Erledigt** und **In 10 Min.** Im Standby vibriert
+  es nur; die Karte erscheint nach dem Aufwachen.
+- Der Startbildschirm zeigt die nächste Erinnerung; antippen öffnet die Liste **Erinnerungen** (löschen per Antippen).
+- **Im Hub:** Karte **Erinnerungen** auf der Geräteseite: Datum, Uhrzeit und Text eingeben, Liste, löschen. So geht es
+  auch vom Handy. Gerät und Hub gleichen sich alle 5 Minuten und nach jeder Änderung ab.
+- **Uhrzeit:** kommt aus dem Netz (SNTP). Die Zeitzone stellst du im Hub unter **Assistent → Zeitzone** ein
+  (Standard: Mitteleuropa mit Sommerzeit). Solange die Uhr nicht gestellt ist, zeigt die Statuszeile keine Uhrzeit.
 
 ## Ohne Netz
 

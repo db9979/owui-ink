@@ -360,6 +360,19 @@ function check(cond, what) {
   await page.evaluate(() => window.owuiDevice.submit('Notiz: Milch kaufen'));
   s = await waitFor((s) => s.notes.some((n) => n.title === 'Milch kaufen'), '„Notiz: …“ gespeichert statt gefragt');
 
+  // Erinnerung per Text (ohne Modell), Uhr vorspulen: Karte erscheint, „Erledigt“ schließt sie
+  await page.evaluate(() => window.owuiDevice.show(0));
+  const remBefore = s.reminders.items;
+  await page.evaluate(() => window.owuiDevice.submit('Erinnere mich in 1 Minute an Tee'));
+  s = await waitFor((s) => s.reminders.items === remBefore + 1, 'Erinnerung angelegt');
+  check(s.reminders.due === '', 'Erinnerung noch nicht fällig');
+  await page.evaluate(() => window.owuiDevice.advanceClock(90));
+  s = await waitFor((s) => s.reminders.due === 'Tee', 'Erinnerung nach vorgespulter Uhr fällig');
+  await page.waitForTimeout(300);
+  await shot('e2e_16b_erinnerung');
+  await tapText('Erledigt');
+  s = await waitFor((s) => s.reminders.due === '' && s.reminders.items === remBefore, 'Erinnerung erledigt');
+
   // Foto vom Handy (über die Hub-Seite) geht mit der nächsten Frage mit
   const hubBase = new URL('../', url).href;
   const photoOk = await page.evaluate(async (base) => {

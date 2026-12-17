@@ -1,0 +1,4 @@
+# minimp3 (CC0, https://github.com/lieff/minimp3), übernommen aus dem Firmware-Skelett des Herstellers
+idf_component_register(SRCS "minimp3.c" INCLUDE_DIRS "." PRIV_REQUIRES heap)
+target_compile_definitions(${COMPONENT_LIB} PUBLIC MINIMP3_ONLY_MP3 MINIMP3_NO_SIMD MINIMP3_NO_STDIO)
+target_compile_options(${COMPONENT_LIB} PRIVATE -O2 -w)

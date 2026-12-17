@@ -2,6 +2,15 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.36.0] – 2026-12-17
+
+### Neu
+- **Audio am Gerät (gebaut, Test am Gerät offen).** Mikrofon und Lautsprecher laufen über den Bluetooth-Audio-Chip: Start per AT-Befehl, I2S-Duplex mit 16 kHz, MP3-Wiedergabe mit minimp3, Lautstärke über die Tasten. Damit gehen am echten Gerät Sprechtaste, Freihand-Pegel, Sprachausgabe und Vorlesen. Startet der Chip nicht, läuft das Gerät stumm weiter. Prüfablauf in `docs/hardware.md`.
+- **Hörbuch im Reader.** **Vorlesen** liest das Buch kapitelweise ab der aktuellen Seite, blättert mit und merkt sich die Stelle. Schlaf-Timer 15, 30 oder 60 Minuten oder bis Kapitelende; oben steht „Liest vor · noch 23 min“.
+- **Erinnerungen.** „Erinnere mich um 17 Uhr an …“, „in 20 Minuten“, „morgen um 8“ (auch Englisch) legt das Gerät selbst an, auch ohne Netz. Fällig: dreimal Vibration und eine Karte mit **Erledigt** / **In 10 Min.** Liste am Gerät, nächste Erinnerung auf dem Startbildschirm, Anlegen und Löschen auch im Hub (Geräteseite), Abgleich in beide Richtungen.
+- **Uhr am Gerät.** Uhrzeit und Datum in der Statuszeile aus SNTP, Zeitzone im Hub wählbar (Assistent → Zeitzone).
+- **Wörterbuch im Reader.** Langer Druck auf ein Wort zeigt eine kurze Erklärung im Satzzusammenhang (ohne neuen Chat). **Als Vokabel merken** hängt sie an die OpenWebUI-Notiz „Vokabeln“ an.
+
 ## [0.35.0] – 2026-12-17
 
 ### Neu

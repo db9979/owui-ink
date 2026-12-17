@@ -130,10 +130,12 @@ public:
     }
 };
 
+int64_t g_clock_offset = 0;  // Tests: Uhr vorspulen (owui_advance_clock)
+
 class WebSystem : public System {
 public:
     int64_t NowMs() const override { return static_cast<int64_t>(emscripten_get_now()); }
-    int64_t UnixSeconds() const override { return static_cast<int64_t>(emscripten_date_now() / 1000.0); }
+    int64_t UnixSeconds() const override { return static_cast<int64_t>(emscripten_date_now() / 1000.0) + g_clock_offset; }
     uint32_t Random() override { return rd_(); }
     void Haptic(int ms) override { js_haptic(ms); }
     void SetVolume(int v) override { volume = v; js_volume(v); }
@@ -404,6 +406,8 @@ EMSCRIPTEN_KEEPALIVE int owui_find_text(const char* text) { return FindText(lv_s
 EMSCRIPTEN_KEEPALIVE int owui_open_reader() { return g_ui && g_ui->OpenReader() ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int owui_open_sources() { return g_ui && g_ui->OpenSources() ? 1 : 0; }
 
+EMSCRIPTEN_KEEPALIVE void owui_advance_clock(int seconds) { g_clock_offset += seconds; }
+
 // Zustand als JSON (Messwerte-Leiste und Playwright-Tests)
 EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     static std::string out;
@@ -450,6 +454,9 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
         out += std::string(",\"pinned\":") + (n.pinned ? "true" : "false") + "}";
     }
     out += "],\"notes_queued\":" + std::to_string(g_app->notes_queued());
+    out += ",\"reminders\":{\"items\":" + std::to_string(g_app->reminders().items().size()) + ",\"due\":";
+    Esc(out, g_app->due_reminder() ? g_app->due_reminder()->text : "");
+    out += "}";
     out += ",\"books\":" + std::to_string(g_app->books().size());
     out += ",\"chapter\":" + std::to_string(g_app->chapter().index) + ",\"chapter_chars\":" +
            std::to_string(g_app->chapter().text.size());
