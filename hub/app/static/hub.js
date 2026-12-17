@@ -645,6 +645,7 @@ async function wstatus() {
     let hv = '';
     try { hv = (await (await fetch('/health', {cache: 'no-store'})).json()).version || ''; } catch (e) {}
     const wv = st.version || '';
+    $('wstat').title = st.agent_log || '';
     setPill($('wstat'), st.agent ? 'ok' : 'warn', (st.agent ? 'Agent läuft' + (st.model ? ' · ' + st.model : '') : 'Agent nicht erreichbar') + (wv ? ' · Werkstatt ' + wv : ''));
     const old = hv && wv !== hv;
     $('wver').hidden = !old;
@@ -711,7 +712,8 @@ async function wcheck() {
       : `Modell ${r.model || '?'} antwortet nicht: ${r.error}` + (r.hint ? `. ${r.hint}.` : '');
     const steps = (r.steps || []).map((s) => h('li', {class: s.ok ? 'ok' : 'err',
       text: `${s.ok ? '✓' : '✗'} ${s.name}${s.detail ? ': ' + s.detail : ''}${s.seconds != null ? ` (${s.seconds} s)` : ''}`}));
-    out.replaceChildren(h('div', {text: head}), ...(steps.length ? [h('ul', {class: 'wcheck-steps'}, steps)] : []));
+    out.replaceChildren(h('div', {text: head}), ...(steps.length ? [h('ul', {class: 'wcheck-steps'}, steps)] : []),
+      ...(r.log ? [h('div', {class: 'wcheck-logh', text: 'Letzte Ausgabe des Agenten:'}), h('pre', {class: 'wcheck-log', text: r.log})] : []));
     if (!r.ok && wllmcfg) wllmshow(true);
   } catch (e) {
     out.className = 'note err'; out.textContent = 'Test nicht möglich: ' + e.message;

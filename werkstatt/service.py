@@ -811,14 +811,16 @@ def _startup():
 @app.get("/status")
 def status():
     with _lock:
-        return {"ok": True, "agent": _agent_ok(), "model": _llm()["model"], "busy": _current["task"],
+        agent = _agent_ok()
+        return {"ok": True, "agent": agent, "agent_log": "" if agent else _agent_log_tail(), "model": _llm()["model"], "busy": _current["task"],
                 "queue": _jobs.qsize(), "secret_warning": bool(os.environ.get("WERKSTATT_SECRET_WARNING")),
                 "signing": _signing(), "version": SERVICE_VERSION}
 
 
 LLM_HINT = ("Adresse (mit /api), Modell und Schlüssel unter „Modell-Verbindung“ im Hub prüfen "
             "(oder WERKSTATT_LLM_URL, WERKSTATT_MODEL, WERKSTATT_LLM_KEY im Werkstatt-Stack)")
-AGENT_RESTART_WAIT = float(os.environ.get("WERKSTATT_RESTART_WAIT", "3"))
+AGENT_RESTART_WAIT = float(os.environ.get("WERKSTATT_RESTART_WAIT", "3"))   # 0 = nicht auf Neustart warten (Tests)
+AGENT_WAIT = float(os.environ.get("WERKSTATT_AGENT_WAIT", "45"))
 CHECK_TIMEOUT = int(os.environ.get("WERKSTATT_CHECK_TIMEOUT", "180"))
 
 
@@ -958,9 +960,11 @@ def check_connection(request: Request):
         step("Antwort direkt", False, type(e).__name__, t0)
         return done(False, f"Verbindung abgebrochen ({type(e).__name__})")
     # 4: über den Agenten, wie ein Auftrag (Plan-Agent, ändert nichts)
-    if not _agent_ok():
-        step("Agent", False, "opencode läuft nicht")
-        return done(False, "Agent (opencode) läuft nicht – Container-Log ansehen")
+    t0 = time.time()
+    if not _wait_agent(AGENT_WAIT):   # startet er gerade neu (nach dem Speichern), kurz warten
+        log = _agent_log_tail()
+        step("Agent", False, "opencode läuft nicht" + (" – letzte Ausgabe unten" if log else ""), t0)
+        return done(False, "Agent (opencode) läuft nicht", log=log)
     t0, sid, seen = time.time(), None, []
     stop, ready = threading.Event(), threading.Event()
     try:
@@ -1009,12 +1013,47 @@ def get_config(request: Request):
             "stack": {"url": st["url"], "model": st["model"], "key_set": bool(st["key"])}}
 
 
-def _await_agent_restart():
+def _agent_started() -> float:
+    try:
+        return float((DATA / "agent.started").read_text().strip() or 0)
+    except (OSError, ValueError):
+        return 0.0
+
+
+def _await_agent_restart(since: float):
+    """Warten, bis der Wächter (entrypoint.sh) den Agenten neu gestartet hat und dieser antwortet.
+    Erst agent.started abwarten: Der alte Agent antwortet beim Beenden noch kurz."""
     if AGENT_RESTART_WAIT <= 0:
         return
-    time.sleep(AGENT_RESTART_WAIT)
-    end = time.time() + 40
+    end = time.time() + 60
+    while time.time() < end and _agent_started() < since - 1:
+        time.sleep(0.5)
     while time.time() < end and not _agent_ok():
+        time.sleep(1)
+
+
+def _agent_log_tail(lines: int = 15) -> str:
+    """Letzte Zeilen der Agenten-Ausgabe, ohne Schlüssel."""
+    try:
+        with open(DATA / "agent.log", "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 16000))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    key = _llm()["key"]
+    if key:
+        text = text.replace(key, "***")
+    return "\n".join(text.strip().splitlines()[-lines:])
+
+
+def _wait_agent(seconds: float) -> bool:
+    end = time.time() + seconds
+    while True:
+        if _agent_ok():
+            return True
+        if time.time() >= end:
+            return False
         time.sleep(1)
 
 
@@ -1050,8 +1089,9 @@ async def set_config(request: Request):
             and not llmcfg.same_host(eff_url, old["url"]):
         raise HTTPException(400, "Bei einer neuen Adresse bitte den Schlüssel neu eingeben – der bisherige geht nicht "
                                  "an einen anderen Server.")
+    since = time.time()
     llmcfg.save({"url": url, "model": model, "key": key})
-    await asyncio.to_thread(_await_agent_restart)
+    await asyncio.to_thread(_await_agent_restart, since)
     return get_config(request)
 
 
@@ -1062,8 +1102,9 @@ async def reset_config(request: Request):
         if _current["task"]:
             raise HTTPException(409, "Die Werkstatt arbeitet gerade – danach zurücksetzen")
     llmcfg.DATA = DATA
+    since = time.time()
     llmcfg.reset()
-    await asyncio.to_thread(_await_agent_restart)
+    await asyncio.to_thread(_await_agent_restart, since)
     return get_config(request)
 
 

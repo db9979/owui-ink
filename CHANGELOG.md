@@ -2,6 +2,18 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.34.1] – 2026-12-17
+
+### Behoben
+- **Werkstatt: „Agent läuft nicht“ direkt nach dem Speichern der Modell-Verbindung.** Der Dienst hielt den alten
+  Agenten, der beim Beenden noch kurz antwortet, schon für den neuen. Dann lief der Test in die Lücke des Neustarts. Jetzt
+  wartet er, bis der Wächter den neuen Agenten gestartet hat. Der Test wartet zusätzlich bis 45 s, falls der Agent gerade
+  neu startet.
+
+### Neu
+- Läuft der Agent nicht, zeigen *Verbindung testen* und die Statuszeile seine letzte Ausgabe (`agent.log`, Schlüssel
+  entfernt). Ein Blick ins Container-Log ist dafür nicht mehr nötig.
+
 ## [0.34.0] – 2026-12-17
 
 ### Neu

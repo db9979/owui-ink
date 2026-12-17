@@ -87,6 +87,9 @@ sein, wenn alles im Hub steht.
 5. *Agent*: dieselbe Frage über opencode (Plan-Agent, ändert nichts). Wiederholt opencode intern, weil das Modell einen
    Fehler meldet, steht dessen Meldung hier statt nur „keine Antwort“.
 
+Läuft der Agent nicht, zeigen Test und Statuszeile (Maus darüber) seine letzte Ausgabe (`agent.log` im Datenordner,
+ohne Schlüssel). Der Agent startet nach einem Absturz von selbst neu.
+
 Bis zu 3 Minuten je Schritt. Klappt 4, aber nicht 5, liegt es meist am Modell: Es muss Werkzeugaufrufe (tool calling)
 beherrschen und den langen Systemtext des Agenten verkraften (Kontextlänge in OpenWebUI bzw. im Modell-Server).
 

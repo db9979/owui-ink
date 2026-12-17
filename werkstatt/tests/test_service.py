@@ -334,6 +334,25 @@ class WerkstattTest(unittest.TestCase):
             self.client.post("/config/reset")
         self.assertEqual(self.client.get("/config").json()["source"]["model"], "stack")
 
+    def test_check_agent_down_shows_log(self):
+        log = self.tmp / "data" / "agent.log"
+        log.write_text("--- Agent startet\nError: provider eigen: bad key sk-agent\nopencode beendet\n")
+        old = (self.svc.OPENCODE, self.svc.AGENT_WAIT)
+        self.svc.OPENCODE, self.svc.AGENT_WAIT = "http://127.0.0.1:9", 1
+        try:
+            r = self.client.post("/check").json()
+            st = self.client.get("/status").json()
+        finally:
+            self.svc.OPENCODE, self.svc.AGENT_WAIT = old
+            log.unlink()
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["steps"][-1]["name"], "Agent")
+        self.assertIn("opencode beendet", r["log"])
+        self.assertNotIn("sk-agent", r["log"], "Schlüssel wird aus der Ausgabe entfernt")
+        self.assertIn("***", r["log"])
+        self.assertFalse(st["agent"])
+        self.assertIn("opencode beendet", st["agent_log"])
+
     def test_llm_env_helper(self):
         out = subprocess.run([sys.executable, str(ROOT / "werkstatt/llm.py")], capture_output=True, check=True,
                              env=dict(os.environ)).stdout.decode()

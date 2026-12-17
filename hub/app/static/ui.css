@@ -172,3 +172,4 @@ dialog.dlg::backdrop{background:rgba(17,17,17,.35)}
 .item select.bmode{width:auto;height:32px;font-size:13px;flex:none}
 .wcheck-steps{list-style:none;margin:8px 0 0;padding:0;font-size:13.5px}.wcheck-steps li{padding:2px 0}.wcheck-steps li.ok{color:var(--ok)}
 #wllm{margin-bottom:12px}#wcheckres{margin-bottom:12px}
+.wcheck-logh{margin-top:10px;font-size:13px;font-weight:600}.wcheck-log{margin:6px 0 0;padding:10px 12px;background:rgba(0,0,0,.05);border-radius:8px;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}

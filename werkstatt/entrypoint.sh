@@ -31,8 +31,15 @@ done
 # Adresse, Modell und Schlüssel kommen aus dem Stack oder – vorrangig – aus dem Hub (llm.json, werkstatt/llm.py).
 # Die OPENCODE_DISABLE_*-Schalter unten: keine Konfiguration aus der Arbeitskopie (der Agent könnte sich sonst
 # per opencode.json selbst Rechte geben), keine Abrufe von opencode-Servern (Modellkatalog, Updates, Plugins).
+# Ausgabe des Agenten: im Container-Log und in agent.log (zeigt der Hub, wenn der Agent nicht läuft)
+AGENT_LOG="$D/agent.log"
 start_agent() {
   local v=()
+  if [ -f "$AGENT_LOG" ] && [ "$(stat -c %s "$AGENT_LOG")" -gt 1000000 ]; then
+    tail -c 200000 "$AGENT_LOG" > "$AGENT_LOG.tmp" && mv "$AGENT_LOG.tmp" "$AGENT_LOG"
+  fi
+  touch "$AGENT_LOG"; chown werkstatt:werkstatt "$AGENT_LOG"; chmod 0640 "$AGENT_LOG"
+  echo "--- $(date -Is) Agent startet" >> "$AGENT_LOG"
   mapfile -d '' -t v < <(WERKSTATT_DATA="$D" python3 /opt/werkstatt/llm.py)
   if [ -z "${v[0]:-}" ] || [ -z "${v[1]:-}" ]; then
     echo "WARNUNG: OpenWebUI-Adresse oder Modell fehlt – im Hub (Werkstatt → Modell-Verbindung) oder im Stack eintragen" >&2
@@ -43,8 +50,11 @@ start_agent() {
     OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_AUTOUPDATE=1 \
     OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_DEFAULT_PLUGINS=1 OPENCODE_DISABLE_EXTERNAL_SKILLS=1 \
     OPENCODE_DISABLE_CLAUDE_CODE=1 \
-    bash -c 'umask 002; cd "'"$D"'/work"; exec opencode serve --port 4096 --hostname 127.0.0.1 --pure' &
+    bash -c 'umask 002; cd "'"$D"'/work"; exec opencode serve --port 4096 --hostname 127.0.0.1 --pure' \
+    > >(tee -a "$AGENT_LOG") 2> >(tee -a "$AGENT_LOG" >&2) &
   AGENT_PID=$!
+  # Für den Dienst: ab jetzt antwortet nur noch der neue Agent (der alte ist beendet)
+  date +%s > "$D/agent.started"; chown werkstatt:werkstatt "$D/agent.started"
 }
 # Wächter (root): Agent neu starten, wenn der Hub die Modell-Verbindung ändert oder der Agent abstürzt
 (
