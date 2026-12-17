@@ -2,6 +2,16 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.34.2] – 2026-12-17
+
+### Geändert
+- **Werkstatt-Test: Der Hinweis passt zum Schritt, der scheitert.**
+  - Den Hinweis auf Adresse, Modell und Schlüssel gibt es nur noch, wenn Schritt 1–3 scheitert.
+  - Läuft ein Schritt danach in die Zeitgrenze, sagt der Test: Die Verbindung stimmt, das Modell ist nur langsam (Server
+    ausgelastet oder Modell wird geladen).
+- Eine direkte Antwort über 30 s ist als „langsam“ markiert. Scheitert danach der Agent, nennt die Meldung beide Zeiten.
+- Das eigene „Aborted“ nach dem Zeitlimit erscheint nicht mehr als Ursache.
+
 ## [0.34.1] – 2026-12-17
 
 ### Behoben

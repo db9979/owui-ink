@@ -819,6 +819,9 @@ def status():
 
 LLM_HINT = ("Adresse (mit /api), Modell und Schlüssel unter „Modell-Verbindung“ im Hub prüfen "
             "(oder WERKSTATT_LLM_URL, WERKSTATT_MODEL, WERKSTATT_LLM_KEY im Werkstatt-Stack)")
+SLOW_DIRECT = 30   # s: direkte Mini-Antwort langsamer → Server ausgelastet
+SLOW_HINT = ("Die Verbindung stimmt, das Modell ist nur langsam – Server ausgelastet oder Modell wird geladen. "
+             "Später erneut testen; echte Aufträge haben 30 min Zeit")
 AGENT_RESTART_WAIT = float(os.environ.get("WERKSTATT_RESTART_WAIT", "3"))   # 0 = nicht auf Neustart warten (Tests)
 AGENT_WAIT = float(os.environ.get("WERKSTATT_AGENT_WAIT", "45"))
 CHECK_TIMEOUT = int(os.environ.get("WERKSTATT_CHECK_TIMEOUT", "180"))
@@ -910,10 +913,10 @@ def check_connection(request: Request):
     url, model, key = cfg["url"], cfg["model"], cfg["key"]
     steps: list[dict] = []
 
-    def done(ok: bool, error: str = "", **extra):
+    def done(ok: bool, error: str = "", hint: str = LLM_HINT, **extra):
         out = {"ok": ok, "model": model, "url": url, "steps": steps, **extra}
         if not ok:
-            out["error"], out["hint"] = error, LLM_HINT
+            out["error"], out["hint"] = error, hint
         return out
 
     def step(name: str, ok: bool, detail: str = "", t0: float | None = None):
@@ -952,10 +955,11 @@ def check_connection(request: Request):
         if r.status_code != 200:
             step("Antwort direkt", False, _err_text(r), t0)
             return done(False, "Modell antwortet mit Fehler: " + _err_text(r))
-        step("Antwort direkt", True, "", t0)
+        direct_s = time.time() - t0
+        step("Antwort direkt", True, "langsam – Server ausgelastet?" if direct_s > SLOW_DIRECT else "", t0)
     except httpx.TimeoutException:
         step("Antwort direkt", False, f"keine Antwort in {CHECK_TIMEOUT} s", t0)
-        return done(False, f"Das Modell antwortet nicht in {CHECK_TIMEOUT} s – läuft es (geladen, GPU frei)?")
+        return done(False, f"Das Modell antwortet nicht in {CHECK_TIMEOUT} s", hint=SLOW_HINT)
     except httpx.HTTPError as e:
         step("Antwort direkt", False, type(e).__name__, t0)
         return done(False, f"Verbindung abgebrochen ({type(e).__name__})")
@@ -988,9 +992,14 @@ def check_connection(request: Request):
     except httpx.TimeoutException:
         if sid:
             _stop_agent(sid)
-        why = seen[-1] if seen else "keine Fehlermeldung vom Agenten"
-        step("Agent", False, f"keine Antwort in {CHECK_TIMEOUT} s – {why}", t0)
-        return done(False, f"Agent bekommt in {CHECK_TIMEOUT} s keine Antwort: {why}")
+        # „Aborted“ o. Ä. ist unser eigener Abbruch nach dem Zeitlimit, keine Ursache
+        real = [m for m in seen if "abort" not in m.lower()]
+        slow = f"direkte Antwort brauchte {direct_s:.0f} s, " if direct_s > SLOW_DIRECT else ""
+        why = f"{slow}mit dem Systemtext des Agenten reichten {CHECK_TIMEOUT} s nicht"
+        if real:
+            why += f" (zuletzt: {real[-1]})"
+        step("Agent", False, f"keine Antwort in {CHECK_TIMEOUT} s", t0)
+        return done(False, f"Agent bekommt keine Antwort: {why}", hint=SLOW_HINT)
     except httpx.HTTPError as e:
         step("Agent", False, type(e).__name__, t0)
         return done(False, f"opencode: {type(e).__name__}")

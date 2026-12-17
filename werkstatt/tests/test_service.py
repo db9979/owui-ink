@@ -334,6 +334,29 @@ class WerkstattTest(unittest.TestCase):
             self.client.post("/config/reset")
         self.assertEqual(self.client.get("/config").json()["source"]["model"], "stack")
 
+    def test_check_slow_model(self):
+        def slow(sid, text, d):
+            with Stub.cond:
+                Stub.events.append({"type": "session.error", "properties": {"sessionID": sid, "error": {
+                    "name": "MessageAbortedError", "data": {"message": "Aborted"}}}})
+                Stub.cond.notify_all()
+            time.sleep(2.5)
+            return "OK"
+        Stub.behaviour = slow
+        old = (self.svc.CHECK_TIMEOUT, self.svc.SLOW_DIRECT)
+        self.svc.CHECK_TIMEOUT, self.svc.SLOW_DIRECT = 1, -1
+        try:
+            r = self.client.post("/check").json()
+        finally:
+            self.svc.CHECK_TIMEOUT, self.svc.SLOW_DIRECT = old
+        self.assertFalse(r["ok"])
+        self.assertEqual([x["ok"] for x in r["steps"]], [True, True, True, True, False])
+        self.assertIn("langsam", r["steps"][3]["detail"])
+        self.assertIn("nur langsam", r["hint"])
+        self.assertNotIn("Aborted", r["error"])
+        self.assertIn("direkte Antwort brauchte", r["error"])
+        time.sleep(2)   # Stub-Antwort auslaufen lassen
+
     def test_check_agent_down_shows_log(self):
         log = self.tmp / "data" / "agent.log"
         log.write_text("--- Agent startet\nError: provider eigen: bad key sk-agent\nopencode beendet\n")
