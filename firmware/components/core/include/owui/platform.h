@@ -51,6 +51,9 @@ public:
     virtual void Enqueue(std::string mp3) = 0;
     virtual void Stop() = 0;  // sofort stumm, Warteschlange leeren
     virtual bool Busy() const = 0;
+    // Clips, die noch nicht zu Ende gespielt sind (der laufende eingeschlossen). Für das Mitblättern beim
+    // Vorlesen; ohne genaue Zahl: läuft etwas, gilt der zuletzt angehängte Clip als der laufende.
+    virtual size_t Pending() const { return Busy() ? 1 : 0; }
     // Wird gerufen, wenn die Warteschlange leergespielt ist.
     std::function<void()> on_idle;
 };

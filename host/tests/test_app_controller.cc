@@ -1117,6 +1117,87 @@ static void TestOffline() {
 }
 
 // Erinnerungen: am Gerät erkannt (ohne Modell), fällig mit Vibration, Abgleich mit dem Hub
+// Hörbuch: liest kapitelweise, meldet die Stelle, geht ins nächste Kapitel, Timer stoppt
+static void TestAudiobook() {
+    FakePlatform f;
+    AppConfig c = Cfg();
+    c.hub_url = "http://hub.lan:8800/";
+    AppController app(f.platform, c);
+    LoadModels(f, app);
+    app.LoadBooks();
+    if (auto* bl = f.http.Find("/api/books"))
+        f.http.Respond(bl->id, 200, "application/json",
+                       {R"({"books":[{"id":"b1","title":"Effi","chapters":["Eins","Zwei"]}]})"});
+    auto answer_tts = [&] {  // alle offenen Sprachanfragen der Reihe nach beantworten
+        for (size_t i = 0; i < f.http.reqs.size(); ++i) {
+            auto& r = f.http.reqs[i];
+            if (!r.cancelled && !r.finished && Contains(r.req.url, "/audio/speech"))
+                f.http.Respond(r.id, 200, "audio/mpeg", {"mp3:" + r.req.body.substr(0, 40)});
+        }
+    };
+    CHECK(app.ReadBook("b1", 0, 1));
+    CHECK(app.audiobook().active && app.audiobook().loading);
+    auto* ch = f.http.Find("/api/books/b1/chapter/0");
+    if (!ch) { CHECK(false); return; }
+    f.http.Respond(ch->id, 200, "text/markdown", {"# Eins\n\nSatz eins. Satz zwei.\n\n```\ncode\n```\n\nAbsatz drei."});
+    app.Tick(f.sys.NowMs());
+    CHECK(!app.audiobook().loading && app.reading_aloud());
+    for (auto& r : f.http.reqs)
+        if (Contains(r.req.url, "/audio/speech")) CHECK(!Contains(r.req.body, "# Eins") && !Contains(r.req.body, "code"));
+    for (int i = 0; i < 4; ++i) { answer_tts(); app.Tick(f.sys.NowMs()); }
+    CHECK_EQ(f.out.played.size(), size_t{3});  // zwei Sätze aus Block 1, einer aus Block 3
+    CHECK_EQ(app.audiobook().block, 1);
+    f.out.FinishOne();
+    f.out.FinishOne();
+    app.Tick(f.sys.NowMs());
+    CHECK_EQ(app.audiobook().block, 3);
+    CHECK_EQ(f.storage.kv["listen:b1"], std::string("0:3"));
+    // Kapitel zu Ende: nächstes
+    f.out.FinishAll();
+    app.Tick(f.sys.NowMs());
+    CHECK(app.audiobook().chapter == 1 && app.audiobook().active);
+    CHECK(f.http.Find("/api/books/b1/chapter/1") != nullptr);
+    while (auto* ch2 = f.http.Find("/api/books/b1/chapter/1"))  // Vorladen und Öffnen
+        f.http.Respond(ch2->id, 200, "text/markdown", {"# Zwei\n\nErster. Zweiter. Dritter. Vierter."});
+    app.Tick(f.sys.NowMs());
+    CHECK(app.reading_aloud());
+    // Timer: 15 Minuten, danach nur noch auslaufen lassen
+    app.SetBookTimer(15);
+    CHECK_EQ(app.book_minutes_left(), 15);
+    answer_tts();
+    app.Tick(f.sys.NowMs());
+    size_t before = f.http.CountPath("/api/v1/audio/speech");
+    f.sys.now += 15 * 60 * 1000;
+    app.Tick(f.sys.NowMs());
+    CHECK(app.audiobook().stopping);
+    answer_tts();
+    app.Tick(f.sys.NowMs());
+    CHECK_EQ(f.http.CountPath("/api/v1/audio/speech"), before);  // nichts Neues angefordert
+    f.out.FinishAll();
+    app.Tick(f.sys.NowMs());
+    CHECK(!app.audiobook().active);
+    CHECK(Contains(app.TakeNotice(), "beendet"));
+    // Kapitelende-Timer: bleibt am Ende des Kapitels stehen
+    CHECK(app.ReadBook("b1", 0, 0));
+    app.SetBookTimer(-1);
+    app.Tick(f.sys.NowMs());
+    for (int i = 0; i < 4; ++i) { answer_tts(); app.Tick(f.sys.NowMs()); }
+    f.out.FinishAll();
+    app.Tick(f.sys.NowMs());
+    CHECK(!app.audiobook().active);
+    // Sprechtaste unterbricht das Hörbuch
+    CHECK(app.ReadBook("b1", 0, 0));
+    app.Tick(f.sys.NowMs());
+    app.PttDown();
+    app.Tick(f.sys.NowMs());
+    CHECK(!app.audiobook().active);
+    app.Cancel();
+    // ohne Netz: nicht starten
+    app.SetLinkState(LinkState{false, false, true});
+    CHECK(!app.ReadBook("b1", 0, 0));
+    CHECK(Contains(app.TakeNotice(), "Netz"));
+}
+
 static void TestLookup() {
     FakePlatform f;
     AppController app(f.platform, Cfg());
@@ -1527,6 +1608,7 @@ int main() {
     TestOffline();
     TestReminders();
     TestLookup();
+    TestAudiobook();
     TestInbox();
     TestDictation();
     TestModelsAndHeaders();

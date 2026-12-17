@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "owui/app_controller.h"
 #include "owui/hub_sync.h"
+#include "owui/markdown_blocks.h"
 #include "owui/markdown_media.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 
 namespace owui {
@@ -744,6 +746,7 @@ void AppController::QueueSentence(const std::string& s) {
     if (!speech_this_turn_) return;
     TtsItem item;
     item.text = s;
+    item.block = tag_block_;
     tts_.push_back(std::move(item));
     PumpTts();
 }
@@ -788,6 +791,7 @@ void AppController::PumpPlayback() {
         TtsItem& t = tts_[next_play_++];
         if (t.failed) continue;
         if (latency_.first_audio < 0) latency_.first_audio = p_.system.NowMs() - turn_start_;
+        if (book_.active) book_played_.push_back(t.block);
         p_.audio_out.Enqueue(std::move(t.audio));
         t.audio.clear();
         t.audio.shrink_to_fit();
@@ -983,6 +987,7 @@ void AppController::Tick(int64_t now_ms) {
     if (stt_tail_due_ >= 0 && p_.system.NowMs() >= stt_tail_due_) FinishRecording();
     if (hf_active_) TickHandsFree();
     TickWorkshop(now_ms);
+    if (book_.active) TickBook();
     // Warteschlange: nächste Frage, sobald die vorige beantwortet ist (nicht während Vorlesen oder Aufnahme)
     if (!queue_.empty() && link_ != NetLink::None && fsm_.state() == ConvState::Idle && !p_.audio_out.Busy())
         SendQueuedQuestion();
@@ -2373,4 +2378,139 @@ void AppController::SaveVocab() {
     Notify(kDirtyLookup);
 }
 
+// ---------------------------------------------------------------- Hörbuch
+
+namespace {
+// Vorlesetext eines Blocks (wie SpeakableText im Reader): ohne Code, Bilder, Linien; mit Satzende
+std::string BlockSpeech(const MdBlock& b) {
+    if (b.type == MdBlockType::Code || b.type == MdBlockType::Image || b.type == MdBlockType::Rule) return {};
+    std::string t;
+    for (const auto& sp : b.spans) t += sp.text;
+    if (t.empty()) return t;
+    char last = t.back();
+    if (last != '.' && last != '!' && last != '?' && last != ':') t += '.';
+    return t;
+}
+}  // namespace
+
+bool AppController::ReadBook(const std::string& book_id, int chapter, int from_block) {
+    if (link_ == NetLink::None) {
+        SetNotice(Tr(StrId::NeedsNetwork));
+        return false;
+    }
+    // gewählter Timer bleibt und zählt ab jetzt (auch wenn er vor dem Start gewählt wurde)
+    int timer = book_.timer_min;
+    int64_t end = timer > 0 ? p_.system.NowMs() + static_cast<int64_t>(timer) * 60000 : 0;
+    book_ = Audiobook{};
+    book_.book_id = book_id;
+    book_.chapter = chapter;
+    book_.block = from_block;
+    book_.active = true;
+    book_.timer_min = timer;
+    book_.timer_end = end;
+    OpenChapter(book_id, chapter);
+    if (chapter_.loading) book_.loading = true;
+    else StartBookChapter(from_block);
+    Notify(kDirtyAudiobook | kDirtyState);
+    return true;
+}
+
+void AppController::StartBookChapter(int from_block) {
+    if (fsm_.state() != ConvState::Idle && fsm_.state() != ConvState::Error) Cancel();
+    AbortTurn();
+    error_.reset();
+    book_.loading = false;
+    book_played_.clear();
+    turn_start_ = p_.system.NowMs();
+    speech_this_turn_ = true;
+    read_aloud_ = true;
+    splitter_.Reset();
+    auto blocks = ParseMarkdownBlocks(chapter_.text);
+    for (size_t i = from_block > 0 ? static_cast<size_t>(from_block) : 0; i < blocks.size(); ++i) {
+        std::string t = BlockSpeech(blocks[i]);
+        if (t.empty()) continue;
+        tag_block_ = static_cast<int>(i);
+        splitter_.Feed(t);
+        splitter_.Flush();
+    }
+    tag_block_ = -1;  // leeres Kapitel: TickBook geht gleich weiter
+}
+
+void AppController::StopBook() {
+    if (!book_.active) return;
+    book_.active = false;
+    book_.loading = book_.stopping = false;
+    if (read_aloud_) AbortTurn();
+    SetNotice(Tr(StrId::ListeningStopped));
+    Notify(kDirtyAudiobook | kDirtyState);
+}
+
+void AppController::SetBookTimer(int minutes) {
+    book_.timer_min = minutes;
+    book_.timer_end = minutes > 0 ? p_.system.NowMs() + static_cast<int64_t>(minutes) * 60000 : 0;
+    book_.stopping = false;
+    Notify(kDirtyAudiobook);
+}
+
+int AppController::book_minutes_left() const {
+    if (book_.timer_min <= 0) return -1;
+    int64_t left = book_.timer_end - p_.system.NowMs();
+    return left <= 0 ? 0 : static_cast<int>((left + 59999) / 60000);
+}
+
+void AppController::TickBook() {
+    if (int left = book_minutes_left(); left != book_last_left_) {
+        book_last_left_ = left;
+        Notify(kDirtyAudiobook);  // „noch N min“
+    }
+    // Wo sind wir? Der älteste noch nicht fertig gespielte Clip
+    size_t pending = p_.audio_out.Pending();
+    if (!book_.loading && !book_played_.empty() && book_played_.size() >= pending) {
+        int b = pending > 0 ? book_played_[book_played_.size() - pending] : book_played_.back();
+        if (b >= 0 && b != book_.block) {
+            book_.block = b;
+            p_.storage.Set("listen:" + book_.book_id, std::to_string(book_.chapter) + ":" + std::to_string(b));
+            Notify(kDirtyAudiobook);
+        }
+    }
+    // Timer abgelaufen: nichts Neues mehr anfordern, was schon klingt, läuft aus
+    if (book_.timer_min > 0 && !book_.stopping && p_.system.NowMs() >= book_.timer_end) {
+        book_.stopping = true;
+        for (size_t i = next_play_; i < tts_.size(); ++i)
+            if (tts_[i].req && !tts_[i].done) p_.http.Cancel(tts_[i].req);
+        tts_.resize(next_play_);
+        Notify(kDirtyAudiobook);
+    }
+    if (book_.loading) {  // nächstes Kapitel kommt
+        if (chapter_.book_id != book_.book_id || chapter_.index != book_.chapter) { StopBook(); return; }
+        if (chapter_.failed) { StopBook(); return; }
+        if (!chapter_.loading) StartBookChapter(book_.block > 0 ? book_.block : 0);
+        return;
+    }
+    if (!read_aloud_) {  // vom Nutzer unterbrochen (Sprechtaste, anderes Vorlesen, Abbruch)
+        book_.active = false;
+        Notify(kDirtyAudiobook | kDirtyState);
+        return;
+    }
+    if (!speech_this_turn_) { StopBook(); return; }  // Sprachausgabe fehlt: nicht durch die Kapitel rasen
+    if (next_play_ < tts_.size() || p_.audio_out.Busy()) return;  // Kapitel läuft noch
+    // Kapitel zu Ende
+    if (book_.stopping || book_.timer_min < 0) { StopBook(); return; }
+    int chapters = 0;
+    for (const auto& b : books_)
+        if (b.id == book_.book_id) chapters = static_cast<int>(b.chapters.size());
+    if (chapters > 0 && book_.chapter + 1 >= chapters) { StopBook(); return; }
+    read_aloud_ = false;
+    tts_.clear();
+    next_play_ = 0;
+    book_played_.clear();
+    ++book_.chapter;
+    book_.block = 0;
+    book_.loading = true;
+    p_.storage.Set("listen:" + book_.book_id, std::to_string(book_.chapter) + ":0");
+    OpenChapter(book_.book_id, book_.chapter);
+    Notify(kDirtyAudiobook);
+}
+
 }  // namespace owui
+

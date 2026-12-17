@@ -71,6 +71,8 @@ public:
     void Enqueue(std::string mp3) override { played.push_back(std::move(mp3)); ++queued; }
     void Stop() override { queued = 0; ++stops; }
     bool Busy() const override { return queued > 0; }
+    size_t Pending() const override { return queued; }
+    void FinishOne() { if (queued > 0 && --queued == 0 && on_idle) on_idle(); }
     void FinishAll() { queued = 0; if (on_idle) on_idle(); }
 };
 

@@ -149,6 +149,7 @@
     if (playing) { const p = playing; playing = null; try { p.stop(); } catch (e) {} }
   }
   const audioBusy = () => !!playing || playQueue.length > 0 || decoding > 0;
+  const audioPending = () => (playing ? 1 : 0) + playQueue.length;  // Clips, die noch nicht zu Ende sind
 
   // Mikrofon: Stream bleibt nach der Freigabe offen, damit die Aufnahme ohne Verzögerung startet
   let micStream = null, micNode = null, recording = false, chunks = [], preroll = [], micRate = 48000, wav = new Uint8Array(0);
@@ -433,7 +434,7 @@
   }
 
   // ------------------------------------------------------------------ Start
-  const dev = {httpSend, httpCancel, audioEnqueue, audioStop, audioBusy, micStart, micStop, micTake, haptic, present,
+  const dev = {httpSend, httpCancel, audioEnqueue, audioStop, audioBusy, audioPending, micStart, micStop, micTake, haptic, present,
                storageGet, storageSet, changed: scheduleMetrics, setVolume, setFrontlight, setStandby, powerOff, restart};
 
   // Schnellstart-Kacheln aus dem Hub übernehmen (beim Start und wenn die Seite wieder sichtbar wird)

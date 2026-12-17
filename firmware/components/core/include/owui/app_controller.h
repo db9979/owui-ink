@@ -254,6 +254,23 @@ public:
     void LookupWord(std::string word, std::string sentence);
     void CloseLookup();
     void SaveVocab();  // Wort mit Erklärung an die Notiz „Vokabeln“ anhängen
+
+    // Hörbuch: ein Buch kapitelweise vorlesen (Sprachausgabe von OpenWebUI), mit Schlaf-Timer. block ist der
+    // Markdown-Block des Kapitels, der gerade klingt (Reader blättert mit); die Stelle steht in „listen:<id>“.
+    struct Audiobook {
+        std::string book_id;
+        int chapter = -1, block = -1;
+        bool active = false;
+        bool loading = false;   // nächstes Kapitel wird geholt
+        int timer_min = 0;      // 0 aus, -1 bis Kapitelende, sonst Minuten
+        int64_t timer_end = 0;  // NowMs
+        bool stopping = false;  // Timer abgelaufen: was schon klingt, läuft aus
+    };
+    const Audiobook& audiobook() const { return book_; }
+    bool ReadBook(const std::string& book_id, int chapter, int from_block);  // false = ohne Netz
+    void StopBook();
+    void SetBookTimer(int minutes);   // 0 aus, -1 Kapitelende
+    int book_minutes_left() const;    // -1 ohne Minuten-Timer
     static bool ClockValid(int64_t unix_s) { return unix_s > 1735689600; }  // nach 2025-01-01: Uhr gestellt
     std::string TakeNotice() { std::string t; t.swap(notice_); return t; }
     // Mitteilungen aus OpenWebUI (Briefings, Kanäle, Posteingang), gesammelt vom Hub (app_inbox.cc)
@@ -342,6 +359,7 @@ private:
         std::string text;
         std::string audio;
         uint32_t req = 0;
+        int block = -1;  // Hörbuch: Markdown-Block des Kapitels
         bool requested = false, done = false, failed = false;
         int status = 0;
     };
@@ -532,6 +550,12 @@ private:
     // Erinnerungen
     ReminderList reminders_;
     Lookup lookup_;
+    Audiobook book_;
+    int tag_block_ = -1;                 // Hörbuch: Block der Sätze, die gerade in den Splitter gehen
+    std::vector<int> book_played_;
+    int book_last_left_ = -2;            // zuletzt gemeldete Restminuten (Anzeige jede Minute)       // Block je an die Wiedergabe gegebenem Clip (dieses Kapitel)
+    void StartBookChapter(int from_block);
+    void TickBook();
     uint32_t lookup_req_ = 0;
     std::string reminder_fired_;  // zuletzt gemeldete fällige (Haptik nur einmal)
     int64_t rem_sync_due_ = 0;

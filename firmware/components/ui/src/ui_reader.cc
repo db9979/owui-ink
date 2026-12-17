@@ -357,27 +357,38 @@ void Ui::Impl::AskAboutReaderPage() {
     Build();
 }
 
+// erster Block, der auf dieser Seite beginnt; ragt nur einer von der Vorseite herein, dieser
+size_t Ui::Impl::ReaderFirstBlock() {
+    if (!reader_col || !list.obj) return 0;
+    lv_obj_update_layout(list.obj);
+    lv_area_t area;
+    lv_obj_get_content_coords(list.obj, &area);
+    uint32_t n = lv_obj_get_child_count(reader_col);
+    size_t first = 0;
+    bool overlap_found = false;
+    for (uint32_t i = 0; i < n; ++i) {
+        lv_area_t c;
+        lv_obj_get_coords(lv_obj_get_child(reader_col, i), &c);
+        if (c.y1 >= area.y1 - 2 && c.y1 < area.y2) { first = i; overlap_found = true; break; }
+        if (c.y2 > area.y1 && !overlap_found) { first = i; overlap_found = true; }
+    }
+    return first;
+}
+
+bool Ui::Impl::ListeningHere() const {
+    return reader_kind == ReaderKind::Book && app.audiobook().active && app.audiobook().book_id == reader_msg;
+}
+
 void Ui::Impl::ReaderReadAloud() {
     std::string src = ReaderText();
     if (src.empty() || !reader_col || !list.obj) return;
-    if (app.reading_aloud()) {
+    if (reader_kind == ReaderKind::Book) {  // Hörbuch: liest ab hier weiter, Kapitel für Kapitel
+        if (ListeningHere()) app.StopBook();
+        else app.ReadBook(reader_msg, reader_chapter, static_cast<int>(ReaderFirstBlock()));
+    } else if (app.reading_aloud()) {
         app.Cancel();
     } else {
-        // erster Block, der auf dieser Seite beginnt; ragt nur einer von der Vorseite herein, dieser
-        lv_obj_update_layout(list.obj);
-        lv_area_t area;
-        lv_obj_get_content_coords(list.obj, &area);
-        auto blocks = ParseMarkdownBlocks(src);
-        uint32_t n = lv_obj_get_child_count(reader_col);
-        size_t first = 0;
-        bool overlap_found = false;
-        for (uint32_t i = 0; i < n && i < blocks.size(); ++i) {
-            lv_area_t c;
-            lv_obj_get_coords(lv_obj_get_child(reader_col, i), &c);
-            if (c.y1 >= area.y1 - 2 && c.y1 < area.y2) { first = i; overlap_found = true; break; }
-            if (c.y2 > area.y1 && !overlap_found) { first = i; overlap_found = true; }
-        }
-        std::string text = SpeakableText(blocks, first);
+        std::string text = SpeakableText(ParseMarkdownBlocks(src), ReaderFirstBlock());
         if (!text.empty()) app.ReadAloud(text);
     }
     if (reader_bar) lv_obj_add_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
@@ -386,10 +397,16 @@ void Ui::Impl::ReaderReadAloud() {
 }
 
 void Ui::Impl::UpdateReaderSpeak() {
+    if (reader_head) lv_label_set_text(reader_head, ReaderHeadText().c_str());
+    if (reader_timer) {
+        lv_obj_t* tl = lv_obj_get_child(reader_timer, 0);
+        if (tl) lv_label_set_text(tl, TimerText().c_str());
+    }
     if (!reader_speak) return;
-    bool on = app.reading_aloud();
+    bool book = reader_kind == ReaderKind::Book;
+    bool on = book ? ListeningHere() : app.reading_aloud();
     lv_obj_t* lbl = lv_obj_get_child(reader_speak, 0);
-    if (lbl) lv_label_set_text(lbl, Tr(on ? StrId::StopReading : StrId::ReadFromHere));
+    if (lbl) lv_label_set_text(lbl, Tr(on ? StrId::StopReading : book ? StrId::BookListen : StrId::ReadFromHere));
 }
 
 void Ui::Impl::BuildReader() {
@@ -412,7 +429,9 @@ void Ui::Impl::BuildReader() {
         head = head.empty() ? std::string(buf) : head + "  ·  " + buf;
     }
     if (head.empty() && !loading) head = Tr(StrId::SourcesGone);
-    lv_obj_t* title = Label(top, head, F().small_b, Muted());
+    reader_head_base = head;
+    lv_obj_t* title = Label(top, ReaderHeadText(), F().small_b, Muted());
+    reader_head = title;
     lv_obj_set_size(title, kW - 2 * kPadX - 130, lv_font_get_line_height(F().small_b));
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
@@ -525,15 +544,17 @@ void Ui::Impl::BuildReader() {
             if (reader_bar) lv_obj_remove_flag(reader_bar, LV_OBJ_FLAG_HIDDEN);
         });
     };
+    bool book_text = reader_kind == ReaderKind::Book && !ReaderPageView();
+    reader_speak = reader_timer = nullptr;
     if (!ReaderPageView()) {  // Seitenbilder: keine Schriftgröße, nichts vorzulesen
         font_btn("A−", -1);
         font_btn("A+", +1);
-        lv_obj_t* speak = Button(reader_bar, Tr(app.reading_aloud() ? StrId::StopReading : StrId::ReadFromHere),
-                                 app.reading_aloud(), 290, 72);
-        reader_speak = speak;
-        OnClick(speak, [this] { ReaderReadAloud(); });
-    } else {
-        reader_speak = nullptr;
+        if (!book_text) {  // Bücher: Vorlesen und Timer in der dritten Zeile
+            lv_obj_t* speak = Button(reader_bar, Tr(app.reading_aloud() ? StrId::StopReading : StrId::ReadFromHere),
+                                     app.reading_aloud(), 290, 72);
+            reader_speak = speak;
+            OnClick(speak, [this] { ReaderReadAloud(); });
+        }
     }
     lv_obj_t* close = Button(reader_bar, Tr(StrId::Close), true, 160, 72);
     OnClick(close, [this] { CloseReader(); });
@@ -543,8 +564,9 @@ void Ui::Impl::BuildReader() {
     bool second_row = reader_kind == ReaderKind::Note || reader_kind == ReaderKind::Book ||
                       (inbox_item && (!inbox_item->chat_id.empty() || inbox_item->CanReply()));
     if (second_row) {
-        lv_obj_set_size(reader_bar, kW, kBarH * 2 - 20);
-        lv_obj_set_pos(reader_bar, 0, kH - (kBarH * 2 - 20));
+        int rows = book_text ? 3 : 2;
+        lv_obj_set_size(reader_bar, kW, kBarH * rows - 20 * (rows - 1));
+        lv_obj_set_pos(reader_bar, 0, kH - (kBarH * rows - 20 * (rows - 1)));
         lv_obj_set_flex_flow(reader_bar, LV_FLEX_FLOW_ROW_WRAP);
         lv_obj_set_style_pad_row(reader_bar, 12, 0);
         lv_obj_set_style_pad_ver(reader_bar, 12, 0);
@@ -565,6 +587,20 @@ void Ui::Impl::BuildReader() {
                 });
                 lv_obj_t* ask = Button(reader_bar, Tr(StrId::BookAsk), false, 170, 72);
                 OnClick(ask, [this] { AskAboutReaderPage(); });
+                // Hörbuch: ab dieser Seite vorlesen, Schlaf-Timer (aus → 15 → 30 → 60 Min. → Kapitelende)
+                bool on = ListeningHere();
+                reader_speak = Button(reader_bar, Tr(on ? StrId::StopReading : StrId::BookListen), !on, 300, 72);
+                OnClick(reader_speak, [this] { ReaderReadAloud(); });
+                reader_timer = Button(reader_bar, TimerText(), false, 300, 72);
+                OnClick(reader_timer, [this] {
+                    static const int kSteps[] = {0, 15, 30, 60, -1};
+                    int cur = app.audiobook().timer_min, next = 0;
+                    for (size_t i = 0; i < 5; ++i)
+                        if (kSteps[i] == cur) next = kSteps[(i + 1) % 5];
+                    app.SetBookTimer(next);
+                    UpdateReaderSpeak();
+                    hint = RefreshMode::Fast;
+                });
             }
         } else if (inbox_item) {
             if (!inbox_item->chat_id.empty()) {  // Automation: im Chat weiterfragen
@@ -608,4 +644,58 @@ void Ui::Impl::BuildReader() {
     ApplyReaderJump();
 }
 
+std::string Ui::Impl::TimerText() const {
+    int t = app.audiobook().timer_min;
+    std::string v;
+    if (t == 0) v = Tr(StrId::TimerOff);
+    else if (t < 0) v = Tr(StrId::TimerChapter);
+    else {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, Tr(StrId::TimerMin), t);
+        v = buf;
+    }
+    return std::string(Tr(StrId::BookTimer)) + ": " + v;
+}
+
+std::string Ui::Impl::ReaderHeadText() const {
+    if (!ListeningHere()) return reader_head_base;
+    char buf[64];
+    int left = app.book_minutes_left();
+    if (left >= 0) std::snprintf(buf, sizeof buf, Tr(StrId::ListeningLeft), left);
+    else std::snprintf(buf, sizeof buf, "%s", Tr(app.audiobook().timer_min < 0 ? StrId::ListeningChapter : StrId::ListeningOn));
+    return buf;
+}
+
+// Hörbuch: Reader folgt der vorgelesenen Stelle (Kapitel wechseln, auf die Seite des Blocks blättern)
+void Ui::Impl::AudiobookChanged(uint32_t dirty) {
+    if (!(dirty & (kDirtyAudiobook | kDirtyState)) || screen != Screen::Reader) return;
+    const AppController::Audiobook& ab = app.audiobook();
+    if (reader_kind == ReaderKind::Book && ab.active && ab.book_id == reader_msg) {
+        if (ab.chapter != reader_chapter) {  // nächstes Kapitel: dorthin wechseln
+            reader_chapter = ab.chapter;
+            reader_jump = 0;
+            Build();
+            return;
+        }
+        if (reader_col && list.obj && !ReaderPageView() && ab.block >= 0 &&
+            ab.block < static_cast<int>(lv_obj_get_child_count(reader_col))) {
+            lv_obj_update_layout(list.obj);
+            lv_area_t area, c;
+            lv_obj_get_content_coords(list.obj, &area);
+            lv_obj_get_coords(lv_obj_get_child(reader_col, ab.block), &c);
+            int y = c.y1 - area.y1 + lv_obj_get_scroll_y(list.obj);
+            int step = list.Step();
+            int target = step > 0 ? (y / step) * step : 0;
+            if (c.y1 < area.y1 || c.y1 >= area.y2) {  // Block beginnt nicht auf dieser Seite
+                list.ScrollTo(target);
+                UpdatePage();
+                SaveBookmark();
+                hint = RefreshMode::Quality;
+            }
+        }
+    }
+    UpdateReaderSpeak();
+}
+
 }  // namespace owui::ui
+

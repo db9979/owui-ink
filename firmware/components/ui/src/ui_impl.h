@@ -127,6 +127,14 @@ struct Ui::Impl {
     lv_obj_t* reader_col = nullptr;  // Blöcke des Texts (ein Kind je Markdown-Block)
     lv_obj_t* reader_bar = nullptr;  // Leiste: Schrift, Vorlesen, Schließen
     lv_obj_t* reader_speak = nullptr;  // Knopf Vorlesen/Stoppen
+    lv_obj_t* reader_timer = nullptr;  // Hörbuch: Schlaf-Timer
+    lv_obj_t* reader_head = nullptr;   // Kopfzeile (Titel bzw. „Liest vor · noch N min“)
+    std::string reader_head_base;
+    size_t ReaderFirstBlock();
+    bool ListeningHere() const;        // Hörbuch läuft für das offene Buch
+    std::string TimerText() const;
+    std::string ReaderHeadText() const;
+    void AudiobookChanged(uint32_t dirty);
     int reader_jump = 0;             // nach dem Aufbau auf diese Seite springen (-1 = letzte)
     bool reader_toast = false;       // „Weiter auf Seite …“ zeigen
     // Seitenansicht (PDF als Seitenbilder): ein Bild je Bildschirmseite statt umbrochenem Text

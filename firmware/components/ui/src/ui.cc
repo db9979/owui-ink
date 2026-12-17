@@ -464,7 +464,7 @@ void Ui::Impl::Build() {
     followups = strip = strip_label = strip_stop = strip_refresh = page_label = listen = error_box = talk_label = nullptr;
     st_time = st_net = st_batt = st_model = st_speech = nullptr;
     ta = kb = sugg = nullptr;
-    reader_col = reader_bar = reader_speak = nullptr;
+    reader_col = reader_bar = reader_speak = reader_timer = reader_head = nullptr;
     sugg_words.clear();
     sugg_shown.clear();
     list.obj = nullptr;
@@ -525,6 +525,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     InboxChanged(dirty);  // Hinweis, Zähler, Standby-Bild (auch im Dock)
     RemindersChanged(dirty);
     if (dirty & kDirtyLookup) ShowLookup();
+    AudiobookChanged(dirty);
     if (screen == Screen::Dock) {
         ConvState s = app.state();
         if (s == ConvState::Thinking || s == ConvState::Transcribing || app.error()) {

@@ -1665,7 +1665,7 @@ int main(int argc, char** argv) {
         Shot("9b_woerterbuch", "Wörterbuch: Erklärung mit „Als Vokabel merken“");
         expect(TapText(Tr(StrId::LookupSave)), "„Als Vokabel merken“");
         auto* n = s.f.http.Find("/api/v1/notes/create");
-        expect(n && n->req.body.find("Vokabeln") != std::string::npos, "Notiz Vokabeln");
+        expect(n && n->req.body.find(Tr(StrId::VocabNote)) != std::string::npos, "Notiz Vokabeln");
         if (n) s.f.http.Respond(n->id, 200, "application/json", {R"({"id":"v1","title":"Vokabeln"})"});
         Pump(50);
         expect(s.app->lookup().saved, "gemerkt");
@@ -1681,6 +1681,73 @@ int main(int argc, char** argv) {
         expect(s.app->lookup().open && s.app->lookup().offline, "ohne Netz: Hinweis");
         Shot("9c_woerterbuch_offline", "Wörterbuch ohne Netz");
         std::printf("Wörterbuch-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Hörbuch: Vorlesen ab der Seite, Timer, Seite blättert mit, nächstes Kapitel
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        s.ui->Show(ui::Screen::Library);
+        if (auto* r = s.f.http.Find("/api/books"))
+            s.f.http.Respond(r->id, 200, "application/json",
+                             {R"({"books":[{"id":"effi","title":"Effi Briest","author":"Theodor Fontane","chapters":["Erstes Kapitel","Zweites Kapitel"]}]})"});
+        Pump(50);
+        Tap(W / 3, 56 + 96 + 50);
+        std::string ch1 = "# Erstes Kapitel\n\n";
+        for (int i = 0; i < 8; ++i)
+            ch1 += "In Front des schon seit Kurfürst Georg Wilhelm von der Familie von Briest bewohnten Herrenhauses zu "
+                   "Hohen-Cremmen fiel heller Sonnenschein auf die mittagsstille Dorfstraße. Nach der Park- und Gartenseite "
+                   "hin schloss sich ein rechtwinklig angebauter Seitenflügel an, der einen breiten Schatten warf.\n\n";
+        while (auto* r = s.f.http.Find("/api/books/effi/chapter/0")) s.f.http.Respond(r->id, 200, "text/markdown", {ch1});
+        while (auto* r = s.f.http.Find("/api/books/effi/chapter/1"))
+            s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst, als die Mama schon zu Tisch saß.\n"});
+        Pump(100);
+        expect(s.ui->screen() == ui::Screen::Reader && s.ui->page_count() >= 2, "Buch mit mehreren Seiten");
+        Tap(W / 2, H / 2);  // Leiste
+        Pump(50);
+        Shot("9d_hoerbuch_leiste", "Buch-Leiste: „Vorlesen“ und „Timer“");
+        expect(TapText((std::string(Tr(StrId::BookTimer)) + ": " + Tr(StrId::TimerOff)).c_str()), "Timer-Knopf");
+        Pump(50);
+        expect(s.app->audiobook().timer_min == 15, "Timer 15 Min.");
+        expect(TapText(Tr(StrId::BookListen)), "„Vorlesen“");
+        Pump(50);
+        expect(s.app->audiobook().active, "Hörbuch läuft");
+        auto answer = [&] {
+            for (size_t i = 0; i < s.f.http.reqs.size(); ++i) {
+                auto& r = s.f.http.reqs[i];
+                if (!r.cancelled && !r.finished && r.req.url.find("/audio/speech") != std::string::npos)
+                    s.f.http.Respond(r.id, 200, "audio/mpeg", {"mp3"});
+            }
+        };
+        for (int i = 0; i < 4; ++i) { answer(); Pump(50); }
+        expect(s.f.out.played.size() >= 2, "Sätze werden gespielt");
+        Shot("9e_hoerbuch_liest", "Hörbuch: „Liest vor · noch 15 min“ in der Kopfzeile");
+        int page = s.ui->page();
+        // weiter vorlesen, bis die Stelle auf der nächsten Seite liegt
+        for (int k = 0; k < 40 && s.ui->page() == page && s.app->audiobook().chapter == 0; ++k) {
+            s.f.out.FinishOne();
+            answer();
+            Pump(50);
+        }
+        expect(s.ui->page() > page, "Seite blättert mit");
+        expect(!s.f.storage.Get("listen:effi", "").empty(), "Stelle gemerkt");
+        Shot("9f_hoerbuch_blaettert", "Hörbuch: Seite blättert mit");
+        for (int k = 0; k < 200 && s.app->audiobook().chapter == 0; ++k) {
+            s.f.out.FinishAll();
+            answer();
+            Pump(50);
+        }
+        while (auto* r = s.f.http.Find("/api/books/effi/chapter/1"))
+            s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst, als die Mama schon zu Tisch saß.\n"});
+        Pump(100);
+        expect(s.app->audiobook().chapter == 1 && s.app->audiobook().active, "nächstes Kapitel");
+        Shot("9g_hoerbuch_kapitel2", "Hörbuch: weiter im nächsten Kapitel");
+        s.ui->OnKey(ui::Key::Home, true);
+        s.ui->OnKey(ui::Key::Home, false);
+        Pump(50);
+        expect(!s.app->audiobook().active, "HOME stoppt");
+        std::printf("Hörbuch-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
     if (FILE* hf = std::fopen((g_out + "/setup_page.html").c_str(), "wb")) {  // Einrichtungsseite zum Ansehen

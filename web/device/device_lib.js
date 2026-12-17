@@ -9,6 +9,7 @@ addToLibrary({
   js_audio_enqueue: (data, len) => Module.dev.audioEnqueue(HEAPU8.slice(data, data + len)),
   js_audio_stop: () => Module.dev.audioStop(),
   js_audio_busy: () => (Module.dev.audioBusy() ? 1 : 0),
+  js_audio_pending: () => (Module.dev.audioPending ? Module.dev.audioPending() : 0),
   js_mic_start: () => Module.dev.micStart(),
   js_mic_stop: () => Module.dev.micStop(),
   js_mic_copy: (dst) => HEAPU8.set(Module.dev.micTake(), dst),

@@ -28,6 +28,7 @@ void js_http_cancel(uint32_t id);
 void js_audio_enqueue(const uint8_t* data, size_t len);
 void js_audio_stop();
 int js_audio_busy();
+int js_audio_pending();
 void js_mic_start();
 size_t js_mic_stop();
 void js_mic_copy(uint8_t* dst);
@@ -98,6 +99,10 @@ public:
     }
     void Stop() override { js_audio_stop(); }
     bool Busy() const override { return js_audio_busy() != 0; }
+    size_t Pending() const override {
+        int n = js_audio_pending();
+        return n > 0 ? static_cast<size_t>(n) : (Busy() ? 1 : 0);
+    }
 };
 
 class WebAudioIn : public AudioIn {
