@@ -30,6 +30,7 @@
 #include "owui/reminders.h"
 #include "owui_ui/ui.h"
 #include "ota_esp.h"
+#include "power_esp.h"
 #include "wifi_net.h"
 
 static const char* TAG = "owui-ink";
@@ -50,6 +51,7 @@ public:
     void Haptic(int) override { plus_hal::Pulse(); }  // fester kurzer Puls (Erinnerungen, Tasten)
     void SetVolume(int percent) override { out_.SetVolume(percent); }
     void SetFrontlight(int level, int warmth) override { plus_hal::SetFrontlightLevel(level, warmth); }
+    void SetPowerMode(owui::PowerMode mode, bool deep) override { owui::esp::PowerSetMode(mode, deep); }
 
 private:
     owui::esp::EspAudioOut& out_;
@@ -141,6 +143,7 @@ extern "C" void app_main(void) {
     static owui::RefreshPlanner planner;
     static owui::esp::WifiNet wifi;
     if (!wifi.Init()) ESP_LOGE(TAG, "WLAN konnte nicht gestartet werden");
+    owui::esp::PowerInit();  // Taktsenkung; voller Takt, bis die UI „Ruhe“ meldet
 
     static owui::AppController app(platform, cfg);
     static owui::ui::Ui ui(app, disp, &planner);
@@ -219,6 +222,8 @@ extern "C" void app_main(void) {
         if (restart_at && sys.NowMs() > restart_at) esp_restart();
         uint32_t wait = lv_timer_handler();
         // Wartezeit nutzen, um Antworten aus HTTP/WLAN/Webserver sofort abzuarbeiten
-        owui::esp::DrainMain(wait < 10 ? 10 : (wait > 100 ? 100 : wait));
+        // im Standby länger warten (Netz-Antworten wecken die Schleife trotzdem sofort)
+        const uint32_t limit = owui::esp::PowerInStandby() ? 250 : 100;
+        owui::esp::DrainMain(wait < 10 ? 10 : (wait > limit ? limit : wait));
     }
 }

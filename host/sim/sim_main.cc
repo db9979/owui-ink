@@ -660,7 +660,11 @@ int main(int argc, char** argv) {
         Shot("35_einstellungen", "Einstellungen – Anzeige & Licht, Ton & Sprache");
         s.ui->OnKey(ui::Key::Next, true);
         s.ui->OnKey(ui::Key::Next, false);
-        Shot("36_einstellungen_s2", "Einstellungen – Assistent, Verbindung, Gerät");
+        {
+            lv_area_t a;
+            if (!FindLabel(lv_screen_active(), Tr(StrId::StandbySaving), a)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "Stromsparen im Standby sichtbar"); }
+        }
+        Shot("36_einstellungen_s2", "Einstellungen – Assistent, Verbindung, Gerät (mit Stromsparen im Standby)");
         s.ui->OnKey(ui::Key::Next, true);
         s.ui->OnKey(ui::Key::Next, false);
         Shot("37_einstellungen_s3", "Einstellungen – Ende (Version, Neustart, Ausschalten)");
@@ -669,9 +673,11 @@ int main(int argc, char** argv) {
         s.ui->Show(ui::Screen::Conversation);
         press(ui::Key::Power, 0);  // kurz: Standby
         if (!(s.ui->screen() == ui::Screen::Sleep && s.f.sys.standby && s.f.sys.light == 0)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->screen() == ui::Screen::Sleep && s.f.sys.standby && s.f.sys.light == 0"); }
+        if (!(s.f.sys.power_mode == PowerMode::Standby)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "Energiezustand Standby"); }
         Shot("39_standby", "POWER kurz: Standby (Bild bleibt stromlos stehen)");
         press(ui::Key::Next, 0);  // jede Taste weckt, ohne zu blättern
         if (!(s.ui->screen() == ui::Screen::Conversation && !s.f.sys.standby && s.f.sys.light > 0)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->screen() == ui::Screen::Conversation && !s.f.sys.standby && s.f.sys.light > 0"); }
+        if (!(s.f.sys.power_mode == PowerMode::Active)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "Energiezustand nach dem Aufwecken aktiv"); }
         press(ui::Key::Power, 2100);  // halten: Ausschalten-Menü
         if (!(s.ui->screen() == ui::Screen::PowerMenu)) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", "s.ui->screen() == ui::Screen::PowerMenu"); }
         Shot("40_ausschalten", "POWER 2 s halten: Ausschalten oder neu starten");

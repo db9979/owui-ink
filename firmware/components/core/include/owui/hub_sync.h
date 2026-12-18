@@ -40,6 +40,10 @@ struct ReportStatus {
     std::string update_offer, update_failed, update_reason, updated_from;
     std::string audio;  // "ready", "starting", "failed" (leer = unbekannt)
     std::vector<std::pair<int, int>> edge_touches;  // gemessene Berührungen am Rahmen (Rohwerte), neueste zuletzt
+    std::string power;          // Energiezustand: "active", "idle", "standby" (leer = nicht melden)
+    bool power_known = false;   // Akkustrom/-spannung gemessen
+    int ma = 0, mv = 0;         // Akkustrom (negativ = Entladen) und -spannung
+    std::vector<PowerUse> usage;  // mittlerer Verbrauch je Zustand seit dem letzten Bericht
 };
 
 // Update-Stand aus NVS: „ota_try“ (versuchte Version), „ota_from“ (Version davor), „ota_fail“ (Version\nGrund).

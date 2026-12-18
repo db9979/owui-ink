@@ -142,7 +142,7 @@ $('btn').onclick = async () => {
 };
 
 // ---------------------------------------------------------------- Gerät: Bericht, Einstellungen, Wörter
-const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'start_recent', 'start_tiles', 'tz'];
+const DKEYS = ['light', 'warmth', 'volume', 'font', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'deep_standby', 'inbox_min', 'start_recent', 'start_tiles', 'tz'];
 const tileBoxes = () => [...document.querySelectorAll('#s_start_tiles input[data-bit]')];
 let report = null, words = [], dsaved = null;
 function dread() {
@@ -187,7 +187,7 @@ function ddirty() {
 }
 $('s_font').onclick = (e) => { const b = e.target.closest('button'); if (b) { setFont(b.dataset.v); ddirty(); } };
 for (const b of tileBoxes()) b.addEventListener('change', ddirty);
-for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'inbox_min', 'start_recent', 'model'])
+for (const k of ['light', 'warmth', 'volume', 'light_off_s', 'sleep_min', 'dock_light', 'inbox', 'deep_standby', 'inbox_min', 'start_recent', 'model'])
   $('s_' + k).addEventListener(k === 'light' || k === 'warmth' || k === 'volume' ? 'input' : 'change', () => { dvalues(); ddirty(); });
 $('dsave').onclick = async () => {
   $('dsave').disabled = true;
@@ -230,6 +230,8 @@ function sparkline(points) {   // Akku in %, eine Linie, Tooltip beim Überfahre
   const ns = 'http://www.w3.org/2000/svg', el = (n, a) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
   const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': 'Akkuverlauf'});
   for (const v of [0, 50, 100]) svg.append(el('line', {x1: P, x2: W - P, y1: Y(v), y2: Y(v), stroke: 'currentColor', 'stroke-opacity': '.12', 'stroke-width': 1}));
+  for (let i = 0; i < points.length - 1; i++)   // Ladephasen hinterlegt
+    if (points[i][2]) svg.append(el('rect', {class: 'charge', x: X(points[i][0]), y: P, width: Math.max(1, X(points[i + 1][0]) - X(points[i][0])), height: H - 2 * P, fill: 'var(--accent,#2563eb)', 'fill-opacity': '.10'}));
   svg.append(el('polyline', {points: points.map(([t, v]) => X(t).toFixed(1) + ',' + Y(v).toFixed(1)).join(' '), fill: 'none',
     stroke: 'var(--accent,#2563eb)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
   const dot = el('circle', {r: 4, fill: 'var(--accent,#2563eb)', stroke: 'var(--card,#fff)', 'stroke-width': 2, visibility: 'hidden'});
@@ -239,15 +241,24 @@ function sparkline(points) {   // Akku in %, eine Linie, Tooltip beim Überfahre
     const r = svg.getBoundingClientRect(), t = t0 + (t1 - t0) * ((e.clientX - r.left) / r.width * W - P) / (W - 2 * P);
     let best = points[0]; for (const p of points) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
     dot.setAttribute('cx', X(best[0])); dot.setAttribute('cy', Y(best[1])); dot.setAttribute('visibility', 'visible');
-    tip.textContent = best[1] + ' % · ' + new Date(best[0] * 1000).toLocaleString('de-DE', {weekday: 'short', hour: '2-digit', minute: '2-digit'}) + (best[2] ? ' · lädt' : '');
+    tip.textContent = best[1] + ' % · ' + new Date(best[0] * 1000).toLocaleString('de-DE', {weekday: 'short', hour: '2-digit', minute: '2-digit'}) + (best[2] ? ' · lädt' : '') +
+      (best.length > 3 && !best[2] && best[3] < 0 ? ' · ' + (-best[3]) + ' mA' : '') + (best[4] ? ' · ' + (POWER[best[4]] || best[4]) : '');
   });
   svg.addEventListener('pointerleave', () => { dot.setAttribute('visibility', 'hidden'); tip.textContent = ''; });
   box.append(svg, tip);
 }
+const POWER = {active: 'in Bedienung', idle: 'Licht aus, in Ruhe', standby: 'Standby'};
+function usage(b) {   // Verbrauch je Zustand (24 h) und geschätzte Restlaufzeit
+  const box = $('dusage-rows'); box.textContent = '';
+  const u = b.usage || {};
+  for (const k of Object.keys(POWER)) if (u[k]) box.append(h('dt', {text: POWER[k]}), h('dd', {text: u[k].ma + ' mA', title: String(u[k].hours).replace('.', ',') + ' h gemessen'}));
+  if (b.remaining_h) box.append(h('dt', {text: 'Reicht noch etwa'}), h('dd', {text: b.remaining_h + ' h (' + String(b.per_hour).replace('.', ',') + ' % je Stunde)'}));
+  $('dusage').hidden = !box.childElementCount;
+}
 async function rload() {
   try {
     const [r, d] = await Promise.all([api(dq('/api/device/report')), api(dq('/api/device/settings'))]);
-    api(dq('/api/device/battery')).then((b) => sparkline(b.points || [])).catch(() => sparkline([]));
+    api(dq('/api/device/battery')).then((b) => { sparkline(b.points || []); usage(b); }).catch(() => { sparkline([]); usage({}); });
     $('dshot-at').textContent = r.snapshot_at ? 'aufgenommen ' + ago(r.snapshot_at) : (r.want_snapshot ? 'angefordert' : 'noch kein Bild');
     $('dshot-img').hidden = !r.snapshot_at;
     if (r.snapshot_at) $('dshot-img').src = dq('/api/device/snapshot.png') + (devId ? '&' : '?') + 't=' + r.snapshot_at;
@@ -265,7 +276,7 @@ async function rload() {
       window.__dstatusAgain = () => dstatus(r.status || {}, r.at);
     } else {
       setPill($('devpill'), '', 'Gerät'); setPill($('o-dev-pill'), '', 'nicht gekoppelt');
-      if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true, inbox: true, inbox_min: 15, start_recent: 3, start_tiles: 31});
+      if (!$('dbar').classList.contains('dirty')) dshow(d.settings || {light: 30, warmth: 40, volume: 60, font: 1, light_off_s: 30, sleep_min: 5, dock_light: true, inbox: true, deep_standby: false, inbox_min: 15, start_recent: 3, start_tiles: 31});
     }
     words = r.words || []; wrender();
     remload();
@@ -297,7 +308,9 @@ function dstatus(st, at) {
   else if (up.offer) row('Update', up.offer + ' liegt bereit – installiert sich am Strom in Ruhe oder in den Einstellungen');
   if (up.from) row('Zuletzt aktualisiert', 'von ' + up.from);
   row('Akku', st.battery >= 0 ? st.battery + ' %' + (st.charging ? ' · lädt' : '') : 'unbekannt');
-  row('Strom', st.docked ? 'im Dock' : 'Akku');
+  row('Strom', (st.docked ? 'USB-Strom' : 'Akku') + (st.ma !== undefined && !st.docked && st.ma < 0 ? ' · ' + (-st.ma) + ' mA' : '') +
+    (st.mv ? ' · ' + (st.mv / 1000).toFixed(2).replace('.', ',') + ' V' : ''));
+  if (st.power) row('Energie', POWER[st.power] || st.power);
   row('Netz', st.online ? 'verbunden' + (st.wifi ? ' · WLAN ' + st.wifi + '/4' : '') : 'offline');
   row('Bildschirm', SCREENS[st.screen] || st.screen);
   row('Offener Chat', st.chat);

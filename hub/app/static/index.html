@@ -80,7 +80,8 @@
         <div class="card"><div class="card-head"><h2>Zustand <span class="sub" id="dst-at">wie zuletzt gemeldet</span></h2></div>
           <div class="grid cols-2">
             <dl class="kv" id="dstatus"><dt>Gerät</dt><dd>hat noch nichts gemeldet</dd></dl>
-            <div><div class="sub" id="dbat-h">Akku, letzte 7 Tage</div><div id="dbat" class="spark"></div></div>
+            <div><div class="sub" id="dbat-h">Akku, letzte 7 Tage</div><div id="dbat" class="spark"></div>
+              <div id="dusage" hidden style="margin-top:8px"><div class="sub">Verbrauch, letzte 24 h</div><dl class="kv" id="dusage-rows"></dl></div></div>
           </div></div>
         <div class="card"><div class="card-head"><h2>Bildschirm <span class="sub" id="dshot-at">noch kein Bild</span></h2>
             <button class="btn" id="dshot">Bildschirm anfordern</button></div>
@@ -103,6 +104,7 @@
                 <label class="field"><span>Standby</span><select class="input" id="s_sleep_min"><option value="0">nie</option><option value="2">nach 2 min</option><option value="5">nach 5 min</option><option value="15">nach 15 min</option><option value="30">nach 30 min</option></select></label>
                 <label class="field"><span>Mitteilungen im Standby</span><select class="input" id="s_inbox_min"><option value="0">nicht prüfen</option><option value="5">alle 5 min</option><option value="15">alle 15 min</option><option value="30">alle 30 min</option><option value="60">stündlich</option></select></label>
                 <label class="switch" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="s_inbox"> Mitteilungen zeigen</label>
+                <label class="switch" style="grid-column:1/-1"><input type="checkbox" id="s_deep_standby"> Stromsparen im Standby: stark <span class="hint">(Test: Gerät schläft zwischen den Abfragen tiefer)</span></label>
               </div></div>
           </div>
         </div>

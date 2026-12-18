@@ -111,10 +111,15 @@ allen Einstellungen.
 | Assistent | Assistent wählen, Websuche | – |
 | Verbindung | Netzwerk, Datensparmodus (Automatisch = nur auf 4G, An, Aus) | Automatisch |
 | Gerät | Standby nach (nur Akku): nie, 2, 5, 15, 30 Min. | 5 Min. |
+| | Stromsparen im Standby: Normal, Stark (Test: das Gerät schläft im Standby tiefer, nur im Akkubetrieb) | Normal |
 | | Tastenbelegung, Rahmentasten messen, Einrichtung (QR-Code), Version, Neu starten, Ausschalten | – |
 
 Beleuchtung und Lichtfarbe wirken am Gerät direkt auf das Vorderlicht (kalt- und warmweiße LEDs, höchstens 20 %
 Leistung wie beim Hersteller).
+
+Am USB-Kabel oder im Dock gilt das Gerät als angedockt: kein Standby, das Licht folgt *Licht im Dock*. Die
+Geräteseite im Hub zeigt Akkustrom und -spannung, den Verbrauch je Zustand (in Bedienung, Licht aus, Standby) und
+die geschätzte Restlaufzeit.
 
 **Rahmentasten messen** zeigt die Koordinaten, die der Touch-Controller beim Drücken von HOME, ‹ und › am Rahmen meldet.
 Die letzten zehn Werte stehen auch auf der Geräteseite im Hub; sie werden für die spätere Tastenbelegung gebraucht.

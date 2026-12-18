@@ -191,6 +191,25 @@ void Ui::Impl::ApplyHardware(bool force) {
         hw_warmth = ds.warmth;
         sys.SetFrontlight(level, ds.warmth);
     }
+    PowerMode mode = CurrentPowerMode();
+    bool deep = ds.deep_standby && !dev.docked;
+    if (force || mode != hw_mode || int(deep) != hw_deep) {
+        hw_mode = mode;
+        hw_deep = deep;
+        sys.SetPowerMode(mode, deep);
+    }
+    if (now >= meter_due) {  // Verbrauch je Zustand mitschreiben (Messwert kommt alle 30 s vom Gerät)
+        meter_due = now + 5000;
+        meter.Sample(mode, dev.battery_ma, dev.power_known && !dev.docked && !dev.charging, now);
+    }
+}
+
+PowerMode Ui::Impl::CurrentPowerMode() const {
+    if (screen == Screen::Sleep || dev.standby) return PowerMode::Standby;
+    if (power.Active(now) || app.reading_aloud() || app.hands_free() || app.dictating() ||
+        app.platform().audio_out.Busy() || app.audio_test().recording || app.audio_test().playing)
+        return PowerMode::Active;
+    return PowerMode::Idle;
 }
 
 void Ui::Impl::ChangeVolume(int delta) {
@@ -315,6 +334,8 @@ void Ui::Impl::BuildSettings() {
         for (int v : DeviceSettings::kSleepChoices) o.push_back(DurationLabel(v, true));
         Segmented(list.obj, Tr(StrId::SleepAfter), o, IndexOf(DeviceSettings::kSleepChoices, 5, ds.sleep_min),
                   [this, save](int i) { ds.sleep_min = DeviceSettings::kSleepChoices[i]; save(); });
+        Segmented(list.obj, Tr(StrId::StandbySaving), {Tr(StrId::SavingNormal), Tr(StrId::SavingStrong)},
+                  ds.deep_standby ? 1 : 0, [this, save](int i) { ds.deep_standby = i == 1; save(); });
     }
     if (app.has_hub()) {  // Mitteilungen aus OpenWebUI sammelt der Hub
         Toggle(list.obj, Tr(StrId::InboxShow), ds.inbox, [this, save] { ds.inbox = !ds.inbox; save(); });

@@ -95,6 +95,13 @@ void Ui::Relayout() { impl_->Build(); }
 
 void Ui::OnEdgeTouch(int x, int y) { impl_->app.AddEdgeTouch(x, y); }
 
+void Ui::SetPowerReading(const DeviceStatus& s) {
+    impl_->dev.power_known = s.power_known;
+    impl_->dev.battery_ma = s.battery_ma;
+    impl_->dev.battery_mv = s.battery_mv;
+    impl_->dev.standby = s.standby;
+}
+
 void Ui::SetDeviceStatus(const DeviceStatus& s) {
     bool dock_changed = s.docked != impl_->dev.docked;
     bool setup_changed = s.setup_note != impl_->dev.setup_note || s.setup_failed != impl_->dev.setup_failed;

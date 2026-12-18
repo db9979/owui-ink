@@ -22,6 +22,11 @@ static void TestLoadSave() {
     CHECK_EQ(e.font, 2);
     CHECK_EQ(e.sleep_min, 0);
     CHECK(!e.dock_light);
+    CHECK(!e.deep_standby);
+    d.deep_standby = true;
+    d.Save(st);
+    e.Load(st);
+    CHECK(e.deep_standby);
     // kaputte oder unsinnige Werte
     st.Set("volume", "abc");
     st.Set("light", "250");
@@ -62,8 +67,38 @@ static void TestPowerPolicy() {
     CHECK_EQ(p.LightLevel(900000), 0);
 }
 
+static void TestActiveAndMeter() {
+    DeviceSettings d;
+    PowerPolicy p(d);
+    p.Activity(0);
+    CHECK(p.Active(29000));
+    CHECK(!p.Active(31000));            // 30 s ohne Bedienung: Takt darf sinken
+    p.SetBusy(true);
+    CHECK(p.Active(100000));
+    p.SetBusy(false);
+    p.Sleep();
+    CHECK(!p.Active(100000));
+    CHECK(std::string(PowerModeName(PowerMode::Standby)) == "standby");
+
+    PowerMeter m;
+    m.Sample(PowerMode::Active, -150, true, 0);
+    m.Sample(PowerMode::Active, -50, true, 20000);  // 20 s mit 150 mA
+    m.Sample(PowerMode::Idle, -50, true, 40000);    // 20 s mit 50 mA, beides „aktiv“
+    m.Sample(PowerMode::Standby, -5, false, 60000); // 20 s Idle mit 50 mA; danach am USB: zählt nicht
+    m.Sample(PowerMode::Standby, -5, true, 90000);
+    m.Sample(PowerMode::Standby, -5, true, 95000);  // nur 5 s Standby: zu kurz
+    auto u = m.Take();
+    CHECK_EQ(u.size(), size_t(2));
+    CHECK(u[0].mode == PowerMode::Active && u[0].avg_ma == 100 && u[0].seconds == 40);
+    CHECK(u[1].mode == PowerMode::Idle && u[1].avg_ma == 50 && u[1].seconds == 20);
+    CHECK(m.Take().empty());                         // zurückgesetzt
+    m.Sample(PowerMode::Standby, -5, true, 95000 + 31 * 60000);  // Lücke über 30 min (Neustart): nicht zählen
+    CHECK(m.Take().empty());
+}
+
 int main() {
     TestLoadSave();
     TestPowerPolicy();
+    TestActiveAndMeter();
     TEST_MAIN_END();
 }

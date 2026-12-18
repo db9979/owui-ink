@@ -1246,10 +1246,17 @@ static void TestAudioDiag() {
     ReportStatus st;
     st.audio = "failed";
     st.edge_touches = app.edge_touches();
+    st.power = "standby";
+    st.power_known = true;
+    st.ma = -12;
+    st.mv = 3850;
+    st.usage = {{PowerMode::Active, 140, 600}, {PowerMode::Standby, 4, 1800}};
     DeviceSettings ds;
     WordSuggest words;
     std::string rep = DeviceReportJson("0.37.0", ds, words, {}, &st);
     CHECK(Contains(rep, "\"audio\":\"failed\"") && Contains(rep, "\"edge_touches\":[[2,1602]") && Contains(rep, "[11,1611]]"));
+    CHECK(Contains(rep, "\"power\":\"standby\",\"ma\":-12,\"mv\":3850,\"usage\":[[\"active\",140,600],[\"standby\",4,1800]]"));
+    CHECK(Contains(rep, "\"deep_standby\":false"));
     app.ClearEdgeTouches();
     CHECK(app.edge_touches().empty());
 }

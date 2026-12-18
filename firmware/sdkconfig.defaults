@@ -38,3 +38,7 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # E-Ink-Vollrefresh kann blockieren
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Energie: Taktsenkung (power_esp.cc hält vollen Takt, solange bedient wird); Light-Sleep nur im Standby „Stark“
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y

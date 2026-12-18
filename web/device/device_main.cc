@@ -143,9 +143,12 @@ public:
     void SetVolume(int v) override { volume = v; js_volume(v); }
     void SetFrontlight(int l, int w) override { light = l; js_frontlight(l, w); }
     void Standby(bool on) override { js_standby(on ? 1 : 0); }
+    void SetPowerMode(PowerMode m, bool d) override { mode = m; deep = d; }
     void PowerOff() override { js_power_off(); }
     void Restart() override { js_restart(); }
     int volume = 0, light = 0;
+    PowerMode mode = PowerMode::Active;
+    bool deep = false;
 
 private:
     std::random_device rd_;
@@ -469,6 +472,7 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
            (g_app->audio_test().playing ? "true" : "false") + ",\"recording\":" +
            (g_app->audio_test().recording ? "true" : "false") + "}";
     out += ",\"edge_touches\":" + std::to_string(g_app->edge_touches().size());
+    out += ",\"power\":{\"mode\":\"" + std::string(PowerModeName(g_sys.mode)) + "\",\"deep\":" + (g_sys.deep ? "true" : "false") + "}";
     out += ",\"books\":" + std::to_string(g_app->books().size());
     out += ",\"chapter\":" + std::to_string(g_app->chapter().index) + ",\"chapter_chars\":" +
            std::to_string(g_app->chapter().text.size());

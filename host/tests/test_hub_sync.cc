@@ -22,12 +22,13 @@ static void TestSettings() {
     CHECK(!ApplyHubSettings(R"({"rev":3,"settings":{"light":70}})", s, rev));
     CHECK_EQ(s.light, 10);
     // neuer rev, Werte begrenzt, falsche Typen ignoriert
-    CHECK(ApplyHubSettings(R"({"rev":4,"settings":{"light":500,"warmth":"x","light_off_s":60,"sleep_min":15,"dock_light":false}})", s, rev));
+    CHECK(ApplyHubSettings(R"({"rev":4,"settings":{"light":500,"warmth":"x","light_off_s":60,"sleep_min":15,"dock_light":false,"deep_standby":true}})", s, rev));
     CHECK_EQ(s.light, 100);
     CHECK_EQ(s.warmth, 40);
     CHECK_EQ(s.light_off_s, 60);
     CHECK_EQ(s.sleep_min, 15);
     CHECK(!s.dock_light);
+    CHECK(s.deep_standby);
     // nichts gesetzt im Hub / kaputt
     CHECK(!ApplyHubSettings(R"({"rev":0,"settings":null})", s, rev));
     CHECK(!ApplyHubSettings("kaputt", s, rev));
@@ -40,6 +41,7 @@ static void TestSettings() {
     CHECK_EQ(t.light, s.light);
     CHECK_EQ(t.sleep_min, s.sleep_min);
     CHECK(t.dock_light == s.dock_light);
+    CHECK(t.deep_standby);
     // Standard-Assistent
     std::string model = "alt";
     CHECK(ApplyHubSettings(R"({"rev":2,"settings":{"model":"ink"}})", t, r2, &model));

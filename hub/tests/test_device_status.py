@@ -171,6 +171,39 @@ class MultiDeviceTest(unittest.TestCase):
         pts = self.c.get("/api/device/battery?device=bbbbbbbbbbbb", headers=H).json()["points"]
         self.assertEqual([p[1] for p in pts], [50, 49])
 
+    def test_deep_standby_setting(self):
+        self.c.put("/api/device/settings?device=bbbbbbbbbbbb", headers=H, json={"deep_standby": True, "inbox": "x"})
+        got = self.c.get("/api/device/settings", headers={**H, "Authorization": "Bearer tok-b"}).json()["settings"]
+        self.assertIs(got["deep_standby"], True)
+        self.assertNotIn("inbox", got)
+
+    def test_power_usage_and_runtime(self):
+        dev = "bbbbbbbbbbbb"
+        main._battery_file(dev).unlink(missing_ok=True)
+        main._usage_file(dev).unlink(missing_ok=True)
+        r = self.c.post("/api/device/report", headers={**H, "Authorization": "Bearer tok-b"}, json={
+            "version": "0.38.0", "settings": {}, "words": [],
+            "status": {"battery": 80, "ma": -95, "mv": 3912, "power": "idle",
+                       "usage": [["active", 140, 600], ["standby", 4, 1800], ["fremd", 1, 100], ["idle", -3, 60],
+                                 ["idle", 30, 5]]}})
+        self.assertEqual(r.status_code, 200, r.text)
+        st = self.c.get(f"/api/device/report?device={dev}", headers=H).json()["status"]
+        self.assertEqual((st["ma"], st["mv"], st["power"]), (-95, 3912, "idle"))
+        self.assertEqual(st["usage"], [["active", 140, 600], ["standby", 4, 1800]])
+        b = self.c.get(f"/api/device/battery?device={dev}", headers=H).json()
+        self.assertEqual(b["points"][-1][3:], [-95, "idle"])
+        self.assertEqual(b["usage"]["active"], {"ma": 140, "hours": 0.2})
+        self.assertEqual(b["usage"]["standby"]["ma"], 4)
+        self.assertNotIn("remaining_h", b)   # zu wenige Messwerte
+        # Restlaufzeit: 10 % in 4 h ohne Strom, Ladephase zählt nicht; alte Punkte mit drei Werten bleiben gültig
+        now = int(main.time.time())
+        pts = [[now - 6 * 3600, 90, 1], [now - 5 * 3600, 95, 1], [now - 4 * 3600, 60, 0], [now - 2 * 3600, 55, 0, -80, "idle"],
+               [now, 50, 0, -80, "standby"]]
+        summary = main._battery_summary(pts, [], now)
+        self.assertEqual(summary["per_hour"], 2.5)
+        self.assertEqual(summary["remaining_h"], 20)
+        self.assertNotIn("remaining_h", main._battery_summary(pts[:-1] + [[now, 50, 1]], [], now))  # lädt gerade
+
     def test_snapshot_roundtrip(self):
         self.assertEqual(self.c.post("/api/device/snapshot/request?device=bbbbbbbbbbbb", headers=H).status_code, 200)
         r = self.report("tok-b", 70)

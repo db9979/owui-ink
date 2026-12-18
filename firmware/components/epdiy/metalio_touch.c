@@ -283,6 +283,10 @@ static void feed_one_sample(void) {
     s_callback_active = false;
 }
 
+// OWUI Ink: Ausweich-Abfrage ohne Finger (Standard 20 ms; im Standby seltener, der Interrupt weckt sofort)
+static volatile int s_idle_poll_ms = 20;
+void metalio_touch_set_idle_poll_ms(int ms) { s_idle_poll_ms = ms < 10 ? 10 : (ms > 1000 ? 1000 : ms); }
+
 static void touch_feed_task(void* /*arg*/) {
     ESP_LOGI(TAG, "touch_feed start prio=%d period=%dms (INT gpio%d)", TOUCH_FEED_PRIO, TOUCH_FEED_MS,
              (int)TOUCH_INT_PIN);
@@ -294,7 +298,7 @@ static void touch_feed_task(void* /*arg*/) {
             continue;
         }
         // IRQ is a latency hint. Poll as fallback so a missed edge cannot disable input.
-        const TickType_t wait = pdMS_TO_TICKS(s_finger_down ? TOUCH_FEED_MS : 20);
+        const TickType_t wait = pdMS_TO_TICKS(s_finger_down ? TOUCH_FEED_MS : s_idle_poll_ms);
         xSemaphoreTake(s_irq_sem, wait);
         if (s_feed_pause_depth > 0) {
             continue;

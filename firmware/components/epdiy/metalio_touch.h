@@ -73,6 +73,8 @@ void metalio_touch_set_ui_suppress(bool suppress);
  * @note Flash/锁屏边界清旧UI回放；恢复后须真实松手重武装。普通快刷不调用暂停。
  */
 void metalio_touch_set_feed_paused(bool paused);
+// OWUI Ink: Ausweich-Abfrage ohne Finger in ms (10–1000, Standard 20); der Interrupt bleibt sofort wirksam.
+void metalio_touch_set_idle_poll_ms(int ms);
 
 /**
  * @brief 触控芯片是否已探测成功

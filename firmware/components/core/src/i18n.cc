@@ -374,6 +374,9 @@ constexpr const char* kDe[kN] = {
     "Drücke HOME, ‹ und › am Rahmen je dreimal. Hier erscheinen die gemessenen Punkte; sie gehen auch an den Hub.",
     "Noch keine Berührung am Rahmen gemessen.",
     "Liste leeren",
+    "Stromsparen im Standby",
+    "Normal",
+    "Stark",
 };
 
 constexpr const char* kEn[kN] = {
@@ -742,6 +745,9 @@ constexpr const char* kEn[kN] = {
     "Press HOME, ‹ and › on the frame three times each. The measured points appear here and are sent to the hub.",
     "No touch on the frame measured yet.",
     "Clear list",
+    "Power saving in standby",
+    "Normal",
+    "Strong",
 };
 
 std::atomic<UiLang> g_lang{UiLang::De};

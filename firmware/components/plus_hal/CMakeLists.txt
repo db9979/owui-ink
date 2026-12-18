@@ -7,7 +7,7 @@ idf_component_register(
     PRIV_INCLUDE_DIRS "power" "generated"
     REQUIRES epdiy
     PRIV_REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_sdmmc esp_driver_ledc
-                  esp_timer esp_system esp_psram esp_mm esp_hw_support fatfs sdmmc
+                  esp_timer esp_pm esp_system esp_psram esp_mm esp_hw_support fatfs sdmmc
     EMBED_FILES "assets/app_lockscreen.bin" "assets/app_deep_sleep.bin"
 )
 # Kennung für das Aufwachen aus dem Tiefschlaf: fest je App (crc32("owui_ink"))

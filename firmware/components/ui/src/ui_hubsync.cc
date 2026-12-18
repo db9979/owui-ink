@@ -67,12 +67,25 @@ ReportStatus Ui::Impl::CurrentStatus() const {
         case AudioStatus::Unknown: break;
     }
     st.edge_touches = app.edge_touches();
+    st.power = PowerModeName(CurrentPowerMode());
+    st.power_known = dev.power_known;
+    st.ma = dev.battery_ma;
+    st.mv = dev.battery_mv;
     return st;
 }
 
 void Ui::Impl::TickHubSync() {
     if (!hub_sync_on || hub_sync_busy || !app.has_hub() || app.link() == NetLink::None) return;
-    if (screen == Screen::Sleep || screen == Screen::Setup) return;
+    if (screen == Screen::Setup) return;
+    if (screen == Screen::Sleep) {  // im Standby nur der Bericht (Akku, Verbrauch), selten
+        if (sleep_report_due < 0) sleep_report_due = now + kSleepReportMs;
+        if (now < sleep_report_due) return;
+        sleep_report_due = now + kSleepReportMs;
+        hub_sync_busy = true;
+        SendReport(false);
+        return;
+    }
+    sleep_report_due = -1;
     if (hub_sync_due >= 0 && now < hub_sync_due) return;
     hub_sync_due = now + kHubSyncEveryMs;
     hub_sync_busy = true;
@@ -92,22 +105,28 @@ void Ui::Impl::TickHubSync() {
                     if (!model.empty()) app.SetDefaultModel(model);
                 }
             }
-            // 3. Bericht; die Antwort nennt Wörter, die im Hub gelöscht wurden
-            ReportStatus status = CurrentStatus();
-            app.HubCall("POST", "/api/device/report",
-                        DeviceReportJson(OWUI_VERSION, ds, app.words(), app.config().model, &status),
-                        [this](int st3, std::string& body3) {
-                            hub_sync_busy = false;
-                            if (st3 == 200) {
-                                app.ForgetWords(body3);
-                                if (WantsSnapshot(body3)) SendSnapshot();  // im Hub angefordert
-                                MoveToHubIfAsked(body3);
-                            } else if (st3 == 0) {
-                                hub_sync_due = now + kHubSyncRetryMs;  // Netz weg: bald nochmal
-                            }
-                        });
+            SendReport(true);
         });
     });
+}
+
+// 3. Bericht; die Antwort nennt Wörter, die im Hub gelöscht wurden. full = wach (Bildschirmbild, Umzug möglich)
+void Ui::Impl::SendReport(bool full) {
+    ReportStatus status = CurrentStatus();
+    status.usage = meter.Take();
+    app.HubCall("POST", "/api/device/report",
+                DeviceReportJson(OWUI_VERSION, ds, app.words(), app.config().model, &status),
+                [this, full](int st3, std::string& body3) {
+                    hub_sync_busy = false;
+                    if (st3 == 200) {
+                        app.ForgetWords(body3);
+                        if (!full || screen == Screen::Sleep) return;
+                        if (WantsSnapshot(body3)) SendSnapshot();  // im Hub angefordert
+                        MoveToHubIfAsked(body3);
+                    } else if (st3 == 0 && full) {
+                        hub_sync_due = now + kHubSyncRetryMs;  // Netz weg: bald nochmal
+                    }
+                });
 }
 
 // Älteres Gerät wurde im Hub einem Konto zugeordnet: auf den Hub-Zugang umstellen und neu starten.

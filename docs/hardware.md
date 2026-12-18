@@ -96,6 +96,34 @@ Punkts jeder Berührung dort (`PollEdgeTouch`, Log `edge touch raw x=… y=…`)
 
 Erscheint nichts, meldet der Touch-Controller den Rahmen nicht; dann braucht es einen anderen Weg (Schaltplan).
 
+## Energie
+
+**Messen:** `plus_hal::ReadPower` liest höchstens alle 10 s Ladestand, Spannung und Strom der Akku-Anzeige (BQ27220)
+sowie USB-Strom und Ladezustand des Ladechips (CX25601N). `PlusBoard::Poll` übernimmt das alle 30 s, auch im Standby.
+USB-Strom gilt als „angedockt“: kein Standby, Licht nach *Licht im Dock*, nach einer Minute Ruhe die Dock-Uhr.
+
+Die UI kennt drei Energiezustände (`PowerMode`): *aktiv* (Bedienung in den letzten 30 s, Antwort, Audio, Diktat,
+angedockt), *Ruhe* (Licht aus, nichts läuft) und *Standby*. Sie misst den mittleren Akkustrom je Zustand
+(`PowerMeter`) und schickt ihn mit dem Gerätebericht an den Hub; im Standby geht nur der Bericht, alle 30 Minuten.
+Die Geräteseite im Hub zeigt Strom, Spannung, Zustand, den Verbrauch je Zustand der letzten 24 h, die Ladephasen im
+Akku-Diagramm und, sobald genug Werte da sind, die geschätzte Restlaufzeit.
+
+**Sparen** (`firmware/main/power_esp.cc`):
+
+- Taktsenkung über `esp_pm` (320 MHz ↔ 80 MHz). Solange die UI *aktiv* meldet, hält eine Sperre den vollen Takt;
+  das Zeichnen der Anzeige nimmt eine eigene Sperre (`plus_hal`, wegen des Timings von epdiy). 80 MHz als Untergrenze
+  hält den APB-Takt für Anzeige, Licht-PWM und I2S gleich.
+- Standby: WLAN `WIFI_PS_MAX_MODEM`, Touch-Ausweichabfrage alle 200 ms statt 20 ms (der Interrupt weckt sofort), die
+  Hauptschleife wartet bis 250 ms. Mitteilungen und Erinnerungen laufen weiter.
+- **Stromsparen im Standby: Stark** (Einstellung, Vorgabe *Normal*): im Standby zusätzlich automatischer Light-Sleep,
+  nur ohne USB-Strom (das USB-Log bleibt beim Entwickeln). Geweckt wird über die Timer der Tasten- und Touch-Abfrage.
+- Das Log zeigt `power: Taktsenkung an (80-320 MHz)` und bei jedem Wechsel `power: Energie: idle/active/standby`.
+
+**Prüfen am Gerät:** am USB-Kabel zeigt der Hub „USB-Strom“, das Gerät geht nicht in den Standby. Eine Stunde
+benutzen und eine Nacht im Standby liegen lassen, dann im Hub den Verbrauch je Zustand ablesen; danach dasselbe mit
+*Stark*. Wacht das Gerät mit *Stark* per Power-Taste und Touch zuverlässig auf und kommen Mitteilungen an, kann *Stark*
+die Vorgabe werden.
+
 ## Uhr
 
 SNTP stellt die Uhr, sobald WLAN da ist. Die Zeitzone ist eine Geräteeinstellung (`tz`, POSIX-Format, im Hub wählbar).
@@ -109,7 +137,7 @@ Die UI-Schleife setzt jede Minute Uhrzeit und Datum in der Statuszeile (`ClockTi
 | **4G** | Modem über `uart_eth_modem` (Apache-2.0) | Phase 2b, nach WLAN |
 | **Bluetooth-Tastatur** | Bedienlogik (`hid_keyboard.cc`, `Ui::OnHid`) fertig; es fehlt der BLE-HID-Host | NimBLE-Central mit HID-over-GATT; als Vorlage `BleKeyboardHost` aus dem freeink-SDK (MIT), Bericht an `HidKeyboard::Report` |
 | **Aktivierungswort** | Freihand-Ablauf (`AppController::HandsFree`) fertig; es fehlt die Erkennung | ESP-SR/WakeNet, falls für den S31 verfügbar, sonst eigenes kleines Modell; nur im Dock |
-| **Energie** | Light-Sleep, Messwerte | messen, dann Zeiten anpassen |
+| **Energie** | Messung und Taktsenkung fertig (siehe *Energie*); Light-Sleep nur als Test („Stark“) | Verbrauch im Hub ablesen, dann „Stark“ zur Vorgabe machen und Zeiten anpassen |
 
 ## Quellen
 

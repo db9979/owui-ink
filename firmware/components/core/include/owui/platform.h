@@ -131,6 +131,9 @@ private:
     std::vector<std::pair<std::string, std::string>> files_;
 };
 
+enum class PowerMode { Active, Idle, Standby };
+const char* PowerModeName(PowerMode m);  // "active", "idle", "standby"
+
 class System {
 public:
     virtual ~System() = default;
@@ -141,6 +144,9 @@ public:
     // Hardware, die die UI steuert (Gerät: BT-Audio-Chip, Frontlight GPIO6/7, Power-ICs)
     virtual void SetVolume(int percent) { (void)percent; }                  // 0–100
     virtual void SetFrontlight(int level, int warmth) { (void)level; (void)warmth; }  // je 0–100
+    // Energiezustand für die Taktsenkung: Active = Bedienung/Antwort/Audio (voller Takt), Idle = Licht aus,
+    // Standby = Bereitschaft (WLAN sparsamer; deep = automatischer Light-Sleep erlaubt, nur Akku)
+    virtual void SetPowerMode(PowerMode mode, bool deep) { (void)mode; (void)deep; }
     virtual void Standby(bool on) { (void)on; }  // Display bleibt stehen, Funk/CPU sparen (aufwecken per Taste)
     virtual void PowerOff() {}
     virtual void Restart() {}

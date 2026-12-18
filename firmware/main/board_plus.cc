@@ -103,7 +103,29 @@ void PlusBoard::Poll(ui::Ui& ui, ui::DeviceStatus& status, int64_t now_ms) {
         g_pending = false;
         g_pending_full = false;
     }
-    if (plus_hal::IsStandby()) return;  // plus_hal zeigt das Bereitschaftsbild; Eingaben ruhen
+    // Akku und USB-Strom (alle 30 s, auch im Standby; plus_hal liest höchstens alle 10 s)
+    if (now_ms >= battery_due_) {
+        battery_due_ = now_ms + 30000;
+        plus_hal::PowerInfo p;
+        if (plus_hal::ReadPower(&p)) {
+            bool changed = p.percent != status.battery || p.usb != status.docked || p.charging != status.charging;
+            status.battery = p.percent;
+            status.docked = p.usb;  // Dock oder Kabel: Regeln „im Dock“ greifen
+            status.charging = p.charging;
+            status.battery_ma = p.ma;
+            status.battery_mv = p.mv;
+            status.power_known = true;
+            if (changed) ui.SetDeviceStatus(status);  // sichtbar: Akku, Dock
+            else ui.SetPowerReading(status);          // nur Messwerte, kein Neuzeichnen
+        }
+    }
+    // Bereitschaft über die Power-Taste: UI meldet dann den Energiezustand „standby“
+    const bool hw_standby = plus_hal::IsStandby();
+    if (hw_standby != status.standby) {
+        status.standby = hw_standby;
+        ui.SetPowerReading(status);
+    }
+    if (hw_standby) return;  // plus_hal zeigt das Bereitschaftsbild; Eingaben ruhen
 
     // BOOT halten = sprechen (30 ms entprellt; plus_hal liefert nur Klicks)
     bool raw = gpio_get_level(kBootKey) == 0;
@@ -119,14 +141,6 @@ void PlusBoard::Poll(ui::Ui& ui, ui::DeviceStatus& status, int64_t now_ms) {
     }
     for (int ex, ey; plus_hal::PollEdgeTouch(&ex, &ey);) ui.OnEdgeTouch(ex, ey);  // Rahmentasten messen
     if (plus_hal::PollPowerOff()) ui.Show(ui::Screen::PowerMenu);  // 5 s gehalten: Ausschalten-Menü
-    if (now_ms >= battery_due_) {
-        battery_due_ = now_ms + 30000;
-        int pct = plus_hal::BatteryPercent();
-        if (pct >= 0 && pct != status.battery) {
-            status.battery = pct;
-            ui.SetDeviceStatus(status);
-        }
-    }
 }
 
 }  // namespace owui::esp

@@ -30,7 +30,11 @@ struct DeviceStatus {
     std::string date;
     int battery = -1;          // Prozent, -1 = unbekannt
     bool charging = false;
-    bool docked = false;
+    bool docked = false;       // USB-Strom (Dock oder Kabel)
+    bool power_known = false;  // Akkustrom/-spannung gemessen (nur echtes Gerät)
+    int battery_ma = 0;        // Akkustrom, negativ = Entladen
+    int battery_mv = 0;
+    bool standby = false;      // Bereitschaft der Hardware (Power-Taste), unabhängig vom Standby-Bild
     int wifi_bars = 0;         // 0–4
     int cell_bars = 0;         // 0–4
     bool cellular_present = true;
@@ -60,6 +64,8 @@ public:
     void Show(Screen s);
     Screen screen() const;
     void SetDeviceStatus(const DeviceStatus& s);
+    // Nur Messwerte (Akkustrom/-spannung, Bereitschaft der Hardware) übernehmen, ohne neu zu zeichnen
+    void SetPowerReading(const DeviceStatus& s);
     void OnKey(Key k, bool pressed);
     void OnAppChange(uint32_t dirty);  // an AppController::on_change hängen
     void Tick(int64_t now_ms);         // regelmäßig aus der UI-Schleife (bündelt Streaming-Updates)

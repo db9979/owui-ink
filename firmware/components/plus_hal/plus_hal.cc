@@ -30,6 +30,7 @@ extern "C" {
 #include <esp_log.h>
 #include <esp_memory_utils.h>
 #include <esp_private/esp_cache_private.h>
+#include <esp_pm.h>
 #include <esp_psram.h>
 #include <esp_sleep.h>
 #include <esp_timer.h>
@@ -541,6 +542,14 @@ EpdDrawError PresentNative(EpdiyHighlevelState* hl, bool requested_full,
                           bool& state_known, unsigned& partials,
                           const char* kind, uint32_t revision,
                           plus_hal::DisplayMode mode=plus_hal::DisplayMode::Auto) {
+    // OWUI Ink: mit Taktsenkung (esp_pm) während des Zeichnens voller Takt (Timing von epdiy)
+    static esp_pm_lock_handle_t s_draw_lock = nullptr;
+    if (!s_draw_lock) esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "epd_draw", &s_draw_lock);
+    struct DrawLock {
+        esp_pm_lock_handle_t h;
+        explicit DrawLock(esp_pm_lock_handle_t l) : h(l) { if (h) esp_pm_lock_acquire(h); }
+        ~DrawLock() { if (h) esp_pm_lock_release(h); }
+    } draw_lock(s_draw_lock);
     const int64_t started = esp_timer_get_time();
     const bool changed = std::memcmp(hl->front_fb, hl->back_fb, kGrayBytes) != 0;
     bool gray_transition=false;
@@ -1009,6 +1018,44 @@ void Pulse() {
     QueueMotorRequest({s_motor_epoch.load(std::memory_order_acquire), esp_timer_get_time()});
 }
 bool TfMounted() { return s_tf_mounted.load() && !s_powered_down.load(); }
+
+bool ReadPower(PowerInfo* out) {
+    static PowerInfo cached;
+    static int64_t last = -20000000;
+    const int64_t now = esp_timer_get_time();
+    if (s_ready.load() && !DisplayBusy() && !s_pause_requested.load() && !s_powered_down.load() &&
+        now - last >= 10000000 && xSemaphoreTake(s_aux_gate, 0) == pdTRUE) {
+        if (!s_pause_requested.load() && !s_powered_down.load()) {
+            last = now;
+            auto& gauge = Bq27220Gauge::GetInstance();
+            bool charging = false, discharging = false;
+            int level = 0;
+            uint16_t mv = 0;
+            int16_t ma = 0;
+            if (gauge.GetBatteryLevel(level, charging, discharging)) {
+                cached.percent = std::clamp(level, 0, 100);
+                cached.valid = true;
+            }
+            if (gauge.ReadVoltageMv(mv)) cached.mv = mv;
+            if (gauge.ReadCurrentMa(ma)) cached.ma = ma;
+            uint8_t vbus = 0, chg = 0;
+            if (cx25601n_is_ready()) {
+                if (cx25601n_get_vbus_stat(&vbus) == ESP_OK) cached.usb = vbus != 0 && vbus != 7;  // 7 = OTG
+                if (cx25601n_get_chrg_stat(&chg) == ESP_OK) cached.charging = chg != CX25601N_CHG_STAT_NOT;
+            } else {
+                cached.usb = charging;
+                cached.charging = charging;
+            }
+            ESP_LOGD(kTag, "power %d%% %dmV %dmA usb=%d chg=%d", cached.percent, cached.mv, cached.ma,
+                     int(cached.usb), int(cached.charging));
+        }
+        xSemaphoreGive(s_aux_gate);
+    }
+    if (out) *out = cached;
+    return cached.valid;
+}
+
+void SetTouchIdlePoll(int ms) { metalio_touch_set_idle_poll_ms(ms); }
 
 int BatteryPercent() {
     static int cached = -1;

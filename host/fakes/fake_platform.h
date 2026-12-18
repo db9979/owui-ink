@@ -115,6 +115,9 @@ public:
     void SetVolume(int v) override { volume = v; }
     void SetFrontlight(int l, int w) override { light = l; warmth = w; }
     void Standby(bool on) override { standby = on; }
+    PowerMode power_mode = PowerMode::Active;
+    bool power_deep = false;
+    void SetPowerMode(PowerMode m, bool deep) override { power_mode = m; power_deep = deep; }
     void PowerOff() override { ++power_offs; }
     void Restart() override { ++restarts; }
 };

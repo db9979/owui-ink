@@ -68,6 +68,18 @@ bool SetFrontlightLevel(int level, int warmth);
 void Pulse();  // A bounded 30 ms full-level pulse; no soft-PWM traffic.
 bool TfMounted();  // Optional /sdcard mount; never formats, no USB gadget.
 int BatteryPercent();  // Cached real gauge reading, 0..100; -1 means unknown.
+// OWUI Ink: Akku und Stromversorgung (gedrosselt auf einmal je 10 s; sonst die letzten Werte).
+struct PowerInfo {
+    int percent = -1;      // 0..100, -1 = unbekannt
+    int mv = 0;            // Akkuspannung
+    int ma = 0;            // Akkustrom, negativ = Entladen
+    bool charging = false; // Ladechip lädt
+    bool usb = false;      // Strom am USB-Eingang (Dock oder Kabel)
+    bool valid = false;    // mindestens einmal gelesen
+};
+bool ReadPower(PowerInfo* out);
+// OWUI Ink: im Standby die Ausweich-Abfrage des Touch-Controllers seltener (Interrupt bleibt sofort).
+void SetTouchIdlePoll(int ms);
 // Power sampling continues independently of frame activity. A debounced short
 // release toggles runtime standby; a >=5 s hold reports PowerOff once and never
 // also short-toggles. Call this before the main-loop IsStandby branch.

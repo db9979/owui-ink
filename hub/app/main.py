@@ -55,6 +55,7 @@ REMINDERS_FILE = DATA_DIR / "settings" / "reminders.json"        # Erinnerungen 
 DEVICE_REPORT_FILE = DATA_DIR / "settings" / "report.json"     # letzter Bericht des Geräts
 # Mehrere Geräte: das erste (bzw. das virtuelle) nutzt die Dateien oben, gekoppelte Geräte eigene je Geräte-ID.
 BATTERY_KEEP_S = 7 * 86400
+POWER_MODES = ("active", "idle", "standby")
 SNAPSHOT_MAX_BYTES = 4 << 20
 
 
@@ -64,6 +65,10 @@ def _dev_file(base: Path, dev: str) -> Path:
 
 def _battery_file(dev: str) -> Path:
     return _dev_file(DATA_DIR / "settings" / "battery.json", dev)
+
+
+def _usage_file(dev: str) -> Path:
+    return _dev_file(DATA_DIR / "settings" / "usage.json", dev)
 
 
 def _snapshot_file(dev: str) -> Path:
@@ -760,7 +765,7 @@ def _clean_settings(raw) -> dict:
         v = raw.get(key)
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out[key] = max(lo, min(hi, int(v)))
-    for key in ("dock_light", "inbox"):
+    for key in ("dock_light", "inbox", "deep_standby"):
         if isinstance(raw.get(key), bool):
             out[key] = raw[key]
     tz = raw.get("tz")   # POSIX-TZ wie DeviceSettings::ValidTz
@@ -804,6 +809,20 @@ def _clean_status(raw) -> dict:
             out["update"] = u
     if raw.get("audio") in ("ready", "starting", "failed"):   # Zustand des Audio-Chips
         out["audio"] = raw["audio"]
+    if raw.get("power") in POWER_MODES:   # Energiezustand
+        out["power"] = raw["power"]
+    for k, lo, hi in (("ma", -10000, 10000), ("mv", 0, 6000)):   # Akkustrom (negativ = Entladen), -spannung
+        v = raw.get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+            out[k] = v
+    use = raw.get("usage")
+    if isinstance(use, list):   # mittlerer Verbrauch je Zustand seit dem letzten Bericht
+        rows = [[u[0], u[1], u[2]] for u in use[:3]
+                if isinstance(u, list) and len(u) == 3 and u[0] in POWER_MODES
+                and all(isinstance(v, int) and not isinstance(v, bool) for v in u[1:])
+                and 0 <= u[1] <= 10000 and 10 <= u[2] <= 2 * 86400]
+        if rows:
+            out["usage"] = rows
     edges = raw.get("edge_touches")
     if isinstance(edges, list):   # Rahmentasten messen: Rohpunkte außerhalb des Bildschirms
         pts = [[int(p[0]), int(p[1])] for p in edges[-10:]
@@ -938,16 +957,51 @@ def _battery_add(dev: str, st: dict, at: int) -> None:
     if not isinstance(pct, int) or pct < 0:
         return
     pts = _read_json(_battery_file(dev), [])
-    pts = [p for p in pts if isinstance(p, list) and len(p) == 3 and p[0] > at - BATTERY_KEEP_S]
+    if st.get("usage"):   # Verbrauch je Zustand: [Zeit, Zustand, mA, Sekunden]
+        use = _read_json(_usage_file(dev), [])
+        use = [u for u in use if isinstance(u, list) and len(u) == 4 and u[0] > at - BATTERY_KEEP_S]
+        use += [[at, *u] for u in st["usage"]]
+        _write_json(_usage_file(dev), use[-3000:])
+    pts = [p for p in pts if isinstance(p, list) and 3 <= len(p) <= 5 and p[0] > at - BATTERY_KEEP_S]
     if pts and at - pts[-1][0] < 240 and pts[-1][1] == pct:
         return
-    pts.append([at, pct, 1 if st.get("charging") or st.get("docked") else 0])
+    pt = [at, pct, 1 if st.get("charging") or st.get("docked") else 0]
+    if "ma" in st:   # neuere Firmware: Akkustrom und Zustand dazu (ältere Punkte haben drei Werte)
+        pt += [st["ma"], st.get("power", "")]
+    pts.append(pt)
     _write_json(_battery_file(dev), pts[-3000:])
+
+
+def _battery_summary(points: list, usage: list, now: int) -> dict:
+    """Verbrauch je Zustand (24 h, nach Dauer gewichtet) und geschätzte Restlaufzeit aus dem Akkuverlauf."""
+    out: dict = {}
+    since = now - 86400
+    for mode in POWER_MODES:
+        rows = [u for u in usage if u[0] > since and u[1] == mode]
+        secs = sum(u[3] for u in rows)
+        if secs >= 60:
+            out.setdefault("usage", {})[mode] = {"ma": round(sum(u[2] * u[3] for u in rows) / secs),
+                                                "hours": round(secs / 3600, 1)}
+    # Restlaufzeit: Prozentverlust je Stunde über Abschnitte ohne Strom (24 h), mindestens 2 h und 3 %
+    drop = hours = 0.0
+    pts = [p for p in points if p[0] > since]
+    for a, b in zip(pts, pts[1:]):
+        if a[2] or b[2] or b[0] - a[0] > 6 * 3600 or b[1] > a[1]:
+            continue
+        drop += a[1] - b[1]
+        hours += (b[0] - a[0]) / 3600
+    if pts and not pts[-1][2] and hours >= 2 and drop >= 3:
+        out["remaining_h"] = round(pts[-1][1] / (drop / hours))
+        out["per_hour"] = round(drop / hours, 1)
+    return out
 
 
 @app.get("/api/device/battery")
 def device_battery(request: Request):
-    return {"points": _read_json(_battery_file(_device_id(request)), [])}
+    dev = _device_id(request)
+    pts = [p for p in _read_json(_battery_file(dev), []) if isinstance(p, list) and 3 <= len(p) <= 5]
+    use = [u for u in _read_json(_usage_file(dev), []) if isinstance(u, list) and len(u) == 4]
+    return {"points": pts, **_battery_summary(pts, use, int(time.time()))}
 
 
 @app.post("/api/device/snapshot/request")
@@ -2126,7 +2180,7 @@ async def device_adopt(device_id: str, request: Request):
         raise HTTPException(400, "Dieses Konto kennt der Hub nicht (die Person muss sich einmal im Hub anmelden).")
     if _first_or(device_id) == "":
         # das zuerst gekoppelte Gerät nutzte die Dateien ohne Kennung: Einstellungen, Bericht, Akku mitnehmen
-        for base in (DEVICE_SETTINGS_FILE, DEVICE_REPORT_FILE, DATA_DIR / "settings" / "battery.json",
+        for base in (DEVICE_SETTINGS_FILE, DEVICE_REPORT_FILE, DATA_DIR / "settings" / "battery.json", DATA_DIR / "settings" / "usage.json",
                      DATA_DIR / "settings" / "snapshot.png"):
             if base.is_file() and not _dev_file(base, device_id).exists():
                 shutil.copy2(base, _dev_file(base, device_id))

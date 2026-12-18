@@ -58,6 +58,8 @@ bool ApplyHubSettings(std::string_view json, DeviceSettings& s, int64_t& last_re
     GetInt(set, "sleep_min", n.sleep_min);
     const cJSON* dock = cJSON_GetObjectItemCaseSensitive(set, "dock_light");
     if (cJSON_IsBool(dock)) n.dock_light = cJSON_IsTrue(dock);
+    const cJSON* deep = cJSON_GetObjectItemCaseSensitive(set, "deep_standby");
+    if (cJSON_IsBool(deep)) n.deep_standby = cJSON_IsTrue(deep);
     const cJSON* inbox = cJSON_GetObjectItemCaseSensitive(set, "inbox");
     if (cJSON_IsBool(inbox)) n.inbox = cJSON_IsTrue(inbox);
     GetInt(set, "inbox_min", n.inbox_min);
@@ -80,6 +82,7 @@ std::string DeviceSettingsJson(const DeviceSettings& s) {
            ",\"warmth\":" + std::to_string(s.warmth) + ",\"light_off_s\":" + std::to_string(s.light_off_s) +
            ",\"font\":" + std::to_string(s.font) + ",\"sleep_min\":" + std::to_string(s.sleep_min) +
            ",\"dock_light\":" + (s.dock_light ? "true" : "false") + ",\"inbox\":" + (s.inbox ? "true" : "false") +
+           ",\"deep_standby\":" + (s.deep_standby ? "true" : "false") +
            ",\"inbox_min\":" + std::to_string(s.inbox_min) + ",\"start_recent\":" + std::to_string(s.start_recent) +
            ",\"start_tiles\":" + std::to_string(s.start_tiles) + ",\"tz\":\"" + s.tz + "\"}";  // tz: nur sichere Zeichen
 }
@@ -119,6 +122,20 @@ std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, 
         if (!st.audio.empty()) {
             out += ",\"audio\":";
             Esc(out, st.audio);
+        }
+        if (!st.power.empty()) {
+            out += ",\"power\":";
+            Esc(out, st.power);
+        }
+        if (st.power_known) out += ",\"ma\":" + std::to_string(st.ma) + ",\"mv\":" + std::to_string(st.mv);
+        if (!st.usage.empty()) {
+            out += ",\"usage\":[";
+            for (size_t i = 0; i < st.usage.size(); ++i) {
+                if (i) out += ',';
+                out += "[\"" + std::string(PowerModeName(st.usage[i].mode)) + "\"," + std::to_string(st.usage[i].avg_ma) +
+                       ',' + std::to_string(st.usage[i].seconds) + ']';
+            }
+            out += ']';
         }
         if (!st.edge_touches.empty()) {
             out += ",\"edge_touches\":[";

@@ -254,9 +254,11 @@ function check(cond, what) {
   s = await waitFor((s) => !s.quick_open, 'Esc schließt die Schnelleinstellungen');
   await hold('.hw[data-key="6"]', 50);
   s = await waitFor((s) => s.screen === 'sleep', 'POWER kurz: Standby');
+  check(s.power && s.power.mode === 'standby', `Energiezustand Standby an die Plattform (${JSON.stringify(s.power)})`);
   check(/Standby/.test(await page.textContent('#devstate')), 'Hinweis „Standby“ unter dem Gerät');
   await hold('.hw[data-key="6"]', 50);
   s = await waitFor((s) => s.screen !== 'sleep', 'POWER weckt wieder auf');
+  s = await waitFor((s) => s.power && s.power.mode === 'active', 'nach dem Aufwecken wieder voller Takt');
   await hold('.hw[data-key="6"]', 2300);
   s = await waitFor((s) => s.screen === 'power', 'POWER 2 s halten: Ausschalten-Menü');
   await page.keyboard.press('Escape');

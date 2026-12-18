@@ -229,6 +229,11 @@ struct Ui::Impl {
     DeviceSettings ds;
     PowerPolicy power{ds};
     int hw_light = -1, hw_warmth = -1, hw_volume = -1;
+    PowerMode hw_mode = PowerMode::Active;
+    int hw_deep = -1;   // zuletzt an die Plattform gemeldet (-1 = noch nie)
+    PowerMeter meter;   // mittlerer Akkustrom je Zustand für den Hub-Bericht
+    int64_t meter_due = 0;
+    PowerMode CurrentPowerMode() const;
     Screen sleep_return = Screen::Conversation;
     bool soft_build = false;
     bool setup_reset_armed = false;
@@ -259,6 +264,9 @@ struct Ui::Impl {
     static constexpr int64_t kHubSyncEveryMs = 5 * 60 * 1000, kHubSyncRetryMs = 60 * 1000;
     bool hub_sync_on = false, hub_sync_busy = false;
     int64_t hub_sync_due = -1;  // -1 = beim nächsten Takt
+    static constexpr int64_t kSleepReportMs = 30 * 60 * 1000;  // im Standby nur der Bericht, alle 30 min
+    int64_t sleep_report_due = -1;
+    void SendReport(bool full);
     void TickHubSync();
     ReportStatus CurrentStatus() const;
     void SetSettingsFromHub(const DeviceSettings& s);

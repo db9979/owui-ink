@@ -2,6 +2,17 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.38.0] – 2026-12-18
+
+### Neu
+- **Energie messen.** Das Gerät liest Akkustrom und -spannung sowie USB-Strom und meldet sie mit dem Energiezustand (in Bedienung, Licht aus, Standby) an den Hub, auch aus dem Standby (alle 30 Minuten). Die Geräteseite zeigt den Verbrauch je Zustand der letzten 24 h, Ladephasen im Akku-Diagramm und die geschätzte Restlaufzeit.
+- **Taktsenkung.** Ohne Bedienung läuft der Prozessor mit 80 statt 320 MHz; sobald bedient wird, eine Antwort oder Audio läuft oder die Anzeige zeichnet, wieder mit vollem Takt.
+- **Standby spart wirklich.** WLAN im stärksten Stromsparmodus, Touch-Abfrage seltener, längere Pausen in der Hauptschleife.
+- **Stromsparen im Standby: Stark** (Einstellungen → Gerät, auch im Hub): zusätzlich Light-Sleep im Standby, nur im Akkubetrieb. Zum Testen; Vorgabe bleibt *Normal*.
+
+### Behoben
+- Das Gerät meldet jetzt USB-Strom und Laden. Damit greifen am echten Gerät „kein Standby im Dock“ und „Licht im Dock“, und der Hub zeigt „lädt“.
+
 ## [0.37.0] – 2026-12-18
 
 ### Neu

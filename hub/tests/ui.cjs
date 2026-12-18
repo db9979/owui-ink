@@ -315,9 +315,17 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   // Akkuverlauf und Bildschirmbild
   await page.request.post(base + 'api/device/report', {headers: {'Content-Type': 'application/json', 'X-OWUI-Ink': '1'},
     data: {version: '0.1.0', settings: {start_recent: 3, start_tiles: 31}, words: [], status: {battery: 70, online: true, screen: 'reader', book: 'Effi Briest', queued: 2,
-             update: {failed: '0.2.0', reason: 'rollback', from: '0.0.9'}}}});
+             update: {failed: '0.2.0', reason: 'rollback', from: '0.0.9'}, ma: -85, mv: 3912, power: 'idle',
+             usage: [['active', 140, 900], ['standby', 4, 3600]]}}});
   await page.reload(); await page.waitForTimeout(800);
   check(await page.locator('#dbat svg polyline').count() === 1, 'Akkuverlauf als Linie');
+  {
+    const t = await page.textContent('#dstatus');
+    check(/85 mA/.test(t) && /3,91 V/.test(t) && /Licht aus, in Ruhe/.test(t), `Strom, Spannung und Energiezustand (${t.replace(/\s+/g, ' ').slice(0, 160)})`);
+    await page.waitForSelector('#dusage:not([hidden])', {timeout: 5000}).catch(() => {});
+    const u = await page.textContent('#dusage');
+    check(/in Bedienung\s*140 mA/.test(u) && /Standby\s*4 mA/.test(u), `Verbrauch je Zustand (${u.replace(/\s+/g, ' ')})`);
+  }
   check(/2 Fragen warten/.test(await page.textContent('#dstatus')), 'Warteschlange mit Anzahl');
   {
     const t = await page.textContent('#dstatus');

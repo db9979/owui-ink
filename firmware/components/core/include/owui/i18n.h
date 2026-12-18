@@ -374,6 +374,9 @@ enum class StrId : unsigned {
     EdgeHint,
     EdgeNone,
     EdgeClear,
+    StandbySaving,
+    SavingNormal,
+    SavingStrong,
     Count  // muss letzter Eintrag bleiben
 };
 
