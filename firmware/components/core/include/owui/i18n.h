@@ -358,6 +358,22 @@ enum class StrId : unsigned {
     ListeningChapter,
     ListeningOn,
     ListeningStopped,
+    AudioRow,
+    AudioReady,
+    AudioStarting,
+    AudioFailed,
+    AudioTitle,
+    AudioPlayTone,
+    AudioTestMic,
+    AudioRecording,
+    AudioPlayback,
+    AudioResult,
+    AudioSilent,
+    AudioHint,
+    EdgeRow,
+    EdgeHint,
+    EdgeNone,
+    EdgeClear,
     Count  // muss letzter Eintrag bleiben
 };
 

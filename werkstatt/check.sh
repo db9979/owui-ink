@@ -17,7 +17,7 @@ fi
 
 st_ctest() { cmake -S host -B "$B/host" "${LV[@]}" && cmake --build "$B/host" -j"$J" && ctest --test-dir "$B/host" --output-on-failure; }
 st_hub()   { (cd hub && python3 -m unittest discover -s tests); }
-st_sim()   { cmake -S host -B "$B/host" "${LV[@]}" >/dev/null && cmake --build "$B/host" -j"$J" --target owui_sim && mkdir -p "$OUT/shots" && "$B/host/owui_sim" "$OUT/shots"; }
+st_sim()   { cmake -S host -B "$B/host" "${LV[@]}" >/dev/null && cmake --build "$B/host" -j"$J" --target owui_sim && mkdir -p "$OUT/shots" "$OUT/shots_en" && "$B/host/owui_sim" "$OUT/shots" && OWUI_SIM_LANG_EN=1 "$B/host/owui_sim" "$OUT/shots_en"; }
 st_wasm()  {
   ( [ -n "${EMSDK:-}" ] || . "${EMSDK_DIR:-/opt/emsdk}/emsdk_env.sh" >/dev/null 2>&1
     emcmake cmake -S web/device -B "$B/wasm" -DCMAKE_BUILD_TYPE=Release "${LV[@]}" && cmake --build "$B/wasm" -j"$J" ) &&

@@ -117,6 +117,7 @@ void PlusBoard::Poll(ui::Ui& ui, ui::DeviceStatus& status, int64_t now_ms) {
         ui.OnKey(k, true);
         ui.OnKey(k, false);
     }
+    for (int ex, ey; plus_hal::PollEdgeTouch(&ex, &ey);) ui.OnEdgeTouch(ex, ey);  // Rahmentasten messen
     if (plus_hal::PollPowerOff()) ui.Show(ui::Screen::PowerMenu);  // 5 s gehalten: Ausschalten-Menü
     if (now_ms >= battery_due_) {
         battery_due_ = now_ms + 30000;

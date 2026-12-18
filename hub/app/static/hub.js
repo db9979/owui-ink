@@ -273,7 +273,9 @@ async function rload() {
 }
 const SCREENS = {conversation: 'Gespräch', keyboard: 'Tastatur', chats: 'Chat-Liste', reader: 'Lesemodus', library: 'Bücher',
   notes: 'Notizen', note_edit: 'Notiz', meeting: 'Meeting', settings: 'Einstellungen', sleep: 'Standby', dock: 'Dock',
-  workshop: 'Werkstatt', inbox: 'Mitteilungen', image: 'Bild', sources: 'Quellen', setup: 'Einrichtung', network: 'Netzwerk'};
+  workshop: 'Werkstatt', inbox: 'Mitteilungen', image: 'Bild', sources: 'Quellen', setup: 'Einrichtung', network: 'Netzwerk',
+  reminders: 'Erinnerungen', audio_test: 'Audio testen', edge_keys: 'Rahmentasten messen'};
+const AUDIO = {ready: 'bereit', starting: 'startet …', failed: 'nicht verfügbar'};
 const updFailText = (u) => 'auf ' + u.failed + ' fehlgeschlagen' +
   (u.reason === 'rollback' ? ' – nach dem Neustart zurück zur alten Version' : u.reason ? ': ' + u.reason : '');
 const vnum = (v) => String(v || '').replace(/^v/, '').split('.').map((x) => parseInt(x, 10) || 0);
@@ -300,6 +302,9 @@ function dstatus(st, at) {
   row('Bildschirm', SCREENS[st.screen] || st.screen);
   row('Offener Chat', st.chat);
   row('Liest', st.book);
+  row('Audio', AUDIO[st.audio] || '', st.audio === 'failed');
+  if (st.edge_touches && st.edge_touches.length)
+    row('Rahmentasten (gemessen)', st.edge_touches.map((p) => 'x ' + p[0] + ' y ' + p[1]).join(' · '));
   row('Warteschlange', st.queued > 1 ? st.queued + ' Fragen warten aufs Netz' : st.queued ? 'eine Frage wartet aufs Netz' : '');
   if (!box.childElementCount) row('Gerät', 'hat noch keinen Zustand gemeldet');
   $('dst-at').textContent = at ? 'gemeldet ' + ago(at) : 'wie zuletzt gemeldet';

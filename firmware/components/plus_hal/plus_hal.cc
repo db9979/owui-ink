@@ -176,6 +176,22 @@ void CancelMotorRequests() {
         ++s_motor_dropped;
 }
 
+// OWUI Ink: Berührungen außerhalb des Panels (Rahmentasten) messen – erster Rohpunkt je Berührung, Ring mit 8
+// Einträgen, gelesen über plus_hal::PollEdgeTouch. Nur unter s_touch_mux anfassen.
+struct EdgePoint { int x, y; };
+EdgePoint s_edge_ring[8];
+unsigned s_edge_head = 0, s_edge_size = 0;
+bool s_edge_down = false;
+
+void RecordEdgeLocked(bool down, bool in_panel, bool blocked, int raw_x, int raw_y) {
+    if (!down) { s_edge_down = false; return; }
+    if (in_panel || blocked || s_edge_down) return;
+    s_edge_down = true;
+    s_edge_ring[(s_edge_head + s_edge_size) % 8] = {raw_x, raw_y};
+    if (s_edge_size < 8) ++s_edge_size;
+    else s_edge_head = (s_edge_head + 1) % 8;
+}
+
 // Called by the verified FT6336U feed task after successful I2C sampling.
 // Cover keys (raw Y around 1600) must never become a clamped screen press.
 void TouchSample(uint8_t count, int raw_x, int raw_y, int lx, int ly) {
@@ -189,6 +205,7 @@ void TouchSample(uint8_t count, int raw_x, int raw_y, int lx, int ly) {
                          !s_ready.load() || s_pause_requested.load() ||
                          s_powered_down.load() || ScreenInputBlocked();
     const bool in_panel = raw_x >= 0 && raw_y >= 0 && raw_x < kWidth && raw_y < kWidth;
+    RecordEdgeLocked(count != 0, in_panel, blocked, raw_x, raw_y);
     const auto sample = s_touch_queue.Sample(count != 0, in_panel,
                                            std::clamp(lx, 0, plus_hal::kLogicalWidth - 1),
                                            std::clamp(ly, 0, plus_hal::kLogicalHeight - 1),
@@ -345,12 +362,15 @@ bool ReadSleepKey(bool* down) {
     __builtin_unreachable();
 }
 
+// OWUI Ink: Helligkeit/Wärme aus der App (SetFrontlightLevel); Start wie bisher mit der kleinsten Stufe.
+std::atomic<uint32_t> s_fl_cool_duty{kFrontlightDimDuty}, s_fl_warm_duty{0};
+
 bool SetFrontlight(bool visible) {
     if (!s_frontlight_ready) return false;
     esp_err_t err = ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0,
-                                 visible ? kFrontlightDimDuty : 0);
+                                 visible ? s_fl_cool_duty.load() : 0);
     if (err == ESP_OK) err = ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
-    if (err == ESP_OK) err = ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
+    if (err == ESP_OK) err = ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, visible ? s_fl_warm_duty.load() : 0);
     if (err == ESP_OK) err = ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
     if (err != ESP_OK) {
         // Fail dark. Keep the LEDC matrix attached so a later wake can retry.
@@ -948,6 +968,41 @@ bool ReadPointer(int* x, int* y) {
     *x = s_pointer_x; *y = s_pointer_y;
     portEXIT_CRITICAL(&s_touch_mux);
     return pressed;
+}
+
+bool PollEdgeTouch(int* x, int* y) {
+    if (!x || !y) return false;
+    bool got = false;
+    portENTER_CRITICAL(&s_touch_mux);
+    if (s_edge_size) {
+        *x = s_edge_ring[s_edge_head].x;
+        *y = s_edge_ring[s_edge_head].y;
+        s_edge_head = (s_edge_head + 1) % 8;
+        --s_edge_size;
+        got = true;
+    }
+    portEXIT_CRITICAL(&s_touch_mux);
+    if (got) ESP_LOGI(kTag, "edge touch raw x=%d y=%d", *x, *y);
+    return got;
+}
+
+bool SetFrontlightLevel(int level, int warmth) {
+    level = level < 0 ? 0 : level > 100 ? 100 : level;
+    warmth = warmth < 0 ? 0 : warmth > 100 ? 100 : warmth;
+    // Formel des Herstellers (frontlight.cc): höchstens 20 % Duty, Wärme mischt beide Kanäle
+    uint32_t duty = 1023u * uint32_t(level) * 20u / 10000u;
+    if (level > 0 && duty < kFrontlightDimDuty) duty = kFrontlightDimDuty;
+    const uint32_t cool_mix = std::min<uint32_t>(100, 2u * uint32_t(100 - warmth));
+    const uint32_t warm_mix = std::min<uint32_t>(100, 2u * uint32_t(warmth));
+    uint32_t cool = duty * cool_mix / 100, warm = duty * warm_mix / 100;
+    if (level > 0 && cool == 0 && warm == 0) cool = kFrontlightDimDuty;
+    s_fl_cool_duty.store(cool);
+    s_fl_warm_duty.store(warm);
+    // Nur sofort anwenden, wenn das Licht gerade sichtbar sein soll (nicht in Bereitschaft, Sperre, Flash-Pause)
+    if (!s_ready.load() || s_powered_down.load() || s_pause_requested.load() || s_standby.load() ||
+        ScreenInputBlocked())
+        return true;
+    return SetFrontlight(true);
 }
 
 void Pulse() {

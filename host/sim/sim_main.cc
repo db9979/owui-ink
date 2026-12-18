@@ -69,6 +69,13 @@ void Pump(int ms = 50) {
     lv_refr_now(nullptr);
 }
 
+template <typename... A>
+std::string Fmt(const char* f, A... a) {
+    char buf[256];
+    std::snprintf(buf, sizeof buf, f, a...);
+    return buf;
+}
+
 void Tap(int x, int y) {
     g_touch = {true, x, y};
     Pump(60);
@@ -417,7 +424,7 @@ int main(int argc, char** argv) {
         Shot("18_touch_gesendet", "Gesendet");
         auto* chat = s.f.http.Find("/api/chat/completions");
         std::printf("Touch-Test: %s\n", chat && chat->req.body.find("\"test\"") != std::string::npos ? "OK" : "FEHLER");
-        if ((!chat || chat->req.body.find("\"test\"") == std::string::npos) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!chat || chat->req.body.find("\"test\"") == std::string::npos)) return 1;
     }
     {
         // Verlauf: Liste, Chat öffnen, weiterführen; Werkzeug läuft
@@ -438,12 +445,12 @@ int main(int argc, char** argv) {
         Shot("20_chat_geoeffnet", "Alten Chat geöffnet – weiterreden");
         // In der Weboberfläche weitergeführt: „Aktualisieren“ holt den Stand, Antwort läuft dort noch
         Pump(200);
-        bool refresh_tap = TapText("Aktualisieren");
+        bool refresh_tap = TapText(Tr(StrId::ChatRefresh));
         if (auto* r = s.f.http.Find("/api/v1/chats/c1"))
             s.f.http.Respond(r->id, 200, "application/json", {R"({"id":"c1","title":"Frauenkirche Dresden","chat":{"models":["ink-assistant"],"history":{"currentId":"a2","messages":{"u1":{"id":"u1","parentId":null,"role":"user","content":"Wann wurde die Frauenkirche wieder aufgebaut?"},"a1":{"id":"a1","parentId":"u1","role":"assistant","content":"Der **Wiederaufbau** dauerte von 1994 bis 2005. Geweiht wurde sie am 30. Oktober 2005.","done":true},"u2":{"id":"u2","parentId":"a1","role":"user","content":"Wie hoch ist die Kuppel?"},"a2":{"id":"a2","parentId":"u2","role":"assistant","content":"Die steinerne Kuppel ist rund 91 Meter hoch und","done":false}}}}})"});
         Shot("20b_chat_nachgeladen", "In OpenWebUI weitergeführt – nachgeladen, Antwort läuft dort noch");
         std::printf("Nachladen-Test: %s\n", refresh_tap && s.app->messages().size() == 4 && s.app->remote_running() ? "OK" : "FEHLER");
-        if ((!refresh_tap || s.app->messages().size() != 4) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!refresh_tap || s.app->messages().size() != 4)) return 1;
         s.app->SubmitText("Wer hat das bezahlt?");
         if (auto* c = s.f.http.Find("/api/chat/completions")) {
             PendingRequest r = *c;
@@ -452,7 +459,7 @@ int main(int argc, char** argv) {
             Shot("21_werkzeug", "Assistent nutzt ein Werkzeug (Rohtext verborgen)");
         }
         std::printf("Verlauf-Test: %s\n", s.app->chat_id() == "c1" ? "OK" : "FEHLER");
-        if ((s.app->chat_id() != "c1") && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((s.app->chat_id() != "c1")) return 1;
     }
     {
         // Zweige: in OpenWebUI neu erzeugte Antwort – „‹ Antwort 2 / 2 ›“ blättert zur ersten
@@ -516,7 +523,7 @@ int main(int argc, char** argv) {
             Shot("20f_langer_chat", "Langer Chat (160 Nachrichten), zurückgeblättert");
             for (int i = 0; i < 80; ++i) { s.ui->OnKey(ui::Key::Prev, true); s.ui->OnKey(ui::Key::Prev, false); }
             Pump(50);
-            bool older = TapText("Ältere Nachrichten zeigen (120)");
+            bool older = TapText(Fmt(Tr(StrId::OlderMessages), 120).c_str());
             Pump(100);
             int objs2 = count(lv_screen_active());
             std::printf("  nach „Ältere Nachrichten“: %d Objekte\n", objs2);
@@ -525,7 +532,7 @@ int main(int argc, char** argv) {
             Shot("20g_aeltere_nachrichten", "Langer Chat: ältere Nachrichten nachgeladen");
         }
         std::printf("Zweig-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         Session s(disp, UiLang::De);
@@ -544,7 +551,7 @@ int main(int argc, char** argv) {
         Shot("25_bild_vollbild", "Bild im Vollbild");
         Tap(W / 2, 600);
         std::printf("Bild-Test: %s\n", img && auth ? "OK" : "FEHLER");
-        if ((!img || !auth) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!img || !auth)) return 1;
     }
     {
         Session s(disp, UiLang::De);
@@ -558,7 +565,7 @@ int main(int argc, char** argv) {
         if (img) s.f.http.Respond(img->id, 200, "image/webp", {std::string("RIFF\x10\0\0\0WEBPVP8 abcdefgh", 24)});
         Shot("27_bild_format", "Nicht unterstütztes Format");
         std::printf("Datenspar-Test: %s\n", none && nokey ? "OK" : "FEHLER");
-        if ((!none || !nokey) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!none || !nokey)) return 1;
     }
     {
         // Meeting: aufnehmen, laufend transkribieren, zusammenfassen
@@ -623,7 +630,7 @@ int main(int argc, char** argv) {
         Shot("32_galerie", "Bildergalerie eines Werkzeugs (Kiwix)");
         bool ok = s.app->messages().back().images.size() == 4 && s.app->images_ready() >= 3;
         std::printf("Galerie-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Einstellungen, Schnelleinstellungen, Tasten, Licht, Standby, Ausschalten
@@ -682,7 +689,7 @@ int main(int argc, char** argv) {
         big.font = 1;
         s.ui->SetSettings(big);
         std::printf("Einstellungs-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Wortvorschläge über der Tastatur und Quellen-Seite
@@ -730,7 +737,7 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Home, false);
         expect(s.ui->screen() == ui::Screen::Conversation, "HOME zurück ins Gespräch");
         std::printf("Wortvorschlag-/Quellen-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Verlauf: angepinnte oben, Aktionen je Chat, Löschen mit Rückfrage, Suche
@@ -775,7 +782,7 @@ int main(int argc, char** argv) {
         Tap(W - 32 - 105, 56 + 96 + 55);  // „Alle Chats“
         expect(s.app->chat_query().empty(), "Suche zurückgesetzt");
         std::printf("Chat-Verlauf-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Englische Oberfläche: neue Bildschirme durchsehen (Längen, Umbrüche)
@@ -868,7 +875,7 @@ int main(int argc, char** argv) {
         expect(s.ui->page() == 3, "weiter auf Seite 3");
         Shot("70_lesemodus_weiter", "Wieder geöffnet: weiter auf Seite 3");
         std::printf("Lesemodus-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Notizen: Liste, lesen, bearbeiten, „Notiz: …“ gesprochen, ohne Netz gemerkt
@@ -935,7 +942,7 @@ int main(int argc, char** argv) {
         s.ui->Show(ui::Screen::Notes);
         Shot("76_notizen_offline", "Ohne Netz: Notiz wartet auf Übertragung");
         std::printf("Notizen-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Bücher aus dem Hub, Kapitel lesen, ins nächste Kapitel blättern, Inhaltsverzeichnis
@@ -1040,7 +1047,7 @@ int main(int argc, char** argv) {
         Pump(100);
         Shot("81z_start_weiter", "Start: Weiter im letzten Chat, Weiterlesen, letzte Chats");
         expect(s.ui->page_count() == 1, "Start passt auf eine Seite");
-        expect(TapText("Weiterlesen: Effi Briest"), "Zeile „Weiterlesen“");
+        expect(TapText((std::string(Tr(StrId::StartKeepReading)) + "Effi Briest").c_str()), "Zeile „Weiterlesen“");
         expect(s.ui->screen() == ui::Screen::Reader && s.app->chapter().index == 1, "Weiterlesen öffnet Kapitel 2");
         if (auto* r = s.f.http.Find("/api/books/effi/chapter/1")) s.f.http.Respond(r->id, 200, "text/markdown", {"# Zweites Kapitel\n\nEffi kam erst.\n"});
         s.ui->OnKey(ui::Key::Home, true);
@@ -1051,7 +1058,7 @@ int main(int argc, char** argv) {
         s.ui->OnKey(ui::Key::Power, false);
         expect(s.ui->screen() == ui::Screen::Sleep, "POWER kurz: Standby");
         Shot("81y_standby_weiter", "Standby: du liest Effi Briest, zuletzt Frauenkirche Dresden");
-        expect(TapText("Zuletzt: Frauenkirche Dresden"), "Zeile „Zuletzt“ im Standby");
+        expect(TapText(Fmt(Tr(StrId::SleepLastChat), "Frauenkirche Dresden").c_str()), "Zeile „Zuletzt“ im Standby");
         expect(s.ui->screen() != ui::Screen::Sleep && s.f.http.Find("/api/v1/chats/c1") != nullptr, "weckt und öffnet den Chat");
         if (auto* r = s.f.http.Find("/api/v1/chats/c1")) s.f.http.Respond(r->id, 404, "application/json", {"{}"});
         s.app->DismissError();
@@ -1222,7 +1229,7 @@ int main(int argc, char** argv) {
         Tap(W - 100, 56 + 48);
         expect(s.ui->screen() == ui::Screen::Library, "Schließen im Ordner bleibt in der Bibliothek (eine Ebene hoch)");
         std::printf("Bücher-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Foto vom Handy: erscheint am Gerät, Frage geht mit Bild an das Modell
@@ -1253,7 +1260,7 @@ int main(int argc, char** argv) {
         expect(!s.app->photo().has_value(), "Foto danach verworfen");
         Shot("84_foto_antwort", "Antwort zum Foto, Foto über der Frage");
         std::printf("Foto-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Ersteinrichtung: Einrichtungsseite am Handy, Fortschritt am Gerät
@@ -1306,7 +1313,7 @@ int main(int argc, char** argv) {
                "Code am Gerät sichtbar");
         Shot("87b_einrichtung_konto_code", "Einrichtung über Konten: Code fürs Hub");
         std::printf("Einrichtungs-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         Session s(disp, UiLang::De, true, /*hub=*/true);
@@ -1349,7 +1356,7 @@ int main(int argc, char** argv) {
         s.f.sys.now += 1000; s.app->Tick(s.f.sys.now);
         expect(s.app->state() == ConvState::Transcribing, "Sprechpause beendet die Aufnahme");
         std::printf("Tastatur/Freihand-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Werkstatt: Auftrag vom Gerät an den lokalen Coding-Agenten, live mitlesen, Vorschau, Übernehmen
@@ -1367,7 +1374,7 @@ int main(int argc, char** argv) {
         s.ui->Show(ui::Screen::Conversation);
         Pump(100);
         Shot("90b_start_werkstatt", "Startbildschirm: Kachel Werkstatt mit Zähler");
-        expect(TapText("Werkstatt"), "Kachel „Werkstatt“");
+        expect(TapText(Tr(StrId::Workshop)), "Kachel „Werkstatt“");
         expect(s.ui->screen() == ui::Screen::Workshop, "Kachel öffnet die Werkstatt");
         s.ui->Show(ui::Screen::Settings);
         s.ui->Show(ui::Screen::Workshop);
@@ -1378,7 +1385,7 @@ int main(int argc, char** argv) {
             {"id":"2","title":"Akku-Anzeige in Prozent","state":"fehlgeschlagen","detail":"Prüfung wasm fehlgeschlagen"},
             {"id":"1","title":"Tippfehler in der Hilfe","state":"verworfen"}],"preview":"3"})J"});
         Shot("91_werkstatt", "Werkstatt: Aufträge an den lokalen Coding-Agenten");
-        expect(TapText("+  Neuer Auftrag"), "Knopf „+ Neuer Auftrag“");
+        expect(TapText(("+  " + std::string(Tr(StrId::WsNewTask))).c_str()), "Knopf „+ Neuer Auftrag“");
         expect(s.ui->screen() == ui::Screen::Keyboard, "Neuer Auftrag öffnet die Tastatur");
         s.ui->SetKeyboardText("Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“");
         Shot("92_werkstatt_auftrag", "Auftrag tippen oder diktieren");
@@ -1404,16 +1411,16 @@ int main(int argc, char** argv) {
             "actions":["accept","message","discard"]})J"});
         expect(s.app->workshop_task() && s.app->workshop_task()->state == "bereit", "Aufgabe bereit");
         Shot("94_werkstatt_bereit", "Bereit: Zusammenfassung, Dateien, Prüfungen, Übernehmen");
-        expect(TapText("Übernehmen"), "Knopf „Übernehmen“");  // erster Tipp
+        expect(TapText(Tr(StrId::WsAccept)), "Knopf „Übernehmen“");  // erster Tipp
         expect(s.f.http.CountPath("/accept") == 0, "erster Tipp übernimmt noch nicht");
         Shot("95_werkstatt_uebernehmen", "Übernehmen: zweiter Tipp bestätigt");
-        expect(TapText("Nochmal tippen: übernehmen"), "zweiter Tipp bestätigt");
+        expect(TapText(Tr(StrId::WsAcceptConfirm)), "zweiter Tipp bestätigt");
         expect(s.f.http.Find("/api/werkstatt/tasks/4/accept") != nullptr, "zweiter Tipp übernimmt");
         if (auto* a = s.f.http.Find("/api/werkstatt/tasks/4/accept")) s.f.http.Respond(a->id, 200, "application/json", {R"J({"id":"4",
             "title":"Ändere den Hinweis „Halten zum Sprechen“ in „Gedrückt halten“","state":"übernimmt","detail":"Übernehmen nach main",
             "preview":true,"log":["Version 0.14.4"],"actions":[]})J"});
         Pump(4000);  // Hinweis „Wird übernommen“ ausblenden lassen
-        expect(TapText("Vorschau"), "Knopf „Vorschau“");
+        expect(TapText(Tr(StrId::WsPreview)), "Knopf „Vorschau“");
         Shot("96_werkstatt_vorschau", "Vorschau: QR-Code zum virtuellen Gerät im Hub");
 
         // Planmodus: erst ein Plan, geändert wird erst nach „Umsetzen“
@@ -1422,7 +1429,7 @@ int main(int argc, char** argv) {
         if (auto* l2 = s.f.http.Find("/api/werkstatt/tasks?limit=30")) s.f.http.Respond(l2->id, 200, "application/json", {R"J({"tasks":[
             {"id":"4","title":"Ändere den Hinweis „Halten zum Sprechen“","state":"übernommen","detail":"Version 0.14.4"}],"preview":"4"})J"});
         Pump(200);
-        expect(TapText("?  Erst planen"), "Knopf „Erst planen“");
+        expect(TapText(("?  " + std::string(Tr(StrId::WsNewPlan))).c_str()), "Knopf „Erst planen“");
         expect(s.ui->screen() == ui::Screen::Keyboard, "Erst planen öffnet die Tastatur");
         s.ui->SetKeyboardText("Akku-Anzeige zusätzlich in Prozent");
         s.ui->KeyboardSubmit();
@@ -1435,11 +1442,11 @@ int main(int argc, char** argv) {
             "Änderungen aus dem Planen verworfen (im Planmodus wird nichts geändert)"],"actions":["approve","message","discard"]})J"});
         expect(s.app->workshop_task() && s.app->workshop_task()->state == "geplant", "Plan bereit");
         Shot("96b_werkstatt_plan", "Planmodus: Plan lesen, umsetzen oder ändern");
-        expect(TapText("Umsetzen"), "Knopf „Umsetzen“");
+        expect(TapText(Tr(StrId::WsApprove)), "Knopf „Umsetzen“");
         expect(s.f.http.Find("/api/werkstatt/tasks/5/approve") != nullptr, "Umsetzen gibt den Plan frei");
         if (auto* a = s.f.http.Find("/api/werkstatt/tasks/5/approve")) s.f.http.Respond(a->id, 409, "application/json", {R"J({"detail":"x"})J"});
         std::printf("Werkstatt-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Mitteilungen aus OpenWebUI: Morgen-Briefing, Kanalnachricht, Posteingang (über den Hub)
@@ -1525,7 +1532,7 @@ int main(int argc, char** argv) {
         Pump(100);
         Shot("97e_hinweis_neu", "Neue Mitteilung im Wachbetrieb: Hinweis und Zähler auf der Kachel");
         std::printf("Mitteilungs-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Offline: Buch für offline laden, ohne Netz lesen, gespeicherte Chat-Liste
@@ -1589,7 +1596,7 @@ int main(int argc, char** argv) {
         expect(s.app->chats().size() == 2 && s.app->chats_offline() > 0 && !s.app->error(), "Chat-Liste aus dem Speicher");
         Shot("98d_chats_offline", "Ohne Netz: gespeicherte Chat-Liste");
         std::printf("Offline-Test: %s\n", ok ? "OK" : "FEHLER");
-        if ((!ok) && !getenv("OWUI_SIM_LANG_EN")) return 1;
+        if ((!ok)) return 1;
     }
     {
         // Erinnerungen: „Erinnere mich …“, nächste auf dem Start, Liste, fällige Karte (Später / Erledigt)
@@ -1629,6 +1636,48 @@ int main(int argc, char** argv) {
         Pump(50);
         expect(s.app->reminders().items().size() == 1 && s.app->due_reminder() == nullptr, "erledigt");
         std::printf("Erinnerungs-Test: %s\n", ok ? "OK" : "FEHLER");
+        if (!ok) return 1;
+    }
+    {
+        // Diagnose: Audio testen (Ton, Mikrofon mit Pegel) und Rahmentasten messen
+        Session s(disp, UiLang::De, true, true);
+        bool ok = true;
+        auto expect = [&ok](bool c, const char* what) { if (!c) { ok = false; std::printf("  Prüfung fehlgeschlagen: %s\n", what); } };
+        s.ui->Show(ui::Screen::Settings);
+        Pump(30);
+        expect(TapText(Tr(StrId::AudioTitle)), "Zeile „Audio testen“");
+        Pump(30);
+        expect(s.ui->screen() == ui::Screen::AudioTest, "Audio-Test offen");
+        size_t played = s.f.out.played.size();
+        expect(TapText(Tr(StrId::AudioPlayTone)), "Knopf „Ton abspielen“");
+        Pump(30);
+        expect(s.f.out.played.size() == played + 1, "Ton abgespielt");
+        s.f.out.FinishAll();
+        Pump(30);  // Ende des Tons baut den Bildschirm neu
+        s.f.in.level = 0.35f;
+        s.f.in.seconds_x10 = 30;
+        expect(TapText(Tr(StrId::AudioTestMic)), "Knopf „Mikrofon testen“");
+        Pump(30);
+        expect(s.app->audio_test().recording, "nimmt auf");
+        Shot("99c_audiotest_aufnahme", "Audio testen: Aufnahme mit Pegel");
+        s.f.sys.now += AppController::kAudioTestMs + 100;
+        Pump(30);
+        expect(!s.app->audio_test().recording && s.f.out.played.size() == played + 2, "Aufnahme abgespielt");
+        Shot("99d_audiotest_ergebnis", "Audio testen: Ergebnis");
+        s.f.out.FinishAll();
+        s.ui->OnEdgeTouch(96, 1608);
+        s.ui->OnEdgeTouch(342, 1611);
+        s.ui->OnEdgeTouch(590, 1606);
+        s.ui->Show(ui::Screen::EdgeKeys);
+        Pump(30);
+        expect(s.ui->screen() == ui::Screen::EdgeKeys, "Messung offen");
+        lv_point_t p{};
+        expect(FindTextPos(lv_screen_active(), "x 342   y 1611", p), "Messpunkt sichtbar");
+        Shot("99e_rahmentasten", "Rahmentasten messen");
+        expect(TapText(Tr(StrId::EdgeClear)), "Knopf „Liste leeren“");
+        Pump(30);
+        expect(s.app->edge_touches().empty(), "Liste geleert");
+        std::printf("Diagnose-Test: %s\n", ok ? "OK" : "FEHLER");
         if (!ok) return 1;
     }
     {

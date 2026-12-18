@@ -116,6 +116,18 @@ std::string DeviceReportJson(std::string_view version, const DeviceSettings& s, 
         Esc(out, st.chat);
         out += ",\"book\":";
         Esc(out, st.book);
+        if (!st.audio.empty()) {
+            out += ",\"audio\":";
+            Esc(out, st.audio);
+        }
+        if (!st.edge_touches.empty()) {
+            out += ",\"edge_touches\":[";
+            for (size_t i = 0; i < st.edge_touches.size(); ++i) {
+                if (i) out += ',';
+                out += '[' + std::to_string(st.edge_touches[i].first) + ',' + std::to_string(st.edge_touches[i].second) + ']';
+            }
+            out += ']';
+        }
         out += ",\"update\":{";
         bool any = false;
         for (auto [k, v] : {std::pair<const char*, const std::string*>{"offer", &st.update_offer},

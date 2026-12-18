@@ -9,6 +9,11 @@ set(OWUI_CORE_SRCS
     src/net_policy.cc
     src/app_controller.cc
     src/app_meeting.cc
+    src/app_diag.cc
+    src/app_notes.cc
+    src/app_books.cc
+    src/app_reminders.cc
+    src/app_images.cc
     src/markdown_blocks.cc
     src/eink_refresh.cc
     src/stream_filter.cc

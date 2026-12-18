@@ -802,6 +802,15 @@ def _clean_status(raw) -> dict:
             u["reason"] = "".join(c for c in reason[:160] if c.isprintable())
         if u:
             out["update"] = u
+    if raw.get("audio") in ("ready", "starting", "failed"):   # Zustand des Audio-Chips
+        out["audio"] = raw["audio"]
+    edges = raw.get("edge_touches")
+    if isinstance(edges, list):   # Rahmentasten messen: Rohpunkte außerhalb des Bildschirms
+        pts = [[int(p[0]), int(p[1])] for p in edges[-10:]
+               if isinstance(p, list) and len(p) == 2
+               and all(isinstance(v, int) and not isinstance(v, bool) and -5000 <= v <= 5000 for v in p)]
+        if pts:
+            out["edge_touches"] = pts
     return out
 
 

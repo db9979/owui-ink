@@ -1,5 +1,6 @@
 // Abläufe des AppControllers gegen eine nachgebaute Plattform.
 #include "owui/app_controller.h"
+#include "owui/hub_sync.h"
 
 #include "../fakes/fake_platform.h"
 #include "check.h"
@@ -1198,6 +1199,61 @@ static void TestAudiobook() {
     CHECK(Contains(app.TakeNotice(), "Netz"));
 }
 
+static void TestAudioDiag() {
+    FakePlatform f;
+    AppController app(f.platform, Cfg());
+    // Testton: gültiges WAV (16 kHz mono, 0,6 s) landet in der Wiedergabe
+    std::string wav = AppController::ToneWav(440, 600);
+    CHECK_EQ(wav.size(), size_t(44 + 9600 * 2));
+    CHECK(wav.compare(0, 4, "RIFF") == 0 && wav.compare(8, 8, "WAVEfmt ") == 0 && wav.compare(36, 4, "data") == 0);
+    CHECK(app.AudioTestTone());
+    CHECK_EQ(f.out.played.size(), size_t(1));
+    CHECK(app.audio_test().playing);
+    f.out.FinishAll();
+    app.Tick(f.sys.now);
+    CHECK(!app.audio_test().playing);
+    // Mikrofon: 3 s aufnehmen, Pegel merken, danach abspielen und Ergebnis melden
+    f.in.level = 0.2f;
+    f.in.seconds_x10 = 30;
+    CHECK(app.AudioTestRecord());
+    CHECK(f.in.recording && app.audio_test().recording);
+    f.sys.now += 1000;
+    app.Tick(f.sys.now);
+    CHECK(app.audio_test().recording && app.audio_test().peak > 0.19f);
+    f.sys.now += AppController::kAudioTestMs;
+    app.Tick(f.sys.now);
+    CHECK(!f.in.recording && !app.audio_test().recording && app.audio_test().done);
+    CHECK_EQ(f.out.played.size(), size_t(2));  // Aufnahme wird abgespielt
+    CHECK(app.audio_test().seconds > 2.9 && app.audio_test().seconds < 3.1);
+    std::string n = app.TakeNotice();
+    CHECK(Contains(n, "3,0 s") && Contains(n, "20 %"));
+    // Ohne Ton vom Mikrofon: Hinweis
+    f.out.FinishAll();
+    f.in.level = 0;
+    CHECK(app.AudioTestRecord());
+    f.sys.now += AppController::kAudioTestMs;
+    app.Tick(f.sys.now);
+    CHECK_EQ(app.TakeNotice(), std::string(Tr(StrId::AudioSilent)));
+    // Audio-Chip ausgefallen: kein Test, Hinweis
+    f.out.FinishAll();
+    f.out.status = AudioStatus::Failed;
+    CHECK(!app.AudioTestTone());
+    CHECK(Contains(app.TakeNotice(), Tr(StrId::AudioFailed)));
+    // Rahmentasten: höchstens 10, neueste zuletzt; gehen in den Hub-Bericht
+    for (int i = 0; i < 12; ++i) app.AddEdgeTouch(i, 1600 + i);
+    CHECK_EQ(app.edge_touches().size(), size_t(10));
+    CHECK(app.edge_touches().front().first == 2 && app.edge_touches().back().second == 1611);
+    ReportStatus st;
+    st.audio = "failed";
+    st.edge_touches = app.edge_touches();
+    DeviceSettings ds;
+    WordSuggest words;
+    std::string rep = DeviceReportJson("0.37.0", ds, words, {}, &st);
+    CHECK(Contains(rep, "\"audio\":\"failed\"") && Contains(rep, "\"edge_touches\":[[2,1602]") && Contains(rep, "[11,1611]]"));
+    app.ClearEdgeTouches();
+    CHECK(app.edge_touches().empty());
+}
+
 static void TestLookup() {
     FakePlatform f;
     AppController app(f.platform, Cfg());
@@ -1609,6 +1665,7 @@ int main() {
     TestReminders();
     TestLookup();
     TestAudiobook();
+    TestAudioDiag();
     TestInbox();
     TestDictation();
     TestModelsAndHeaders();

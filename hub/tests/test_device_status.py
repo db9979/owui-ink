@@ -61,6 +61,21 @@ class DeviceStatusTest(unittest.TestCase):
             "version": "0.36.0", "settings": {}, "words": [], "status": {"update": {}}})
         self.assertNotIn("update", self.c.get("/api/device/report", headers=H).json()["status"])
 
+    def test_audio_and_edge_touches(self):
+        edges = [[i, 1600 + i] for i in range(12)] + [["x", 1], [1, True], [1, 2, 3], [9999, 1]]
+        self.c.post("/api/device/report", headers=H, json={
+            "version": "0.37.0", "settings": {}, "words": [],
+            "status": {"audio": "failed", "edge_touches": edges}})
+        st = self.c.get("/api/device/report", headers=H).json()["status"]
+        self.assertEqual(st["audio"], "failed")
+        # nur die letzten 10 Einträge zählen, ungültige fallen weg
+        self.assertEqual(st["edge_touches"], [[6, 1606], [7, 1607], [8, 1608], [9, 1609], [10, 1610], [11, 1611]])
+        self.c.post("/api/device/report", headers=H, json={
+            "version": "0.37.0", "settings": {}, "words": [], "status": {"audio": "<b>", "edge_touches": "x"}})
+        st = self.c.get("/api/device/report", headers=H).json()["status"]
+        self.assertNotIn("audio", st)
+        self.assertNotIn("edge_touches", st)
+
     def test_start_settings_limited(self):
         r = self.c.put("/api/device/settings", headers=H, json={"start_recent": 9, "start_tiles": 99})
         self.assertEqual(r.status_code, 200, r.text)

@@ -94,7 +94,9 @@ private:
 
 class WebAudioOut : public AudioOut {
 public:
+    int enqueued = 0;  // Tests: wie viele Clips abgespielt werden sollten
     void Enqueue(std::string mp3) override {
+        ++enqueued;
         js_audio_enqueue(reinterpret_cast<const uint8_t*>(mp3.data()), mp3.size());
     }
     void Stop() override { js_audio_stop(); }
@@ -407,6 +409,12 @@ EMSCRIPTEN_KEEPALIVE int owui_open_reader() { return g_ui && g_ui->OpenReader() 
 EMSCRIPTEN_KEEPALIVE int owui_open_sources() { return g_ui && g_ui->OpenSources() ? 1 : 0; }
 
 EMSCRIPTEN_KEEPALIVE void owui_advance_clock(int seconds) { g_clock_offset += seconds; }
+// Tests: Berührung am Rahmen (Rohwerte), Audio-Test (0 = Ton, 1 = Mikrofon)
+EMSCRIPTEN_KEEPALIVE void owui_edge_touch(int x, int y) { if (g_ui) g_ui->OnEdgeTouch(x, y); }
+EMSCRIPTEN_KEEPALIVE int owui_audio_test(int kind) {
+    if (!g_app) return 0;
+    return (kind == 0 ? g_app->AudioTestTone() : g_app->AudioTestRecord()) ? 1 : 0;
+}
 
 // Zustand als JSON (Messwerte-Leiste und Playwright-Tests)
 EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
@@ -457,6 +465,10 @@ EMSCRIPTEN_KEEPALIVE const char* owui_state_json() {
     out += ",\"reminders\":{\"items\":" + std::to_string(g_app->reminders().items().size()) + ",\"due\":";
     Esc(out, g_app->due_reminder() ? g_app->due_reminder()->text : "");
     out += "}";
+    out += ",\"audio\":{\"enqueued\":" + std::to_string(g_out.enqueued) + ",\"playing\":" +
+           (g_app->audio_test().playing ? "true" : "false") + ",\"recording\":" +
+           (g_app->audio_test().recording ? "true" : "false") + "}";
+    out += ",\"edge_touches\":" + std::to_string(g_app->edge_touches().size());
     out += ",\"books\":" + std::to_string(g_app->books().size());
     out += ",\"chapter\":" + std::to_string(g_app->chapter().index) + ",\"chapter_chars\":" +
            std::to_string(g_app->chapter().text.size());

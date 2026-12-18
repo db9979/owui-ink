@@ -41,12 +41,18 @@ public:
     void Stop() override;
     bool Busy() const override { return pending_.load() > 0; }
     size_t Pending() const override { return pending_.load(); }
+    AudioStatus Status() const override;
     void SetVolume(int percent) { volume_ = percent; }
 
 private:
     static void Task(void* self);
     void Run();
     void PlayOne(const std::string& mp3, uint32_t gen);
+    void PlayWav(const std::string& wav, uint32_t gen);
+    // Mono-Block (Abtastrate hz) auf 16 kHz umrechnen und ausgeben; false = abgebrochen/Fehler
+    bool Emit(const int16_t* mono, int samples, int hz, uint32_t gen);
+    double rs_pos_ = 0;   // Leseposition der Umrechnung (Quellabtastwerte)
+    int16_t rs_prev_ = 0;  // letzter Wert des vorigen Blocks
     std::mutex mu_;
     std::deque<std::string> queue_;
     std::atomic<size_t> pending_{0};

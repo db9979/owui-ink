@@ -93,6 +93,8 @@ void Ui::Show(Screen s) {
 
 void Ui::Relayout() { impl_->Build(); }
 
+void Ui::OnEdgeTouch(int x, int y) { impl_->app.AddEdgeTouch(x, y); }
+
 void Ui::SetDeviceStatus(const DeviceStatus& s) {
     bool dock_changed = s.docked != impl_->dev.docked;
     bool setup_changed = s.setup_note != impl_->dev.setup_note || s.setup_failed != impl_->dev.setup_failed;
@@ -507,6 +509,8 @@ void Ui::Impl::Build() {
         case Screen::Workshop: BuildWorkshop(); break;
         case Screen::Inbox: BuildInbox(); break;
         case Screen::Reminders: BuildReminders(); break;
+        case Screen::AudioTest: BuildAudioTest(); break;
+        case Screen::EdgeKeys: BuildEdgeKeys(); break;
     }
     if (app.lookup().open) {  // Wörterbuch-Fenster gehört zum Reader
         if (screen == Screen::Reader) ShowLookup();
@@ -524,6 +528,7 @@ void Ui::Impl::Apply(uint32_t dirty) {
     hint = streaming ? RefreshMode::Fast : RefreshMode::Quality;
     InboxChanged(dirty);  // Hinweis, Zähler, Standby-Bild (auch im Dock)
     RemindersChanged(dirty);
+    DiagChanged(dirty);
     if (dirty & kDirtyLookup) ShowLookup();
     AudiobookChanged(dirty);
     if (screen == Screen::Dock) {

@@ -277,6 +277,9 @@ struct Ui::Impl {
     void Rebuild();  // gleiche Seite neu, Blätterstand bleibt
     void BuildSettings();
     void BuildKeys();
+    void BuildAudioTest();
+    void BuildEdgeKeys();
+    void DiagChanged(uint32_t dirty);
     void BuildSleep();
     void BuildPowerMenu();
 

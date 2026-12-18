@@ -15,8 +15,9 @@ jobs:
           ctest --test-dir build/host --output-on-failure
       - name: Simulator – alle Bildschirme als PNG
         run: |
-          mkdir -p build/shots
+          mkdir -p build/shots build/shots_en
           ./build/host/owui_sim build/shots
+          OWUI_SIM_LANG_EN=1 ./build/host/owui_sim build/shots_en
       - uses: actions/upload-artifact@v4
         with:
           name: bildschirme

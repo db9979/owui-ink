@@ -107,10 +107,17 @@ allen Einstellungen.
 | Ton & Sprache | Lautstärke | 60 % |
 | | Antworten vorlesen | an |
 | | Sprache: Deutsch, English (Oberfläche, Spracherkennung und Antworten) | Deutsch |
+| | Audio testen: Zustand des Audio-Chips, Ton abspielen, Mikrofon testen (3 s Aufnahme mit Pegel, danach Wiedergabe) | – |
 | Assistent | Assistent wählen, Websuche | – |
 | Verbindung | Netzwerk, Datensparmodus (Automatisch = nur auf 4G, An, Aus) | Automatisch |
 | Gerät | Standby nach (nur Akku): nie, 2, 5, 15, 30 Min. | 5 Min. |
-| | Tastenbelegung, Einrichtung (QR-Code), Version, Neu starten, Ausschalten | – |
+| | Tastenbelegung, Rahmentasten messen, Einrichtung (QR-Code), Version, Neu starten, Ausschalten | – |
+
+Beleuchtung und Lichtfarbe wirken am Gerät direkt auf das Vorderlicht (kalt- und warmweiße LEDs, höchstens 20 %
+Leistung wie beim Hersteller).
+
+**Rahmentasten messen** zeigt die Koordinaten, die der Touch-Controller beim Drücken von HOME, ‹ und › am Rahmen meldet.
+Die letzten zehn Werte stehen auch auf der Geräteseite im Hub; sie werden für die spätere Tastenbelegung gebraucht.
 
 Licht und Standby: Jede Bedienung schaltet das Licht wieder ein und startet die Standby-Zeit neu. Während eine Antwort
 läuft oder ein Meeting aufnimmt, gehen weder Licht noch Gerät aus. Angedockt (USB-Strom) gibt es keinen Standby.

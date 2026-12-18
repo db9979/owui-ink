@@ -14,7 +14,8 @@
     "App/version-specific RTC wake marker; original source hashes remain provenance hashes",
     "V0.2 Chinese Noto UI and real notices, nonblocking state loop, user-activity idle sleep",
     "Shared Mono1/Gray4 asset contract checked in production Init and all poster paths",
-    "V0.3 protocol-based bridge; classified initialization failure UI preserves control errors separately from business storage"
+    "V0.3 protocol-based bridge; classified initialization failure UI preserves control errors separately from business storage",
+    "OWUI Ink 0.37: SetFrontlightLevel (brightness/warmth via manufacturer formula), edge-touch capture outside the panel (PollEdgeTouch)"
   ],
   "files": [
     {

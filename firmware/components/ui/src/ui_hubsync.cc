@@ -38,6 +38,8 @@ const char* ScreenName(Screen s) {
         case Screen::Workshop: return "workshop";
         case Screen::Inbox: return "inbox";
         case Screen::Reminders: return "reminders";
+        case Screen::AudioTest: return "audio_test";
+        case Screen::EdgeKeys: return "edge_keys";
     }
     return "?";
 }
@@ -58,6 +60,13 @@ ReportStatus Ui::Impl::CurrentStatus() const {
     st.queued = static_cast<int>(app.queued_questions().size());
     if (ota_offer) st.update_offer = ota_offer->version;
     FillUpdateStatus(st, OWUI_VERSION, app.platform().storage, ota_installing);
+    switch (app.audio_status()) {
+        case AudioStatus::Ready: st.audio = "ready"; break;
+        case AudioStatus::Starting: st.audio = "starting"; break;
+        case AudioStatus::Failed: st.audio = "failed"; break;
+        case AudioStatus::Unknown: break;
+    }
+    st.edge_touches = app.edge_touches();
     return st;
 }
 

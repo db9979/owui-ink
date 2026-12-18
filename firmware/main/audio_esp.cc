@@ -200,15 +200,54 @@ void EspAudioOut::Run() {
     }
 }
 
-void EspAudioOut::PlayOne(const std::string& mp3, uint32_t gen) {
+AudioStatus EspAudioOut::Status() const {
+    switch (bt_audio::GetState()) {
+        case bt_audio::State::Ready: return AudioStatus::Ready;
+        case bt_audio::State::Starting: return AudioStatus::Starting;
+        case bt_audio::State::Failed: return AudioStatus::Failed;
+        case bt_audio::State::Off: break;
+    }
+    return AudioStatus::Unknown;
+}
+
+bool EspAudioOut::Emit(const int16_t* mono, int samples, int hz, uint32_t gen) {
+    static int16_t out[MINIMP3_MAX_SAMPLES_PER_FRAME * 2];
+    if (samples <= 0 || hz <= 0) return true;
+    // linear auf 16 kHz (rs_prev_ = letzter Wert des vorigen Blocks)
+    const double step = double(hz) / kRate;
+    int n = 0;
+    while (rs_pos_ < samples && n < MINIMP3_MAX_SAMPLES_PER_FRAME * 2) {
+        int i = static_cast<int>(rs_pos_);
+        double f = rs_pos_ - i;
+        int a = i == 0 ? rs_prev_ : mono[i - 1];
+        int b = mono[i];
+        out[n++] = static_cast<int16_t>(a + (b - a) * f);
+        rs_pos_ += step;
+    }
+    rs_pos_ -= samples;
+    if (rs_pos_ < 0) rs_pos_ = 0;
+    rs_prev_ = mono[samples - 1];
+    for (int off = 0; off < n;) {
+        if (gen != gen_) return false;
+        int w = bt_audio::Write(out + off, std::min(n - off, 1024), volume_);
+        if (w <= 0) return false;
+        off += w;
+    }
+    return true;
+}
+
+void EspAudioOut::PlayOne(const std::string& data, uint32_t gen) {
+    rs_pos_ = 0;
+    rs_prev_ = 0;
+    if (data.size() > 44 && data.compare(0, 4, "RIFF") == 0 && data.compare(8, 4, "WAVE") == 0) {
+        PlayWav(data, gen);
+        return;
+    }
     static mp3dec_t dec;
     mp3dec_init(&dec);
     static int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
-    static int16_t out[MINIMP3_MAX_SAMPLES_PER_FRAME * 2];
-    const auto* p = reinterpret_cast<const uint8_t*>(mp3.data());
-    size_t left = mp3.size();
-    double pos = 0;  // Leseposition (Quellabtastwerte) für die Umrechnung auf 16 kHz
-    int16_t prev = 0;
+    const auto* p = reinterpret_cast<const uint8_t*>(data.data());
+    size_t left = data.size();
     while (left > 0 && gen == gen_) {
         mp3dec_frame_info_t info;
         int samples = mp3dec_decode_frame(&dec, p, static_cast<int>(left), pcm, &info);
@@ -216,28 +255,45 @@ void EspAudioOut::PlayOne(const std::string& mp3, uint32_t gen) {
         p += info.frame_bytes;
         left -= static_cast<size_t>(info.frame_bytes);
         if (samples <= 0 || info.hz <= 0) continue;
-        const int ch = info.channels > 1 ? 2 : 1;
-        // mono mischen
-        for (int i = 0; i < samples; ++i)
-            pcm[i] = ch == 2 ? static_cast<int16_t>((int(pcm[2 * i]) + pcm[2 * i + 1]) / 2) : pcm[i];
-        // linear auf 16 kHz (prev = letzter Wert des vorigen Blocks)
-        const double step = double(info.hz) / kRate;
+        if (info.channels > 1)  // mono mischen
+            for (int i = 0; i < samples; ++i) pcm[i] = static_cast<int16_t>((int(pcm[2 * i]) + pcm[2 * i + 1]) / 2);
+        if (!Emit(pcm, samples, info.hz, gen)) return;
+    }
+}
+
+// WAV (16 bit PCM, mono oder stereo): Chunks durchsuchen, in Blöcken ausgeben (Audio-Test)
+void EspAudioOut::PlayWav(const std::string& wav, uint32_t gen) {
+    auto u16 = [&](size_t o) { return uint32_t(uint8_t(wav[o])) | uint32_t(uint8_t(wav[o + 1])) << 8; };
+    auto u32 = [&](size_t o) { return u16(o) | u16(o + 2) << 16; };
+    int channels = 1, hz = kRate, bits = 16;
+    size_t pos = 12, data = 0, data_len = 0;
+    while (pos + 8 <= wav.size()) {
+        uint32_t len = u32(pos + 4);
+        if (wav.compare(pos, 4, "fmt ") == 0 && pos + 24 <= wav.size()) {
+            channels = static_cast<int>(u16(pos + 10));
+            hz = static_cast<int>(u32(pos + 12));
+            bits = static_cast<int>(u16(pos + 22));
+        } else if (wav.compare(pos, 4, "data") == 0) {
+            data = pos + 8;
+            data_len = std::min<size_t>(len, wav.size() - data);
+            break;
+        }
+        pos += 8 + len + (len & 1);
+    }
+    if (!data || bits != 16 || channels < 1 || channels > 2) {
+        ESP_LOGW(TAG, "WAV nicht abspielbar (%d bit, %d Kanäle)", bits, channels);
+        return;
+    }
+    static int16_t block[1024];
+    const size_t frame = size_t(channels) * 2;
+    for (size_t off = 0; off + frame <= data_len && gen == gen_;) {
         int n = 0;
-        while (pos < samples && n < MINIMP3_MAX_SAMPLES_PER_FRAME * 2) {
-            int i = static_cast<int>(pos);
-            double f = pos - i;
-            int a = i == 0 ? prev : pcm[i - 1];
-            int b = pcm[i];
-            out[n++] = static_cast<int16_t>(a + (b - a) * f);
-            pos += step;
+        for (; n < 1024 && off + frame <= data_len; ++n, off += frame) {
+            int v = static_cast<int16_t>(u16(data + off));
+            if (channels == 2) v = (v + static_cast<int16_t>(u16(data + off + 2))) / 2;
+            block[n] = static_cast<int16_t>(v);
         }
-        pos -= samples;
-        prev = pcm[samples - 1];
-        for (int off = 0; off < n && gen == gen_;) {
-            int w = bt_audio::Write(out + off, std::min(n - off, 1024), volume_);
-            if (w <= 0) return;
-            off += w;
-        }
+        if (!Emit(block, n, hz, gen)) return;
     }
 }
 

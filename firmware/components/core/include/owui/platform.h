@@ -44,16 +44,21 @@ public:
     virtual void Warm(const std::string& url) { (void)url; }
 };
 
+enum class AudioStatus { Unknown, Starting, Ready, Failed };
+
 class AudioOut {
 public:
     virtual ~AudioOut() = default;
-    // Hängt eine MP3-Datei (TTS eines Satzes) an die Wiedergabe-Warteschlange.
+    // Hängt eine MP3-Datei (TTS eines Satzes) an die Wiedergabe-Warteschlange. WAV (16 bit PCM) geht auch
+    // (Audio-Test).
     virtual void Enqueue(std::string mp3) = 0;
     virtual void Stop() = 0;  // sofort stumm, Warteschlange leeren
     virtual bool Busy() const = 0;
     // Clips, die noch nicht zu Ende gespielt sind (der laufende eingeschlossen). Für das Mitblättern beim
     // Vorlesen; ohne genaue Zahl: läuft etwas, gilt der zuletzt angehängte Clip als der laufende.
     virtual size_t Pending() const { return Busy() ? 1 : 0; }
+    // Zustand der Audio-Hardware (Gerät: BT-Audio-Chip). Ohne eigene Hardware: bereit.
+    virtual AudioStatus Status() const { return AudioStatus::Ready; }
     // Wird gerufen, wenn die Warteschlange leergespielt ist.
     std::function<void()> on_idle;
 };

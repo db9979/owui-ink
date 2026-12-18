@@ -491,6 +491,8 @@
                          pinChat: (id) => M.ccall('owui_pin_chat', null, ['string'], [id]),
                          deleteChat: (id) => M.ccall('owui_delete_chat', null, ['string'], [id]),
                          advanceClock: (sec) => call('owui_advance_clock', sec),
+                         edgeTouch: (x, y) => call('owui_edge_touch', x, y),
+                         audioTest: (kind) => M.ccall('owui_audio_test', 'number', ['number'], [kind]),
                          saveNote: (t) => M.ccall('owui_save_note', null, ['string'], [t]),
                          openReader: () => M.ccall('owui_open_reader', 'number', [], []),
                          findText: (t) => {  // Mitte eines Texts auf dem Bildschirm (Gerätepixel) oder null

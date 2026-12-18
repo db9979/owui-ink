@@ -72,6 +72,8 @@ public:
     void Stop() override { queued = 0; ++stops; }
     bool Busy() const override { return queued > 0; }
     size_t Pending() const override { return queued; }
+    AudioStatus status = AudioStatus::Ready;
+    AudioStatus Status() const override { return status; }
     void FinishOne() { if (queued > 0 && --queued == 0 && on_idle) on_idle(); }
     void FinishAll() { queued = 0; if (on_idle) on_idle(); }
 };

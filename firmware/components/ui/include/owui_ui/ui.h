@@ -20,7 +20,8 @@ namespace owui::ui {
 
 enum class Key { Talk, Home, Prev, Next, VolUp, VolDown, Power };
 
-enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources, Reader, Notes, NoteEdit, Library, Workshop, Inbox, Reminders };
+enum class Screen { Conversation, Keyboard, Assistants, Network, Dock, Setup, Chats, Image, Meeting, Settings, Keys, Sleep, PowerMenu, Sources, Reader, Notes, NoteEdit, Library, Workshop, Inbox, Reminders,
+                    AudioTest, EdgeKeys };
 const char* ScreenName(Screen s);  // z. B. "reader" (Bericht an den Hub, Tests)
 
 // Gerätewerte, die nicht aus OpenWebUI kommen (Uhr, Akku, Funk)
@@ -88,6 +89,8 @@ public:
     bool KeyboardSubmit();
     // Bluetooth-Tastatur oder Seitenwender (siehe owui/hid_keyboard.h); false = nicht verwendet
     bool OnHid(const HidEvent& ev);
+    // Berührung außerhalb des Bildschirms (Rahmentasten, Rohwerte des Touch-Controllers): wird gemessen
+    void OnEdgeTouch(int x, int y);
     // Wortvorschläge über der Tastatur (leer, solange Antwortvorschläge stehen)
     const std::vector<std::string>& suggestions() const;
     std::string keyboard_text() const;

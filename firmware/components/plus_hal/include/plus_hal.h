@@ -61,6 +61,10 @@ bool SetAudioAmplifier(bool enabled, std::string* error = nullptr);
 bool ReadPointer(int* x, int* y);
 // Clears both delivery paths and requires a physical release before new input.
 void InvalidateTouches();
+// OWUI Ink: Berührung außerhalb des Panels (Rahmentasten), rohe Controller-Koordinaten, je Berührung einmal.
+bool PollEdgeTouch(int* x, int* y);
+// OWUI Ink: Vorderlicht 0–100 (0 = aus) und Wärme 0–100 (0 = kalt). Bereitschaft/Sperre bleiben dunkel.
+bool SetFrontlightLevel(int level, int warmth);
 void Pulse();  // A bounded 30 ms full-level pulse; no soft-PWM traffic.
 bool TfMounted();  // Optional /sdcard mount; never formats, no USB gadget.
 int BatteryPercent();  // Cached real gauge reading, 0..100; -1 means unknown.

@@ -373,6 +373,20 @@ function check(cond, what) {
   await tapText('Erledigt');
   s = await waitFor((s) => s.reminders.due === '' && s.reminders.items === remBefore, 'Erinnerung erledigt');
 
+  // Diagnose: Audio testen (Ton) und Rahmentasten messen
+  await page.evaluate(() => window.owuiDevice.show(21));
+  s = await waitFor((s) => s.screen === 'audio_test', 'Audio-Test geöffnet');
+  const clipsBefore = s.audio.enqueued;
+  await tapText('Ton abspielen');
+  s = await waitFor((s) => s.audio.enqueued === clipsBefore + 1, 'Testton abgespielt');
+  await shot('e2e_16c_audiotest');
+  await page.evaluate(() => { window.owuiDevice.edgeTouch(120, 1610); window.owuiDevice.edgeTouch(560, 1612); });
+  await page.evaluate(() => window.owuiDevice.show(22));
+  s = await waitFor((s) => s.screen === 'edge_keys' && s.edge_touches === 2, 'Rahmentasten gemessen');
+  check(await page.evaluate(() => window.owuiDevice.findText('x 560   y 1612') !== null), 'Messpunkt angezeigt');
+  await shot('e2e_16d_rahmentasten');
+  await page.evaluate(() => window.owuiDevice.show(0));
+
   // Foto vom Handy (über die Hub-Seite) geht mit der nächsten Frage mit
   const hubBase = new URL('../', url).href;
   const photoOk = await page.evaluate(async (base) => {

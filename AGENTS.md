@@ -33,12 +33,12 @@ Gepusht und übernommen wird nicht von dir, sondern erst nach bestandenen Prüfu
 | Ablauf der Oberfläche | `firmware/components/ui/src/ui.cc` (`Show`, `Build`, Statusleiste `BuildStatusBar`, Tasten `OnKey`), Zustand in `ui_impl.h` |
 | Schriften, Farben, Bausteine | `ui_internal.h` (`F().clock`, `Label`, `Button`, `Box`), `theme.cc`, `fonts.cc` |
 | UI-Texte DE/EN | `firmware/components/core/include/owui/i18n.h` (`StrId`), `src/i18n.cc` – neue nur mit `tools/addstr.py` |
-| Gesprächslogik, Hub, Werkstatt | `firmware/components/core/src/app_controller.cc`, `app_workshop.cc`, `include/owui/app_controller.h` |
+| Gesprächslogik, Hub, Werkstatt | `firmware/components/core/src/app_controller.cc` (Gespräch, Chats, HTTP-Hilfen), `app_workshop.cc`, `app_meeting.cc`, `app_notes.cc` (Notizen, Vokabeln), `app_books.cc` (Bücher, Foto vom Handy, Wörterbuch, Hörbuch), `app_reminders.cc`, `app_images.cc` (Bilder), `app_diag.cc` (Audio-Test, Rahmentasten), `include/owui/app_controller.h`; neue Datei in `OWUI_CORE_SRCS` (`firmware/components/core/CMakeLists.txt`) |
 | Geräte-Einstellungen | `include/owui/device_settings.h`, `src/device_settings.cc`, Test `host/tests/test_device_settings.cc` |
 | Uhrzeit/Datum | Text in `DeviceStatus::time/date`. Gerät: SNTP plus Zeitzone aus der Einstellung `tz`, gesetzt jede Minute von `ClockTick` (`firmware/main/app_main.cc`, Format aus `FormatClock` in `owui/reminders.h`). Virtuelles Gerät: `owui_set_clock`; Tests spulen mit `owui_advance_clock` vor. |
-| Gerät (nur Hardware) | `firmware/main/app_main.cc` (setzt `DeviceStatus`), `board_plus.cc`; Herstellercode `plus_hal/`, `epdiy/` nicht ändern |
+| Gerät (nur Hardware) | `firmware/main/app_main.cc` (setzt `DeviceStatus`), `board_plus.cc`; Herstellercode `plus_hal/`, `epdiy/` nicht ändern (eigene Ergänzungen in `plus_hal` wie `SetFrontlightLevel` und `PollEdgeTouch` stehen in `PROVENANCE.upstream.json`) |
 | Kern-Tests | `host/tests/test_*.cc` mit `host/tests/check.h`; neue Datei in `host/CMakeLists.txt` (foreach-Liste) eintragen |
-| Simulator-Szenen | `host/sim/sim_main.cc` (Szenen nummeriert, je ein PNG) |
+| Simulator-Szenen | `host/sim/sim_main.cc` (Szenen nummeriert, je ein PNG); läuft auch englisch (`OWUI_SIM_LANG_EN=1`) – Texte in Prüfungen deshalb über `Tr(StrId::…)` |
 | Hub | `hub/app/main.py`, Oberfläche `hub/app/static/`, Tests `hub/tests/` |
 | Virtuelles Gerät | `web/device/device_main.cc`, `web/device/page/`, E2E `web/device/tests/e2e.cjs` |
 

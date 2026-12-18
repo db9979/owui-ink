@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Einstellungen am Gerät, Schnelleinstellungen, Licht/Lautstärke, Standby und Ausschalten.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -143,6 +144,24 @@ std::string DurationLabel(int v, bool minutes) {
     return Fmt(minutes ? StrId::FmtMinutes : StrId::FmtSeconds, v);
 }
 
+std::string AudioStatusText(AudioStatus st) {
+    switch (st) {
+        case AudioStatus::Ready: return Tr(StrId::AudioReady);
+        case AudioStatus::Starting: return Tr(StrId::AudioStarting);
+        case AudioStatus::Failed: return Tr(StrId::AudioFailed);
+        case AudioStatus::Unknown: break;
+    }
+    return "–";
+}
+
+lv_obj_t* WrapText(lv_obj_t* parent, const std::string& text, const lv_font_t* font, lv_color_t color) {
+    lv_obj_t* l = Label(parent, text, font, color);
+    lv_obj_set_width(l, lv_pct(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_pad_ver(l, 16, 0);
+    return l;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- Einstellungen laden/anwenden
@@ -266,6 +285,8 @@ void Ui::Impl::BuildSettings() {
     Stepper(list.obj, Tr(StrId::Volume), Percent(ds.volume), {},
             [this] { ChangeVolume(-DeviceSettings::kStep); Rebuild(); },
             [this] { ChangeVolume(DeviceSettings::kStep); Rebuild(); });
+    Link(list.obj, Tr(StrId::AudioTitle), AudioStatusText(app.audio_status()),
+         [this] { from_settings = true; screen = Screen::AudioTest; Build(); });
     Toggle(list.obj, Tr(StrId::ReadAloud), cfg.speech, [this] { app.SetSpeech(!app.config().speech); Rebuild(); });
     Segmented(list.obj, Tr(StrId::Language), {"Deutsch", "English"}, cfg.lang == UiLang::De ? 0 : 1, [this](int i) {
         app.SetLanguage(i == 0 ? UiLang::De : UiLang::En);
@@ -306,6 +327,8 @@ void Ui::Impl::BuildSettings() {
         }
     }
     Link(list.obj, Tr(StrId::KeysRow), {}, [this] { screen = Screen::Keys; Build(); });
+    Link(list.obj, Tr(StrId::EdgeRow), app.edge_touches().empty() ? std::string() : std::to_string(app.edge_touches().size()),
+         [this] { from_settings = true; screen = Screen::EdgeKeys; Build(); });
     if (app.workshop_available())  // nur, wenn der Hub eine Werkstatt meldet (docs/werkstatt.md)
         Link(list.obj, Tr(StrId::Workshop), {}, [this] { from_settings = true; OpenWorkshop(); });
     Link(list.obj, Tr(StrId::SetupRow), {}, [this] { from_settings = true; setup_reset_armed = false; screen = Screen::Setup; Build(); });
@@ -581,6 +604,80 @@ void Ui::Impl::BuildPowerMenu() {
     });
     big(StrId::RestartBtn, false, [this] { app.platform().system.Restart(); });
     big(StrId::Cancel, false, [this] { screen = HomeScreen(); Build(); });
+}
+
+// ---------------------------------------------------------------- Diagnose
+
+// Audio testen: Zustand des Audio-Chips, Ton (Lautsprecher), 3 s Aufnahme mit Pegel, danach Wiedergabe
+void Ui::Impl::BuildAudioTest() {
+    BuildStatusBar(root);
+    Header(root, Tr(StrId::AudioTitle));
+    list.obj = ListBox(root, kStatusH + 96);
+    const auto& t = app.audio_test();
+    {
+        lv_obj_t* r = Row(list.obj);
+        lv_obj_set_height(r, kCtlH + 28);
+        RowLabel(r, Tr(StrId::AudioRow));
+        lv_obj_t* v = Label(r, AudioStatusText(app.audio_status()), F().body_b, Ink());
+        lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+    WrapText(list.obj, Tr(StrId::AudioHint), F().body, Muted());
+    lv_obj_t* btns = Box(list.obj);
+    lv_obj_set_size(btns, lv_pct(100), kCtlH + 24);
+    SetFlexRow(btns, 20);
+    lv_obj_t* tone = Button(btns, Tr(StrId::AudioPlayTone), true, 0, kCtlH);
+    lv_obj_set_flex_grow(tone, 1);
+    OnClick(tone, [this] { app.AudioTestTone(); });
+    lv_obj_t* mic = Button(btns, Tr(StrId::AudioTestMic), false, 0, kCtlH);
+    lv_obj_set_flex_grow(mic, 1);
+    OnClick(mic, [this] { app.AudioTestRecord(); });
+    if (t.recording) {
+        WrapText(list.obj, Tr(StrId::AudioRecording), F().body_b, Ink());
+        lv_obj_t* bar = lv_bar_create(list.obj);
+        lv_obj_set_size(bar, lv_pct(100), 28);
+        lv_bar_set_range(bar, 0, 100);
+        lv_bar_set_value(bar, static_cast<int>(std::max(0.f, t.level) * 100), LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(bar, Wash(), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(bar, Ink(), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
+        lv_obj_set_style_radius(bar, 6, LV_PART_INDICATOR);
+        lv_obj_set_style_radius(bar, 6, 0);
+    } else if (t.done) {
+        WrapText(list.obj, app.AudioTestResult(), F().body_b, Ink());
+        if (t.playing) WrapText(list.obj, Tr(StrId::AudioPlayback), F().body, Muted());
+    }
+}
+
+// Rahmentasten messen: Rohpunkte von Berührungen außerhalb des Bildschirms (plus_hal::PollEdgeTouch)
+void Ui::Impl::BuildEdgeKeys() {
+    BuildStatusBar(root);
+    Header(root, Tr(StrId::EdgeRow));
+    list.obj = ListBox(root, kStatusH + 96);
+    WrapText(list.obj, Tr(StrId::EdgeHint), F().body, Muted());
+    const auto& pts = app.edge_touches();
+    if (pts.empty()) WrapText(list.obj, Tr(StrId::EdgeNone), F().body_b, Ink());
+    for (size_t i = 0; i < pts.size(); ++i) {
+        lv_obj_t* r = Row(list.obj);
+        lv_obj_set_height(r, 64);
+        RowLabel(r, std::to_string(i + 1) + ".");
+        lv_obj_t* v = Label(r, "x " + std::to_string(pts[i].first) + "   y " + std::to_string(pts[i].second),
+                            F().body_b, Ink());
+        lv_obj_align(v, LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+    if (!pts.empty()) {
+        lv_obj_t* btns = Box(list.obj);
+        lv_obj_set_size(btns, lv_pct(100), kCtlH + 48);
+        lv_obj_set_style_pad_top(btns, 28, 0);
+        lv_obj_t* clr = Button(btns, Tr(StrId::EdgeClear), false, 300, kCtlH);
+        lv_obj_align(clr, LV_ALIGN_LEFT_MID, 0, 0);
+        OnClick(clr, [this] { app.ClearEdgeTouches(); });
+    }
+}
+
+void Ui::Impl::DiagChanged(uint32_t dirty) {
+    if (!(dirty & kDirtyDiag)) return;
+    if (screen == Screen::AudioTest || screen == Screen::EdgeKeys) Rebuild();
 }
 
 }  // namespace owui::ui

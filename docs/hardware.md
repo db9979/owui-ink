@@ -54,19 +54,47 @@ Mikrofon und Lautsprecher hängen am Bluetooth-Audio-Chip; das ESP ist dort I2S-
   der Wiedergabe an.
 - **`firmware/main/audio_esp.cc`:** `EspAudioIn` nimmt bis 60 s als WAV (16 kHz mono) im PSRAM auf und liefert den
   Pegel für den Freihand-Modus. `EspAudioOut` dekodiert die MP3 aus OpenWebUI mit minimp3, rechnet auf 16 kHz mono um,
-  regelt die Lautstärke und meldet das Ende über die UI-Schleife.
+  regelt die Lautstärke und meldet das Ende über die UI-Schleife. WAV (16 bit PCM, mono oder stereo) spielt es ohne
+  Dekoder, etwa den Testton und die Mikrofonaufnahme aus *Audio testen*.
 - Startet der Chip nicht, läuft das Gerät stumm weiter; das Log sagt `bt_audio: Audio nicht verfügbar`.
 
-**Prüfablauf am Gerät** (Log über USB, `idf.py monitor`):
+**Prüfablauf am Gerät** (ohne USB; Details stehen zusätzlich im Log über `idf.py monitor`):
 
-1. Nach dem Start im Log: `bt_audio: Audio bereit (I2S-Slave, 16000 Hz)`. Kommt dreimal „Audio-Modus nicht
-   bestätigt“, antwortet der Chip nicht auf die AT-Befehle.
-2. Eine Frage stellen mit Sprachausgabe an: Die Antwort ist zu hören, die Lautstärketasten wirken.
-3. Sprechtaste halten und eine Frage sprechen: Im Log steht `audio_esp: Aufnahme: x,x s`, die Frage erscheint als
+1. **Einstellungen → Ton & Sprache → Audio testen.** Die Zeile oben zeigt den Zustand des Chips: *bereit*,
+   *startet …* oder *nicht verfügbar*. Derselbe Zustand steht auf der Geräteseite im Hub (Zeile „Audio“). Bei
+   *nicht verfügbar* sagt das Log, ob der Chip auf die AT-Befehle geantwortet hat (dreimal „Audio-Modus nicht
+   bestätigt“ = keine Antwort).
+2. **Ton abspielen:** Ein Sinuston (440 Hz, 0,6 s) ist zu hören. Klingt er deutlich höher oder tiefer, stimmt die
+   Abtastrate des Chips nicht mit 16 kHz überein.
+3. **Mikrofon testen:** 3 s sprechen; der Balken zeigt den Pegel, danach wird die Aufnahme abgespielt und das Ergebnis
+   angezeigt („Aufnahme 3,0 s, lautester Pegel x %“). Bleibt der Pegel bei 0, liegt das Mikrofon vermutlich im anderen
+   Kanal (in `bt_audio::ReadMic` den rechten Kanal nehmen) oder die Verschiebung `>> 12` passt nicht.
+4. Eine Frage stellen mit Sprachausgabe an: Die Antwort ist zu hören, die Lautstärketasten wirken.
+5. Sprechtaste halten und eine Frage sprechen: Im Log steht `audio_esp: Aufnahme: x,x s`, die Frage erscheint als
    Text. Ist sie leer oder Rauschen, liegt das Mikrofon vermutlich im anderen Kanal (in `bt_audio::ReadMic` den
    rechten Kanal nehmen) oder der Pegel passt nicht (Verschiebung `>> 12`).
-4. Im Buch **Vorlesen** mit 15-Minuten-Timer: blättert mit und stoppt.
-5. Klingt die Ausgabe zu schnell, zu langsam oder verzerrt, stimmt die Abtastrate des Chips nicht mit 16 kHz überein.
+6. Im Buch **Vorlesen** mit 15-Minuten-Timer: blättert mit und stoppt.
+7. Klingt die Ausgabe zu schnell, zu langsam oder verzerrt, stimmt die Abtastrate des Chips nicht mit 16 kHz überein.
+
+## Vorderlicht
+
+`plus_hal::SetFrontlightLevel(level, warmth)` (je 0–100) steuert die beiden PWM-Kanäle (kalt, warm) nach der Formel des
+Herstellers (`boards/common/display/frontlight.cc`): Duty = 1023 · level · 20 / 10000, also höchstens 20 %; kalt ×
+min(100, 2·(100−warmth)) %, warm × min(100, 2·warmth) %. Die Werte kommen aus *Beleuchtung* und *Lichtfarbe*
+(`EspSystem::SetFrontlight`). In Bereitschaft, beim Ausschalten und während des Flash-Schreibens bleibt das Licht
+wie bisher aus.
+
+## Rahmentasten messen
+
+HOME und ‹ › sind Touchflächen der Abdeckung außerhalb des Panels. `plus_hal` merkt sich die rohen Koordinaten des ersten
+Punkts jeder Berührung dort (`PollEdgeTouch`, Log `edge touch raw x=… y=…`).
+
+1. **Einstellungen → Gerät → Rahmentasten messen** öffnen.
+2. HOME, ‹ und › je dreimal drücken. Die Werte erscheinen als Liste („x … y …“).
+3. Die letzten zehn Werte gehen mit dem Gerätebericht an den Hub (Geräteseite, Zeile „Rahmentasten (gemessen)“).
+   Von dort können sie für die Tastenbelegung übernommen werden.
+
+Erscheint nichts, meldet der Touch-Controller den Rahmen nicht; dann braucht es einen anderen Weg (Schaltplan).
 
 ## Uhr
 
@@ -77,8 +105,7 @@ Die UI-Schleife setzt jede Minute Uhrzeit und Datum in der Statuszeile (`ClockTi
 
 | Lücke | Warum offen | Ansatz |
 |---|---|---|
-| **HOME und ‹ ›** (Tasten am Rahmen) | `plus_hal` verwirft Berührungen außerhalb des Panels; die Rahmentasten sind Touchflächen der Abdeckung | Rohwerte von `ReadPointer` außerhalb 684×1216 auswerten, Grenzen am Gerät ausmessen |
-| **Vorderlicht** | Ansteuerung im Skelett nicht enthalten | PWM-Kanal aus dem Schaltplan; `Light()` in der Platform anbinden |
+| **HOME und ‹ ›** (Tasten am Rahmen) | Messwerkzeug fertig (siehe *Rahmentasten messen*); die Grenzen fehlen noch | Messwerte am Gerät aufnehmen, dann Flächen in `plus_hal` auf Tasten abbilden |
 | **4G** | Modem über `uart_eth_modem` (Apache-2.0) | Phase 2b, nach WLAN |
 | **Bluetooth-Tastatur** | Bedienlogik (`hid_keyboard.cc`, `Ui::OnHid`) fertig; es fehlt der BLE-HID-Host | NimBLE-Central mit HID-over-GATT; als Vorlage `BleKeyboardHost` aus dem freeink-SDK (MIT), Bericht an `HidKeyboard::Report` |
 | **Aktivierungswort** | Freihand-Ablauf (`AppController::HandsFree`) fertig; es fehlt die Erkennung | ESP-SR/WakeNet, falls für den S31 verfügbar, sonst eigenes kleines Modell; nur im Dock |

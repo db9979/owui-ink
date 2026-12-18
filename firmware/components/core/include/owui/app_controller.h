@@ -120,6 +120,7 @@ enum Dirty : uint32_t {
     kDirtyReminders = 131072,  // Erinnerungen geändert oder eine fällig (due_reminder)
     kDirtyLookup = 262144,     // Wörterbuch: Ergebnis da
     kDirtyAudiobook = 524288,  // Hörbuch: Satz, Kapitel oder Timer geändert
+    kDirtyDiag = 1048576,      // Audio-Test oder Rahmentasten-Messung geändert
 };
 
 class AppController {
@@ -254,6 +255,27 @@ public:
     void LookupWord(std::string word, std::string sentence);
     void CloseLookup();
     void SaveVocab();  // Wort mit Erklärung an die Notiz „Vokabeln“ anhängen
+
+    // Audio-Test (Einstellungen): Ton abspielen; 3 s aufnehmen und abspielen. Nur, wenn kein Gespräch läuft.
+    struct AudioTest {
+        bool recording = false, playing = false;
+        int64_t until = -1;      // Ende der Aufnahme (NowMs)
+        float level = -1;        // aktueller Pegel 0–1 während der Aufnahme
+        float peak = 0;          // lautester Pegel der letzten Aufnahme
+        double seconds = 0;      // Länge der letzten Aufnahme
+        bool done = false;       // letzte Aufnahme ausgewertet
+    };
+    static constexpr int64_t kAudioTestMs = 3000;
+    const AudioTest& audio_test() const { return audio_test_; }
+    AudioStatus audio_status() const { return p_.audio_out.Status(); }
+    bool AudioTestTone();
+    bool AudioTestRecord();
+    static std::string ToneWav(int hz, int ms, int rate = 16000);
+    std::string AudioTestResult() const;  // „Aufnahme 3,0 s, lautester Pegel 35 %“ (leer = noch keine)
+    // Rahmentasten messen: Rohpunkte von Berührungen außerhalb des Bildschirms (höchstens 10, neueste zuletzt)
+    void AddEdgeTouch(int x, int y);
+    void ClearEdgeTouches();
+    const std::vector<std::pair<int, int>>& edge_touches() const { return edge_touches_; }
 
     // Hörbuch: ein Buch kapitelweise vorlesen (Sprachausgabe von OpenWebUI), mit Schlaf-Timer. block ist der
     // Markdown-Block des Kapitels, der gerade klingt (Reader blättert mit); die Stelle steht in „listen:<id>“.
@@ -557,6 +579,9 @@ private:
     void StartBookChapter(int from_block);
     void TickBook();
     uint32_t lookup_req_ = 0;
+    AudioTest audio_test_;
+    std::vector<std::pair<int, int>> edge_touches_;
+    void TickAudioTest();
     std::string reminder_fired_;  // zuletzt gemeldete fällige (Haptik nur einmal)
     int64_t rem_sync_due_ = 0;
     bool rem_sync_busy_ = false;

@@ -2,6 +2,17 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.37.0] – 2026-12-18
+
+### Neu
+- **Vorderlicht am Gerät.** Beleuchtung und Lichtfarbe wirken jetzt auf die kalt- und warmweißen LEDs (Formel des Herstellers, höchstens 20 % Leistung). Bisher lief das Licht fest auf der kleinsten Stufe.
+- **Audio testen** (Einstellungen → Ton & Sprache): zeigt, ob der Audio-Chip bereit ist, spielt einen Testton und nimmt 3 s mit Pegelbalken auf, die danach abgespielt werden. Der Zustand steht auch auf der Geräteseite im Hub. Das Gerät spielt dafür jetzt auch WAV ohne Dekoder.
+- **Rahmentasten messen** (Einstellungen → Gerät): zeigt die Koordinaten, die der Touch-Controller beim Drücken von HOME, ‹ und › am Rahmen meldet. Die letzten zehn Werte gehen an den Hub (Geräteseite). Grundlage für die spätere Tastenbelegung.
+
+### Geändert
+- Der Simulator läuft auch englisch ohne Fehlprüfungen; CI und `werkstatt/check.sh` prüfen beide Sprachen.
+- `app_controller.cc` ist aufgeteilt (Notizen, Bücher, Erinnerungen, Bilder, Diagnose in eigenen Dateien), ohne Änderung am Verhalten.
+
 ## [0.36.0] – 2026-12-17
 
 ### Neu

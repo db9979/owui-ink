@@ -49,6 +49,7 @@ public:
     void PowerOff() override { plus_hal::PowerOff(); }  // Aus-Bild, Panel fertig, Tiefschlaf (kehrt nicht zurück)
     void Haptic(int) override { plus_hal::Pulse(); }  // fester kurzer Puls (Erinnerungen, Tasten)
     void SetVolume(int percent) override { out_.SetVolume(percent); }
+    void SetFrontlight(int level, int warmth) override { plus_hal::SetFrontlightLevel(level, warmth); }
 
 private:
     owui::esp::EspAudioOut& out_;
