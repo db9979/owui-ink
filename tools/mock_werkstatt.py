@@ -126,6 +126,7 @@ def new_task(text, kind="task", planned=False):
 
 
 LLM = {"url": "", "model": "", "key": ""}   # Werte aus dem Hub (leer = Stack)
+AGENT = {"up": False}   # wie nach einem Neustart: bis zum ersten Verbindungstest „nicht erreichbar“
 MODELS = ["mock", "qwen3-coder", "qwen38-27b-unsloth-nvfp4"]
 
 
@@ -158,7 +159,7 @@ class H(BaseHTTPRequestHandler):
         if path == "config":
             return self.send(config())
         if path == "status":
-            return self.send({"ok": True, "agent": True, "model": LLM["model"] or "mock", "busy": None, "version": MOCK_VERSION})
+            return self.send({"ok": True, "agent": AGENT["up"], "model": LLM["model"] or "mock", "busy": None, "version": MOCK_VERSION})
         if path == "tasks":
             items = sorted(TASKS.values(), key=lambda t: int(t["id"]), reverse=True)
             return self.send({"tasks": [short(t) for t in items], "busy": None,
@@ -214,6 +215,7 @@ class H(BaseHTTPRequestHandler):
             body = {}
         if path == "check":
             time.sleep(0.5)
+            AGENT["up"] = True
             m = LLM["model"] or "mock"
             steps = [{"name": "Adresse", "ok": True, "detail": LLM["url"] or "http://open-webui:8080/api", "seconds": 0.1},
                      {"name": "Schlüssel", "ok": True, "detail": "angenommen"}]

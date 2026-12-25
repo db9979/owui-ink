@@ -3,6 +3,7 @@ import asyncio
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -68,6 +69,123 @@ class UpdateSourceTest(unittest.TestCase):
     def test_private_repo_hint(self):
         res, _ = self._run(lambda r: httpx.Response(401))
         self.assertIn("OWUI_INK_UPDATE_TOKEN_FILE", res["error"])
+
+
+class AutoUpdateTest(unittest.TestCase):
+    """Nachts automatisch aktualisieren: Zeitfenster, Werkstatt, einmal je Nacht, Meldung nach dem Neustart."""
+    NIGHT = time.strptime("2026-12-26 03:30", "%Y-%m-%d %H:%M")
+    DAY = time.strptime("2026-12-26 14:00", "%Y-%m-%d %H:%M")
+
+    def setUp(self):
+        self.saved = (main.update_check, main._update_method, main._update_start, main._werkstatt_busy,
+                      main.VERSION, main.AUTO_UPDATE_ENV, main.accounts)
+        main._auto_update_file().unlink(missing_ok=True)
+        self.started, self.busy, self.latest = [], "", "9.9.9"
+
+        async def check():
+            return {"latest": self.latest, "update_available": self.latest != main.VERSION}
+
+        async def start():
+            self.started.append(main.VERSION)
+
+        async def busy():
+            return self.busy
+        main.update_check, main._update_start, main._werkstatt_busy = check, start, busy
+        main._update_method = lambda: "api"
+        main.VERSION, main.AUTO_UPDATE_ENV, main.accounts = "1.0.0", "", None
+
+    def tearDown(self):
+        (main.update_check, main._update_method, main._update_start, main._werkstatt_busy,
+         main.VERSION, main.AUTO_UPDATE_ENV, main.accounts) = self.saved
+        main._auto_update_file().unlink(missing_ok=True)
+
+    def tick(self, now):
+        return asyncio.run(main.auto_update_tick(now))
+
+    def test_only_at_night_and_when_werkstatt_idle(self):
+        self.assertEqual(self.tick(self.DAY), "außerhalb des Zeitfensters")
+        self.busy = "Werkstatt bearbeitet einen Auftrag"
+        self.assertIn("wartet", self.tick(self.NIGHT))
+        self.assertEqual(self.started, [])
+        self.busy = ""
+        self.assertIn("gestartet", self.tick(self.NIGHT))
+        self.assertEqual(self.started, ["1.0.0"])
+        # dieselbe Nacht nicht noch einmal (falls Portainer nicht neu startet)
+        self.assertIn("schon versucht", self.tick(self.NIGHT))
+        self.assertEqual(len(self.started), 1)
+        self.assertEqual(main.auto_update_get()["last_check"]["result"], "9.9.9 heute Nacht schon versucht")
+
+    def test_off_unconfigured_or_current(self):
+        main._update_method = lambda: None
+        self.assertEqual(self.tick(self.NIGHT), "aus")
+        main._update_method = lambda: "api"
+        self.latest = "1.0.0"
+        self.assertEqual(self.tick(self.NIGHT), "aktuell")
+        self.latest = "9.9.9"
+        main._auto_update_save({"enabled": False})
+        self.assertEqual(self.tick(self.NIGHT), "aus")
+        main._auto_update_save({})
+        main.AUTO_UPDATE_ENV = "0"
+        self.assertEqual(self.tick(self.NIGHT), "aus")
+        self.assertTrue(main.auto_update_get()["locked"])
+        self.assertEqual(self.started, [])
+
+    def test_notice_after_restart(self):
+        self.tick(self.NIGHT)
+        notes = []
+        saved = main._notify_admins
+        main._notify_admins = notes.append
+        try:
+            main._auto_update_after_restart()          # noch alte Version: nichts
+            self.assertEqual(notes, [])
+            main.VERSION = "9.9.9"
+            main._auto_update_after_restart()
+        finally:
+            main._notify_admins = saved
+        self.assertIn("1.0.0 auf 9.9.9", notes[0]["text"])
+        st = main.auto_update_get()
+        self.assertEqual((st["last_applied"]["from"], st["last_applied"]["to"], st["pending_to"]), ("1.0.0", "9.9.9", ""))
+
+    def test_restart_that_never_came_is_reported(self):
+        self.tick(self.NIGHT)
+        st = main._auto_update_state()
+        st["pending_at"] -= main.AUTO_UPDATE_PENDING_S + 1
+        main._auto_update_save(st)
+        self.tick(self.DAY)
+        st = main.auto_update_get()
+        self.assertIn("nicht neu gestartet", st["last_error"])
+        self.assertEqual(st["pending_to"], "")
+
+    def test_werkstatt_busy_from_status(self):
+        busy = self.saved[3]
+        saved = (main.WERKSTATT_URL, httpx.AsyncClient)
+        real = httpx.AsyncClient
+        answers = iter([{"busy": "w7", "queue": 0}, {"busy": None, "queue": 2}, {"busy": None, "queue": 0}])
+        httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json=next(answers))), **kw)
+        try:
+            main.WERKSTATT_URL = ""
+            self.assertEqual(asyncio.run(busy()), "")             # keine Werkstatt
+            main.WERKSTATT_URL = "http://werkstatt:8090"
+            self.assertTrue(asyncio.run(busy()))
+            self.assertTrue(asyncio.run(busy()))
+            self.assertEqual(asyncio.run(busy()), "")
+        finally:
+            main.WERKSTATT_URL, httpx.AsyncClient = saved
+
+    def test_setting_endpoint(self):
+        from fastapi.testclient import TestClient
+        saved = main.HUB_PASSWORD
+        main.HUB_PASSWORD = ""
+        try:
+            c = TestClient(main.app)
+            self.assertTrue(c.get("/api/update/auto").json()["enabled"])
+            self.assertEqual(c.put("/api/update/auto", json={"enabled": False}).status_code, 403)   # ohne Header
+            r = c.put("/api/update/auto", json={"enabled": False}, headers={"x-owui-ink": "1"})
+            self.assertFalse(r.json()["enabled"])
+            self.assertEqual(c.put("/api/update/auto", json={"enabled": "ja"}, headers={"x-owui-ink": "1"}).status_code, 400)
+        finally:
+            main.HUB_PASSWORD = saved
 
 
 if __name__ == "__main__":

@@ -467,6 +467,14 @@ async def update_apply(request: Request):
     # Schutz gegen Cross-Site-Requests: Browser-Formulare können diesen Header nicht setzen.
     if request.headers.get("x-owui-ink") != "1":
         raise HTTPException(403, "Fehlender Header")
+    await _update_start()
+    return JSONResponse({"status": "gestartet",
+                         "message": "Portainer lädt das neue Image; der Hub startet in etwa einer Minute neu."},
+                        status_code=202)
+
+
+async def _update_start() -> None:
+    """Portainer zieht die neuen Images und startet den Stack neu (Knopf und nächtliches Update)."""
     method = _update_method()
     if method is None:
         raise HTTPException(409, "Update nicht eingerichtet: PORTAINER_URL und PORTAINER_API_TOKEN setzen – siehe docs/portainer.md")
@@ -485,9 +493,154 @@ async def update_apply(request: Request):
         raise HTTPException(502, f"Portainer antwortet mit {e.response.status_code}")
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Portainer nicht erreichbar: {type(e).__name__}")
-    return JSONResponse({"status": "gestartet",
-                         "message": "Portainer lädt das neue Image; der Hub startet in etwa einer Minute neu."},
-                        status_code=202)
+
+
+# ------------------------------------------------------------------ Nachts automatisch aktualisieren
+# Zwischen 3 und 5 Uhr (Zeitzone des Containers, TZ) spielt der Hub ein neues Release selbst über Portainer ein –
+# nur wenn die Werkstatt gerade keinen Auftrag bearbeitet (der Neustart würde ihn abbrechen) und höchstens einmal
+# je Version und Nacht. OWUI_INK_AUTO_UPDATE=0 schaltet es ganz ab, sonst gilt der Schalter unter System.
+
+AUTO_UPDATE_ENV = os.environ.get("OWUI_INK_AUTO_UPDATE", "").strip()
+AUTO_UPDATE_HOURS = (3, 5)
+AUTO_UPDATE_EVERY_S = 1800
+AUTO_UPDATE_PENDING_S = 1200   # so lange darf der Neustart nach dem Auslösen dauern
+
+
+def _auto_update_file() -> Path:
+    return DATA_DIR / "auto_update.json"
+
+
+def _auto_update_state() -> dict:
+    st = _read_json(_auto_update_file(), {})
+    return st if isinstance(st, dict) else {}
+
+
+def _auto_update_save(st: dict) -> None:
+    try:
+        _write_json(_auto_update_file(), st)
+    except OSError as e:
+        print(f"[hub] auto_update.json nicht gespeichert: {e}", flush=True)
+
+
+def _auto_update_on(st: dict) -> bool:
+    if AUTO_UPDATE_ENV == "0":
+        return False
+    return bool(st.get("enabled", True))
+
+
+async def _werkstatt_busy() -> str:
+    """Leer, wenn die Werkstatt frei ist (oder es keine gibt); sonst der Grund zum Warten."""
+    if not WERKSTATT_URL:
+        return ""
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            d = (await c.get(f"{WERKSTATT_URL}/status")).json()
+    except (httpx.HTTPError, ValueError):
+        return ""   # Werkstatt läuft nicht: es gibt nichts abzubrechen, das Update hilft ihr eher
+    if d.get("busy") or d.get("queue"):
+        return "Werkstatt bearbeitet einen Auftrag"
+    return ""
+
+
+async def auto_update_tick(now: time.struct_time | None = None) -> str:
+    """Einmal prüfen und ggf. auslösen. Liefert, was passiert ist (steht auch unter System)."""
+    st = _auto_update_state()
+    now = now or time.localtime()
+    if st.get("pending_to") and st.get("pending_from") == VERSION and \
+            time.time() - st.get("pending_at", 0) > AUTO_UPDATE_PENDING_S:
+        st["last_error"] = f"Update auf {st['pending_to']} hat den Hub nicht neu gestartet"
+        for k in ("pending_to", "pending_from", "pending_at"):
+            st.pop(k, None)
+        _auto_update_save(st)
+    if not _auto_update_on(st) or _update_method() is None:
+        return "aus"
+    if not AUTO_UPDATE_HOURS[0] <= now.tm_hour < AUTO_UPDATE_HOURS[1]:
+        return "außerhalb des Zeitfensters"
+
+    def note(text: str) -> str:
+        st["last_check"] = {"at": int(time.time()), "result": text}
+        _auto_update_save(st)
+        return text
+    chk = await update_check()
+    if chk.get("error"):
+        return note(chk["error"])
+    if not chk.get("update_available"):
+        return note("aktuell")
+    latest = chk["latest"]
+    tried = f"{latest}@{time.strftime('%Y-%m-%d', now)}"
+    if st.get("tried") == tried:
+        return note(f"{latest} heute Nacht schon versucht")
+    busy = await _werkstatt_busy()
+    if busy:
+        return note(f"{latest} wartet: {busy}")
+    st.update(tried=tried, pending_from=VERSION, pending_to=latest, pending_at=int(time.time()))
+    try:
+        await _update_start()
+    except HTTPException as e:
+        for k in ("pending_to", "pending_from", "pending_at"):
+            st.pop(k, None)
+        st["last_error"] = str(e.detail)
+        return note(f"Update auf {latest} nicht gestartet: {e.detail}")
+    if accounts is not None:
+        accounts.audit("auto-update", version=latest, previous=VERSION)
+    return note(f"Update auf {latest} gestartet")
+
+
+def _auto_update_after_restart() -> None:
+    """Nach dem Neustart: geklappt? Dann Admins benachrichtigen."""
+    st = _auto_update_state()
+    if not st.get("pending_to") or st.get("pending_from") == VERSION:
+        return
+    prev = st.get("pending_from", "?")
+    st["last_applied"] = {"at": int(time.time()), "from": prev, "to": VERSION}
+    st.pop("last_error", None)
+    for k in ("pending_to", "pending_from", "pending_at"):
+        st.pop(k, None)
+    _auto_update_save(st)
+    _notify_admins({"id": f"h:auto-update:{VERSION}", "title": "Hub aktualisiert",
+                    "text": f"Der Hub hat sich heute Nacht von {prev} auf {VERSION} aktualisiert "
+                            "(Werkstatt eingeschlossen)."})
+
+
+async def _auto_update_loop():
+    await asyncio.sleep(90)
+    while True:
+        try:
+            await auto_update_tick()
+        except Exception as e:  # Schleife darf nie sterben
+            print(f"[hub] nächtliches Update: {type(e).__name__}: {e}", flush=True)
+        await asyncio.sleep(AUTO_UPDATE_EVERY_S)
+
+
+@app.on_event("startup")
+async def _start_auto_update():
+    _auto_update_after_restart()
+    if AUTO_UPDATE_ENV != "0" and _bg_tasks.get("auto_update") is None:
+        _bg_tasks["auto_update"] = asyncio.create_task(_auto_update_loop())
+
+
+@app.get("/api/update/auto")
+def auto_update_get():
+    st = _auto_update_state()
+    return {"enabled": _auto_update_on(st), "locked": AUTO_UPDATE_ENV == "0", "configured": _update_method() is not None,
+            "hours": list(AUTO_UPDATE_HOURS), "last_check": st.get("last_check"), "last_applied": st.get("last_applied"),
+            "last_error": st.get("last_error", ""), "pending_to": st.get("pending_to", "")}
+
+
+@app.put("/api/update/auto")
+async def auto_update_put(request: Request):
+    _require_header(request)
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        raise HTTPException(400, "enabled (true/false) erwartet")
+    if AUTO_UPDATE_ENV == "0":
+        raise HTTPException(409, "Im Stack abgeschaltet (OWUI_INK_AUTO_UPDATE=0)")
+    st = _auto_update_state()
+    st["enabled"] = body["enabled"]
+    _auto_update_save(st)
+    if accounts is not None:
+        accounts.audit("auto-update-setting", enabled=body["enabled"], by=_who(request).get("user") or "admin")
+    return auto_update_get()
 
 
 def _sha256(path: Path) -> str:

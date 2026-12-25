@@ -126,6 +126,28 @@ async function check() {
   finally { if (window.__dstatusAgain) window.__dstatusAgain(); }  // Firmware-Warnung braucht die neueste Version
 }
 $('recheck').onclick = check;
+const fmtAt = (at) => new Date(at * 1000).toLocaleString('de-DE', {dateStyle: 'short', timeStyle: 'short'});
+async function autoload() {
+  if (ME && !ME.admin) return;
+  try {
+    const a = await api('/api/update/auto');
+    $('uauto').checked = a.enabled; $('uauto').disabled = a.locked || !a.configured;
+    const parts = [`zwischen ${a.hours[0]} und ${a.hours[1]} Uhr, nur wenn die Werkstatt nichts bearbeitet`];
+    if (a.locked) parts[0] = 'im Stack abgeschaltet (OWUI_INK_AUTO_UPDATE=0)';
+    else if (!a.configured) parts[0] = 'braucht PORTAINER_URL und PORTAINER_API_TOKEN';
+    if (a.pending_to) parts.push(`Update auf ${a.pending_to} läuft`);
+    if (a.last_applied) parts.push(`zuletzt ${fmtAt(a.last_applied.at)}: ${a.last_applied.from} → ${a.last_applied.to}`);
+    if (a.last_error) parts.push(a.last_error);
+    else if (a.last_check && a.enabled) parts.push(`letzte Prüfung ${fmtAt(a.last_check.at)}: ${a.last_check.result}`);
+    $('uautoinfo').textContent = parts.join(' · ');
+  } catch (e) { $('uautoinfo').textContent = ''; }
+}
+$('uauto').onchange = async () => {
+  try { await api('/api/update/auto', {method: 'PUT', body: {enabled: $('uauto').checked}});
+    toast($('uauto').checked ? 'Nächtliches Update an.' : 'Nächtliches Update aus.'); }
+  catch (e) { toast(e.message, true); }
+  autoload();
+};
 $('btn').onclick = async () => {
   if (!await ask({title: 'Hub aktualisieren?', text: 'Portainer lädt das neue Image und startet den Hub neu. Das dauert etwa eine Minute; die Seite lädt danach von selbst neu.', ok: 'Aktualisieren'})) return;
   $('btn').disabled = true;
@@ -700,7 +722,7 @@ $('spgo').onclick = async () => {
 const WS = {wartet: ['', 'wartet'], arbeitet: ['busy ink', 'arbeitet'], 'prüft': ['busy ink', 'prüft'], bereit: ['ok', 'bereit'],
   fehlgeschlagen: ['err', 'fehlgeschlagen'], 'übernimmt': ['busy ink', 'übernimmt'], 'übernommen': ['ok', 'übernommen'], verworfen: ['', 'verworfen'], geplant: ['warn', 'Plan bereit']};
 const wpill = (s) => h('span', {class: 'pill ' + (WS[s] || [''])[0], text: (WS[s] || ['', s])[1]});
-let wsel = null, wes = null, wlast = null, wdiff = null, wtimer = null;
+let wsel = null, wes = null, wlast = null, wdiff = null, wtimer = null, wstimer = null;
 async function wstatus() {
   // Werkstatt nur zeigen, wenn der Hub sie kennt (404 = nicht eingerichtet)
   try {
@@ -711,6 +733,9 @@ async function wstatus() {
     const wv = st.version || '';
     $('wstat').title = st.agent_log || '';
     setPill($('wstat'), st.agent ? 'ok' : 'warn', (st.agent ? 'Agent läuft' + (st.model ? ' · ' + st.model : '') : 'Agent nicht erreichbar') + (wv ? ' · Werkstatt ' + wv : ''));
+    // Startet der Agent gerade neu (nach dem Speichern, nach einem Update), bald noch einmal fragen
+    clearTimeout(wstimer);
+    if (!st.agent) wstimer = setTimeout(() => { if (current === 'werkstatt') wstatus(); }, 10000);
     const old = hv && wv !== hv;
     $('wver').hidden = !old;
     if (old) $('wver').textContent = 'Werkstatt-Image ' + (wv ? 'ist ' + wv : 'meldet keine Version (älter als 0.18.14)') + ', der Hub ist ' + hv +
@@ -781,7 +806,7 @@ async function wcheck() {
     if (!r.ok && wllmcfg) wllmshow(true);
   } catch (e) {
     out.className = 'note err'; out.textContent = 'Test nicht möglich: ' + e.message;
-  } finally { b.disabled = false; }
+  } finally { b.disabled = false; wstatus(); }   // Anzeige oben zum Testergebnis passend
 }
 async function wload() {
   let d;
@@ -1103,7 +1128,7 @@ loaders.werkstatt = () => {
   else { if (wsel) wclose(); wload(); }
 };
 loaders.einrichtung = () => { pload(); };
-loaders.system = () => { secload(); cstload(); fwload(); bakload(); };
+loaders.system = () => { secload(); cstload(); fwload(); bakload(); autoload(); };
 // ---------------------------------------------------------------- Zustand: OpenWebUI, Hub-Schlüssel, Zugänge der Konten
 async function cstload() {
   let d;

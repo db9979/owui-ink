@@ -2,6 +2,16 @@
 
 Alle wichtigen Änderungen an diesem Projekt. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [0.39.0] – 2026-12-25
+
+### Neu
+- **Hub aktualisiert sich nachts selbst.** Ist das Update per Klick (Portainer) eingerichtet, spielt der Hub neue Releases zwischen 3 und 5 Uhr ein, nur wenn die Werkstatt gerade keinen Auftrag bearbeitet, und höchstens einmal je Version und Nacht. Schalter und letztes Ergebnis unter **System**, Mitteilung an die Admins nach dem Neustart, Eintrag im Protokoll. `OWUI_INK_AUTO_UPDATE=0` schaltet es im Stack ab.
+- **opencode bleibt aktuell.** Eine wöchentliche Prüfung in Gitea (`.gitea/workflows/opencode-update.yml`) testet neue opencode-Versionen mit einem Rauchtest gegen die Schnittstellen der Werkstatt und hebt die Version bei Erfolg selbst an. Daraus entsteht ein neues Release, das der Hub nachts einspielt.
+- **Rauchtest für opencode** (`werkstatt/opencode-smoke.sh`) läuft auch beim Bauen des Werkstatt-Images in Gitea und in der GitHub-CI; ohne bestandenen Test wird kein Image veröffentlicht.
+
+### Behoben
+- **„Agent nicht erreichbar“, obwohl der Test „Agent: OK“ meldet.** opencode hält für rund 45 s komplett an, wenn ein Client seinen Ereignisstrom trennt, und genau das tat die Werkstatt nach jedem Auftrag und jedem Verbindungstest. Sie hält jetzt eine einzige dauerhafte Verbindung und verteilt die Ereignisse selbst. Die Statuszeile im Hub fragt nach dem Verbindungstest neu und, solange sie „nicht erreichbar“ zeigt, alle 10 s.
+
 ## [0.38.0] – 2026-12-18
 
 ### Neu

@@ -237,43 +237,97 @@ def _describe(part: dict) -> str | None:
     return f"{tool}"
 
 
-def _watch_events(t: dict, sid: str, stop: threading.Event, ready: threading.Event):
-    """Ereignisse von opencode lesen und als Statuszeilen an die Aufgabe hängen."""
+class _EventBus:
+    """Eine dauerhafte Verbindung zu opencodes /event für alle Leser (Aufträge, Verbindungstest).
+    opencode (1.19) hält für rund 45 s komplett an, auch /global/health, wenn ein Client /event trennt –
+    deshalb nie trennen, sondern die Ereignisse hier an die Abonnenten verteilen. Nur wenn opencode selbst
+    die Verbindung beendet (Neustart), wird neu verbunden."""
+
+    def __init__(self):
+        self._subs: dict[int, tuple[str, object]] = {}
+        self._n = 0
+        self._mx = threading.Lock()
+        self.connected = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self):
+        with self._mx:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, daemon=True, name="opencode-events")
+                self._thread.start()
+
+    def subscribe(self, sid: str, cb, wait: float = 5) -> int:
+        """cb(ev) für Ereignisse der Sitzung sid; wartet bis zu wait s auf die Verbindung."""
+        self.start()
+        with self._mx:
+            self._n += 1
+            self._subs[self._n] = (sid, cb)
+            token = self._n
+        self.connected.wait(wait)
+        return token
+
+    def unsubscribe(self, token: int):
+        with self._mx:
+            self._subs.pop(token, None)
+
+    def _dispatch(self, ev: dict):
+        sid = (ev.get("properties") or {}).get("sessionID")
+        if not sid:
+            return
+        with self._mx:
+            cbs = [cb for s, cb in self._subs.values() if s == sid]
+        for cb in cbs:
+            try:
+                cb(ev)
+            except Exception:  # noqa: BLE001 – ein fehlerhafter Leser darf die Verbindung nicht beenden
+                pass
+
+    def _run(self):
+        while True:
+            try:
+                with httpx.stream("GET", OPENCODE + "/event", params={"directory": str(WORK)},
+                                  timeout=httpx.Timeout(10, read=None)) as r:
+                    r.raise_for_status()
+                    self.connected.set()
+                    for line in r.iter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        try:
+                            ev = json.loads(line[5:])
+                        except ValueError:
+                            continue
+                        self._dispatch(ev)
+            except Exception:  # noqa: BLE001 – opencode startet neu oder ist noch nicht da
+                pass
+            self.connected.clear()
+            time.sleep(1)
+
+
+_events = _EventBus()
+
+
+def _task_event_handler(t: dict):
+    """Ereignisse von opencode als Statuszeilen an die Aufgabe hängen."""
     seen: set[str] = set()
-    while not stop.is_set():
-        try:
-            with httpx.stream("GET", OPENCODE + "/event", params={"directory": str(WORK)}, timeout=httpx.Timeout(10, read=None)) as r:
-                ready.set()
-                for line in r.iter_lines():
-                    if stop.is_set():
-                        return
-                    if not line.startswith("data:"):
-                        continue
-                    try:
-                        ev = json.loads(line[5:])
-                    except ValueError:
-                        continue
-                    props = ev.get("properties") or {}
-                    if props.get("sessionID") != sid:
-                        continue
-                    if ev.get("type") == "message.part.updated":
-                        part = props.get("part") or {}
-                        if part.get("type") == "tool":
-                            text = _describe(part)
-                            key = f"{part.get('id')}:{(part.get('state') or {}).get('status')}"
-                            if text and key not in seen:
-                                seen.add(key)
-                                _log(t, text)
-                    elif ev.get("type") == "session.error":
-                        err = props.get("error") or {}
-                        _log(t, "Fehler beim Modell: " + str((err.get("data") or {}).get("message") or err)[:200]
-                             + f" – {LLM_HINT}")
-                    elif (msg := _event_problem(ev)) and msg not in seen:
-                        seen.add(msg)
-                        _log(t, "Modell: " + msg)
-        except Exception:  # Verbindung weg: kurz warten, neu verbinden
-            if stop.wait(1):
-                return
+
+    def handle(ev: dict):
+        props = ev.get("properties") or {}
+        if ev.get("type") == "message.part.updated":
+            part = props.get("part") or {}
+            if part.get("type") == "tool":
+                text = _describe(part)
+                key = f"{part.get('id')}:{(part.get('state') or {}).get('status')}"
+                if text and key not in seen:
+                    seen.add(key)
+                    _log(t, text)
+        elif ev.get("type") == "session.error":
+            err = props.get("error") or {}
+            _log(t, "Fehler beim Modell: " + str((err.get("data") or {}).get("message") or err)[:200]
+                 + f" – {LLM_HINT}")
+        elif (msg := _event_problem(ev)) and msg not in seen:
+            seen.add(msg)
+            _log(t, "Modell: " + msg)
+    return handle
 
 
 def _stop_agent(sid: str):
@@ -313,10 +367,9 @@ def _ask_agent(t: dict, text: str, agent: str | None = None) -> str:
             t["session"] = sid
         _save()
     _current["session"] = sid
-    stop, ready = threading.Event(), threading.Event()
-    watcher = threading.Thread(target=_watch_events, args=(t, sid, stop, ready), daemon=True)
-    watcher.start()
-    ready.wait(5)  # erst zuhören, dann den Auftrag schicken – sonst fehlen die ersten Schritte
+    stop = threading.Event()
+    # erst zuhören, dann den Auftrag schicken – sonst fehlen die ersten Schritte
+    token = _events.subscribe(sid, _task_event_handler(t))
     t0 = time.time()
 
     def heartbeat():  # lange Läufe: alle 10 min ein Lebenszeichen mit verbleibender Zeit
@@ -339,6 +392,7 @@ def _ask_agent(t: dict, text: str, agent: str | None = None) -> str:
     finally:
         time.sleep(0.3)
         stop.set()
+        _events.unsubscribe(token)
     info = (res or {}).get("info") or {}
     if info.get("error"):
         err = info["error"]
@@ -795,7 +849,7 @@ def _get(tid: str) -> dict:
 
 def _agent_ok() -> bool:
     try:
-        return httpx.get(OPENCODE + "/global/health", timeout=2).status_code == 200
+        return httpx.get(OPENCODE + "/global/health", timeout=5).status_code == 200  # während einer Antwort langsamer
     except httpx.HTTPError:
         return False
 
@@ -806,12 +860,13 @@ def _startup():
     RUNS.mkdir(parents=True, exist_ok=True)
     _load()
     threading.Thread(target=_worker, daemon=True).start()
+    _events.start()
 
 
 @app.get("/status")
 def status():
+    agent = _agent_ok()   # außerhalb der Sperre: bis 5 s, soll andere Anfragen nicht aufhalten
     with _lock:
-        agent = _agent_ok()
         return {"ok": True, "agent": agent, "agent_log": "" if agent else _agent_log_tail(), "model": _llm()["model"], "busy": _current["task"],
                 "queue": _jobs.qsize(), "secret_warning": bool(os.environ.get("WERKSTATT_SECRET_WARNING")),
                 "signing": _signing(), "version": SERVICE_VERSION}
@@ -862,31 +917,6 @@ def _list_models(url: str, key: str) -> list[str]:
     if not isinstance(items, list):
         raise RuntimeError("Keine Modell-Liste – stimmt die Adresse (mit /api am Ende)?")
     return [str(m.get("id")) for m in items if isinstance(m, dict) and m.get("id")]
-
-
-def _watch_check(sid: str, stop: threading.Event, ready: threading.Event, seen: list):
-    """Während des Tests: Wiederholungen und Fehler von opencode mitschreiben (sonst nur „keine Antwort“)."""
-    try:
-        with httpx.stream("GET", OPENCODE + "/event", params={"directory": str(WORK)},
-                          timeout=httpx.Timeout(10, read=None)) as r:
-            ready.set()
-            for line in r.iter_lines():
-                if stop.is_set():
-                    return
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    ev = json.loads(line[5:])
-                except ValueError:
-                    continue
-                props = ev.get("properties") or {}
-                if props.get("sessionID") != sid:
-                    continue
-                msg = _event_problem(ev)
-                if msg:
-                    seen.append(msg)
-    except Exception:
-        ready.set()
 
 
 def _event_problem(ev: dict) -> str | None:
@@ -969,12 +999,15 @@ def check_connection(request: Request):
         log = _agent_log_tail()
         step("Agent", False, "opencode läuft nicht" + (" – letzte Ausgabe unten" if log else ""), t0)
         return done(False, "Agent (opencode) läuft nicht", log=log)
-    t0, sid, seen = time.time(), None, []
-    stop, ready = threading.Event(), threading.Event()
+    t0, sid, seen, token = time.time(), None, [], None
+
+    def note(ev: dict):   # Wiederholungen und Fehler von opencode mitschreiben (sonst nur „keine Antwort“)
+        msg = _event_problem(ev)
+        if msg:
+            seen.append(msg)
     try:
         sid = _oc("POST", "/session", json={"title": "Verbindungstest"})["id"]
-        threading.Thread(target=_watch_check, args=(sid, stop, ready, seen), daemon=True).start()
-        ready.wait(5)
+        token = _events.subscribe(sid, note)
         res = _oc("POST", f"/session/{sid}/message", timeout=CHECK_TIMEOUT, json={
             "agent": "plan", "parts": [{"type": "text", "text": "Antworte nur mit dem Wort OK."}]})
         err = ((res or {}).get("info") or {}).get("error")
@@ -1004,7 +1037,8 @@ def check_connection(request: Request):
         step("Agent", False, type(e).__name__, t0)
         return done(False, f"opencode: {type(e).__name__}")
     finally:
-        stop.set()
+        if token:
+            _events.unsubscribe(token)
         if sid:
             try:
                 _oc("DELETE", f"/session/{sid}", timeout=10)

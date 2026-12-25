@@ -1,0 +1,77 @@
+# Gitea Actions: opencode (der Agent der Werkstatt) aktuell halten.
+# Einmal pro Woche: neueste stabile Version von npm holen; ist sie neuer als die im Werkstatt-Image, den Rauchtest
+# (werkstatt/opencode-smoke.sh) damit laufen lassen und bei Erfolg die Version im Dockerfile anheben, die
+# Patch-Version von OWUI Ink erhöhen und auf main pushen. Der Push startet images.yml: neue Images, neues Release,
+# der Hub meldet das Update (und spielt es nachts selbst ein, siehe docs/portainer.md).
+# Schlägt der Rauchtest fehl, ändert sich nichts; der Lauf ist rot und versucht es nächste Woche erneut.
+#
+# Gepusht wird mit dem Secret REGISTRY_TOKEN (braucht „repository: Lesen und Schreiben“, docs/gitea.md) –
+# mit dem eingebauten Token würde der Push keinen neuen Workflow-Lauf auslösen.
+name: opencode aktualisieren (Gitea)
+on:
+  schedule:
+    - cron: "17 4 * * 1"   # montags 04:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: opencode-update
+  cancel-in-progress: false
+
+jobs:
+  opencode:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.REGISTRY_TOKEN }}
+          fetch-depth: 0
+      - name: Neue Version?
+        id: v
+        run: |
+          CUR="$(sed -n 's/^ARG OPENCODE_VERSION=//p' docker/Dockerfile.werkstatt)"
+          NEW="$(curl -fsS https://registry.npmjs.org/opencode-ai/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+          echo "im Image: $CUR, auf npm: $NEW"
+          python3 - "$CUR" "$NEW" <<'EOF'
+          import re, sys
+          cur, new = sys.argv[1], sys.argv[2]
+          def t(v):
+              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", v)
+              return tuple(map(int, m.groups())) if m else None
+          if not t(cur) or not t(new):
+              sys.exit(f"Version nicht lesbar: {cur!r} / {new!r}")
+          open(__import__("os").environ["GITHUB_OUTPUT"], "a").write(f"newer={'1' if t(new) > t(cur) else ''}\n")
+          EOF
+          echo "cur=$CUR" >> "$GITHUB_OUTPUT"
+          echo "new=$NEW" >> "$GITHUB_OUTPUT"
+      - name: Rauchtest mit der neuen Version
+        if: steps.v.outputs.newer == '1'
+        run: |
+          # In einem Node-Container: braucht nur Docker auf dem Runner (wie images.yml)
+          docker run --rm -v "$PWD:/w:ro" -e NEW="${{ steps.v.outputs.new }}" node:22-bookworm bash -c '
+            set -e
+            npm install -g --no-fund --no-audit "opencode-ai@$NEW" > /dev/null
+            /w/werkstatt/opencode-smoke.sh opencode /w/werkstatt/opencode.json'
+      - name: Version anheben und pushen
+        if: steps.v.outputs.newer == '1'
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::Secret REGISTRY_TOKEN fehlt (siehe docs/gitea.md)"; exit 1; }
+          CUR="${{ steps.v.outputs.cur }}"; NEW="${{ steps.v.outputs.new }}"
+          git config user.name "OWUI Ink Bot"
+          git config user.email "bot@owui-ink.invalid"
+          for try in 1 2 3 4; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            if ! grep -q "^ARG OPENCODE_VERSION=$CUR$" docker/Dockerfile.werkstatt; then
+              echo "opencode wurde inzwischen anders geändert – nichts zu tun"; exit 0
+            fi
+            sed -i "s/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=$NEW/" docker/Dockerfile.werkstatt
+            V="$(python3 tools/bump_version.py patch --notes "Werkstatt: opencode $CUR → $NEW (automatisch, Rauchtest bestanden)")"
+            git commit -q -am "Werkstatt: opencode $CUR → $NEW ($V, automatisch)"
+            if git push -q origin HEAD:main; then echo "OWUI Ink $V mit opencode $NEW gepusht"; exit 0; fi
+            echo "Push abgelehnt (main hat sich bewegt?) – Versuch $try"; sleep $((try * 10))
+          done
+          echo "::error::Push nach 4 Versuchen fehlgeschlagen"; exit 1
+      - name: Schon aktuell
+        if: steps.v.outputs.newer != '1'
+        run: echo "opencode ${{ steps.v.outputs.cur }} ist aktuell – nichts zu tun"

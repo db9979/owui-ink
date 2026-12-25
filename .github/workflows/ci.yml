@@ -101,6 +101,7 @@ jobs:
           docker build -f docker/Dockerfile.werkstatt -t werkstatt:ci .
           docker run --rm --entrypoint bash werkstatt:ci -c \
             'opencode --version && node -e "require(\"playwright\")" && . /opt/emsdk/emsdk_env.sh >/dev/null && emcc --version | head -1 && cmake --version | head -1 && python3 -c "import fastapi, cryptography"'
+          docker run --rm --entrypoint bash werkstatt:ci /opt/werkstatt/opencode-smoke.sh
 
   hub:
     runs-on: ubuntu-latest

@@ -16,6 +16,7 @@ services:
       PORTAINER_API_TOKEN: ${PORTAINER_API_TOKEN:-}
       PORTAINER_STACK_NAME: ${PORTAINER_STACK_NAME:-owui-ink}
       PORTAINER_VERIFY_TLS: ${PORTAINER_VERIFY_TLS:-true}
+      OWUI_INK_AUTO_UPDATE: ${OWUI_INK_AUTO_UPDATE:-}    # 0 = nie nachts selbst aktualisieren (docs/portainer.md)
       WERKSTATT_URL: http://owui-ink-werkstatt:8090
       WERKSTATT_TOKEN: ${WERKSTATT_TOKEN}             # langes Zufallswort, gleich wie bei der Werkstatt
       # Update-Prüfung: Repo, dessen Releases als „neueste Version“ gelten (GitHub oder eigenes Gitea, docs/gitea.md)

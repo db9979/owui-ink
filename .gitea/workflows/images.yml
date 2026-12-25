@@ -66,6 +66,8 @@ jobs:
         run: |
           docker build -f docker/Dockerfile.werkstatt -t "$REGISTRY/owui-ink-werkstatt:$VERSION" \
             -t "$REGISTRY/owui-ink-werkstatt:latest" -t "$REGISTRY/owui-ink-werkstatt:$SHORT" .
+          # Rauchtest: passt die opencode-Version im Image zum Dienst? Sonst nichts veröffentlichen
+          docker run --rm --entrypoint bash "$REGISTRY/owui-ink-werkstatt:$VERSION" /opt/werkstatt/opencode-smoke.sh
           docker push --all-tags "$REGISTRY/owui-ink-werkstatt"
       - name: Firmware bauen (ESP-IDF im Docker, für OTA und Web-Flasher)
         continue-on-error: true   # ohne Firmware gibt es trotzdem Images und Release

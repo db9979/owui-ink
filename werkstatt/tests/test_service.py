@@ -29,6 +29,7 @@ class Stub:
     lost: set = set()         # Sitzungen, die opencode nach einem Neustart nicht mehr kennt
     deleted: list = []        # gelöschte Sitzungen (Verbindungstest)
     model_error = None        # Meldung: Modell antwortet mit Fehler (Verbindungstest)
+    event_conns = 0           # geöffnete /event-Verbindungen
     owui_models = ["qwen-neu", "llama-alt"]   # OpenWebUI im Kleinen: /api/models, /api/chat/completions
     owui_key = "sk-agent"
     owui_auth: list = []
@@ -72,6 +73,7 @@ class StubHandler(BaseHTTPRequestHandler):
             sid = u.path.split("/")[2]
             return self._json({"id": sid}) if sid not in Stub.lost else self._json({}, 404)
         if u.path == "/event":
+            Stub.event_conns += 1
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -648,6 +650,18 @@ class WerkstattTest(unittest.TestCase):
         self.assertTrue(Stub.aborted)
         time.sleep(0.5)
         self.assertEqual(self.client.get(f"/tasks/{q['id']}").json()["state"], "fehlgeschlagen")
+
+    def test_one_event_connection_for_all_tasks(self):
+        # opencode hält rund 45 s an, wenn ein Client /event trennt: der Dienst hält eine Verbindung für alles
+        Stub.behaviour = self.writes("a.txt", "a\n")
+        t = self.wait(self.client.post("/tasks", json={"text": "Eins"}).json()["id"], {"bereit", "fehlgeschlagen"})
+        self.assertTrue(any("schreibt a.txt" in line for line in t["log"]), t["log"])
+        before = Stub.event_conns
+        Stub.behaviour = self.writes("b.txt", "b\n")
+        t = self.wait(self.client.post("/tasks", json={"text": "Zwei"}).json()["id"], {"bereit", "fehlgeschlagen"})
+        self.assertTrue(any("schreibt b.txt" in line for line in t["log"]), t["log"])
+        self.client.post("/check", json={})
+        self.assertEqual(Stub.event_conns, before)
 
     def test_events_stream(self):
         Stub.behaviour = self.writes("ev.txt", "e\n")

@@ -156,15 +156,21 @@ const get = async (p) => (await fetch(base + p, {headers: H})).json();
   check(/^Update-Quelle: (GitHub|Gitea)/.test(await page.textContent('#usrc')), 'Update-Quelle sichtbar');
   await page.waitForSelector('#sec-list .empty');
   check(/Keine Adresse gesperrt/.test(await page.textContent('#sec-list')), 'Gesperrte Adressen: keine');
+  await page.waitForFunction(() => document.getElementById('uautoinfo').textContent.length > 0, null, {timeout: 5000}).catch(() => {});
+  check(/PORTAINER_URL/.test(await page.textContent('#uautoinfo')) && await page.isDisabled('#uauto'),
+    'Nachts aktualisieren: ohne Portainer ausgegraut mit Hinweis');
   await nav('uebersicht');
   check(!/Noch nicht geprüft/.test(await page.textContent('#o-owui')), 'Übersicht zeigt das Prüfergebnis');
 
   // Werkstatt: Auftrag geben, bis „bereit“, Diff zeigen, übernehmen (Dialog)
   await nav('werkstatt');
+  await page.waitForFunction(() => /nicht erreichbar/.test(document.querySelector('#wstat')?.textContent || ''), null, {timeout: 5000}).catch(() => {});
+  check(/Agent nicht erreichbar/.test(await page.textContent('#wstat')), 'Statuszeile: Agent (noch) nicht erreichbar');
   await page.click('#wcheck');
   await page.waitForFunction(() => /Modell antwortet/.test(document.querySelector('#wcheckres')?.textContent || ''), null, {timeout: 8000}).catch(() => {});
   check(/Modell antwortet: mock/.test(await page.textContent('#wcheckres')), 'Verbindung testen zeigt das Ergebnis');
-  check(/Agent läuft/.test(await page.textContent('#wstat')), 'Statuszeile: Agent läuft');
+  await page.waitForFunction(() => /Agent läuft/.test(document.querySelector('#wstat')?.textContent || ''), null, {timeout: 5000}).catch(() => {});
+  check(/Agent läuft/.test(await page.textContent('#wstat')), 'Statuszeile nach dem Test: Agent läuft');
   await shot('ui_werkstatt_check');
   // Modell-Verbindung im Hub einstellen: Modelle laden, falsches Modell → Schritt „Modell“ rot, Karte offen
   await page.waitForSelector('#wllmbtn:not([hidden])', {timeout: 5000}).catch(() => {});

@@ -90,6 +90,22 @@ Ist beides gesetzt, nutzt der Hub die API.
 Ohne Einrichtung zeigt der Hub neue Versionen nur an; dann in Portainer Stack öffnen → **Pull and redeploy**
 mit *Re-pull image*.
 
+### Nachts automatisch aktualisieren
+
+Ist das Update per Klick eingerichtet, spielt der Hub neue Releases auch selbst ein:
+
+- zwischen **3 und 5 Uhr** (Zeitzone des Containers, `TZ` im Stack, z. B. `Europe/Berlin`), alle 30 Minuten geprüft,
+- nur wenn die **Werkstatt gerade keinen Auftrag bearbeitet** und keiner wartet (der Neustart würde ihn abbrechen),
+- höchstens **einmal je Version und Nacht**. Startet der Hub danach nicht mit der neuen Version, steht das unter
+  **System**, und in der nächsten Nacht folgt ein neuer Versuch.
+
+Da Hub und Werkstatt im selben Stack laufen, kommen beide neuen Images an, also auch ein neues opencode
+([gitea.md](gitea.md#opencode-automatisch-aktualisieren)). Nach dem Neustart bekommen die Admins eine Mitteilung,
+der Eintrag steht im Protokoll.
+
+Abschalten: unter **System** den Schalter **Nachts automatisch aktualisieren** aus, oder dauerhaft im Stack
+`OWUI_INK_AUTO_UPDATE=0`.
+
 ## Virtuelles Gerät
 
 Im Hub unter **Virtuelles Gerät** (`/device/`) läuft die echte Firmware-Logik als WebAssembly im Browser:

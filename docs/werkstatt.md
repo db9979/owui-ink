@@ -166,6 +166,10 @@ Der Planmodus lohnt sich bei größeren oder unklaren Aufträgen. Für kleine Te
   - opencode liest **keine Konfiguration aus der Arbeitskopie** (`OPENCODE_DISABLE_PROJECT_CONFIG`). Sonst könnte der
     Agent per `opencode.json` oder `.opencode/` seine eigenen Rechte erweitern. Abrufe bei opencode-Servern sind
     ebenfalls aus: Modellkatalog, Updates, Plugins.
+  - opencode aktualisiert sich deshalb nie selbst im Container. Die Version ist in `docker/Dockerfile.werkstatt`
+    festgelegt; eine wöchentliche Prüfung in Gitea hebt sie an, sobald `werkstatt/opencode-smoke.sh` mit der neuen
+    Version besteht ([gitea.md](gitea.md#opencode-automatisch-aktualisieren)). Der Rauchtest prüft die
+    Schnittstellen, die der Dienst nutzt (Sitzungen, Ereignisstrom, Abbruch).
 - **`main` ändert nur der Dienst.** Er tut das nach bestandenen Prüfungen und nur nach deinem „Übernehmen“.
   - Das Prüfskript nimmt der Dienst immer vom Stand `main`, nicht aus dem Zweig. So kann der Agent die Prüfungen nicht abschwächen.
   - Die Projektregeln für den Agenten stehen in [`AGENTS.md`](../AGENTS.md).

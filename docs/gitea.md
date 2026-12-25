@@ -73,7 +73,21 @@ Ab jetzt baut jeder Push auf `main` beide Images:
 - `<gitea-host>/<ich>/owui-ink-werkstatt:latest`, `…:X.Y.Z`
 
 Danach legt er das Release `vX.Y.Z` an. Den Lauf siehst du unter Repo → **Actions**. Einmal von Hand starten geht
-dort mit **Workflow ausführen**.
+dort mit **Workflow ausführen**. Vor dem Hochladen des Werkstatt-Images läuft der opencode-Rauchtest
+(`werkstatt/opencode-smoke.sh`); schlägt er fehl, wird nichts veröffentlicht.
+
+### opencode automatisch aktualisieren
+
+`.gitea/workflows/opencode-update.yml` prüft montags früh, ob es auf npm eine neuere stabile opencode-Version gibt
+als die in `docker/Dockerfile.werkstatt`. Wenn ja: Rauchtest mit der neuen Version (in einem `node`-Container auf dem
+Runner), dann Version im Dockerfile anheben, Patch-Version von OWUI Ink erhöhen, CHANGELOG-Eintrag und Push auf
+`main` als „OWUI Ink Bot“. Der Push startet `images.yml`, es entsteht ein neues Release, und der Hub spielt es nachts
+ein ([portainer.md](portainer.md#nachts-automatisch-aktualisieren)). Schlägt der Rauchtest fehl, ändert sich nichts;
+der Lauf ist rot und versucht es nächste Woche erneut.
+
+Gepusht wird mit `REGISTRY_TOKEN`; dafür braucht er **repository: Lesen und Schreiben** (Schritt 2). Ist `main`
+geschützt, den Besitzer des Tokens in den Schutzregeln zum Pushen zulassen. Von Hand starten: Repo → **Actions** →
+„opencode aktualisieren“ → **Workflow ausführen** (bei aktueller Version endet er ohne Änderung).
 
 ## 4. GitHub als Spiegel
 

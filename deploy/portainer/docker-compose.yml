@@ -24,6 +24,7 @@ services:
       PORTAINER_STACK_NAME: ${PORTAINER_STACK_NAME:-owui-ink}  # Name dieses Stacks in Portainer
       PORTAINER_VERIFY_TLS: ${PORTAINER_VERIFY_TLS:-true}      # false bei selbstsigniertem Zertifikat
       PORTAINER_WEBHOOK_URL: ${PORTAINER_WEBHOOK_URL:-}  # nur Business Edition: Stack-Webhook statt Token
+      OWUI_INK_AUTO_UPDATE: ${OWUI_INK_AUTO_UPDATE:-}    # 0 = nie nachts selbst aktualisieren (sonst Schalter unter System)
       # Update-Prüfung: Repo, dessen Releases als „neueste Version“ gelten (GitHub oder eigenes Gitea, docs/gitea.md)
       OWUI_INK_UPDATE_REPO: ${OWUI_INK_UPDATE_REPO:-https://github.com/db9979/owui-ink}
       OWUI_INK_UPDATE_TOKEN: ${OWUI_INK_UPDATE_TOKEN:-}  # nur bei privatem Repo: Token mit Leserecht

@@ -48,10 +48,10 @@ RUN bash -c '. /opt/emsdk/emsdk_env.sh >/dev/null 2>&1 \
  && C=/opt/emsdk/upstream/emscripten/cache && chgrp -R werk "$C" && chmod -R g+rwX "$C" \
  && find "$C" -type d -exec chmod g+s {} +
 
-COPY werkstatt/service.py werkstatt/llm.py werkstatt/entrypoint.sh werkstatt/opencode.json VERSION /opt/werkstatt/
+COPY werkstatt/service.py werkstatt/llm.py werkstatt/entrypoint.sh werkstatt/opencode.json werkstatt/opencode-smoke.sh VERSION /opt/werkstatt/
 RUN chmod +x /opt/werkstatt/entrypoint.sh
 ENV WERKSTATT_DATA=/data/werkstatt WERKSTATT_VORSCHAU=/data/vorschau WERKSTATT_FIRMWARE=/data/firmware \
     OPENCODE_URL=http://127.0.0.1:4096 EMSDK_DIR=/opt/emsdk
 EXPOSE 8090
-HEALTHCHECK --interval=30s --timeout=3s CMD curl -fs http://127.0.0.1:8090/status >/dev/null || exit 1
+HEALTHCHECK --interval=30s --timeout=10s CMD curl -fs http://127.0.0.1:8090/status >/dev/null || exit 1
 ENTRYPOINT ["/opt/werkstatt/entrypoint.sh"]
